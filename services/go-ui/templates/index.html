@@ -1,15 +1,15 @@
 <!DOCTYPE html>
-<html lang="en" data-accent="#b48bff">
+<html lang="{{.Lang}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0b0910">
-<title>Lirify Indexer — control room</title>
+<meta name="theme-color" content="#171b29">
+<script>try { document.documentElement.dataset.theme = localStorage.getItem("lirify-theme") || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"); } catch {}</script>
+  <title>{{call .Text "UPSpotify Indexer"}}</title>
 <link rel="canonical" href="https://lirify.joscart.win/indexer/">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23d9c2ff'/%3E%3Cstop offset='.55' stop-color='%23b48bff'/%3E%3Cstop offset='1' stop-color='%238b5cf6'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='9' fill='%230b0910'/%3E%3Cpath d='M11 23V9.5l12-2.5v13' fill='none' stroke='url(%23g)' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='8.2' cy='23.2' r='3' fill='url(%23g)'/%3E%3Ccircle cx='20.2' cy='20.2' r='3' fill='url(%23g)'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,300..700&family=Outfit:wght@300..800&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,300..700&family=Instrument+Serif&family=Outfit:wght@300..800&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <style>
 /* ------------------------------------------------------------------ tokens */
 :root{
@@ -97,7 +97,6 @@ svg{display:block}ul,ol{margin:0;padding:0;list-style:none}
 .brand-mark svg{width:23px;height:23px}
 .brand-name{display:block;font-family:var(--font-display);font-size:21px;font-weight:720;letter-spacing:-.045em;line-height:1.05}
 .brand-name span{color:var(--accent)}
-.brand-tag{display:block;margin-top:2px;font-size:8.5px;font-weight:650;letter-spacing:.2em;text-transform:uppercase;color:var(--text-4)}
 .nav{display:flex;flex-direction:column;gap:3px;position:relative}
 .nav-item{position:relative;display:flex;align-items:center;gap:11px;height:42px;padding:0 11px;border-radius:var(--radius-sm);color:var(--text-2);font-size:13.5px;font-weight:550;transition:background .18s var(--ease-out),color .18s var(--ease-out)}
 .nav-item .icon{width:18px;height:18px;opacity:.85}
@@ -106,17 +105,9 @@ svg{display:block}ul,ol{margin:0;padding:0;list-style:none}
 .nav-item.is-active{color:var(--text-1);background:color-mix(in oklab,var(--accent) 14%,transparent)}
 .nav-item.is-active::before{content:"";position:absolute;left:0;top:12px;bottom:12px;width:3px;border-radius:999px;background:linear-gradient(var(--accent-strong),var(--accent-deep))}
 .nav-item.is-active .icon{color:var(--accent-strong);opacity:1}
-.side-card{position:relative;margin-top:auto;padding:14px;border-radius:var(--radius-lg);border:1px solid var(--line);background:radial-gradient(130% 130% at 0% 0%,color-mix(in oklab,var(--accent) 18%,transparent),transparent 66%),var(--surface-1)}
-.side-card-head{display:flex;align-items:center;gap:7px;font-size:11px;color:var(--text-2);font-weight:550}
 .dot{width:7px;height:7px;border-radius:50%;background:var(--text-4);flex:0 0 auto;box-shadow:0 0 0 0 transparent;transition:background .2s,box-shadow .2s}
 .dot.is-live{background:var(--good);box-shadow:0 0 10px color-mix(in oklab,var(--good) 65%,transparent)}
 .dot.is-off{background:var(--bad)}
-.side-stats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0 12px}
-.side-stats b{display:block;font-family:var(--font-display);font-size:21px;font-weight:700;letter-spacing:-.04em}
-.side-stats span{font-size:9px;letter-spacing:.13em;text-transform:uppercase;color:var(--text-4)}
-.side-card .btn{width:100%}
-.side-foot{margin-top:10px;padding:0 6px;font-size:9.5px;line-height:1.6;color:var(--text-4)}
-.side-foot b{display:block;color:var(--text-3);font-weight:550;font-size:10px}
 .main{position:relative;flex:1;min-width:0;display:flex;flex-direction:column;overflow:hidden}
 /* ------------------------------------------------------------------ topbar */
 .topbar{position:relative;z-index:30;height:var(--topbar-h);flex:0 0 var(--topbar-h);display:flex;align-items:center;gap:10px;padding:0 var(--page-x);background:linear-gradient(180deg,color-mix(in oklab,var(--bg-1) 92%,transparent),color-mix(in oklab,var(--bg-1) 55%,transparent));backdrop-filter:blur(22px) saturate(1.2);border-bottom:1px solid transparent;transition:border-color .25s}
@@ -125,10 +116,6 @@ svg{display:block}ul,ol{margin:0;padding:0;list-style:none}
 .crumb-kicker{font-family:var(--font-display);font-size:14px;font-weight:650;letter-spacing:-.02em;color:var(--text-2)}
 .crumb-sep{color:var(--text-4);font-size:11px}
 .crumb-page{font-size:12.5px;font-weight:600;color:var(--text-1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ws-chip,.api-chip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:999px;border:1px solid var(--line);background:color-mix(in oklab,var(--bg-0) 45%,transparent);font-size:10px;font-weight:600;letter-spacing:.04em;color:var(--text-3);white-space:nowrap}
-.ws-chip.is-live{border-color:color-mix(in oklab,var(--good) 32%,transparent);background:color-mix(in oklab,var(--good) 10%,transparent);color:var(--good)}
-.ws-chip.is-off{border-color:color-mix(in oklab,var(--bad) 30%,transparent);background:color-mix(in oklab,var(--bad) 9%,transparent);color:var(--bad)}
-.api-chip.is-off{color:var(--bad);border-color:color-mix(in oklab,var(--bad) 25%,transparent)}
 .topbar .avatar{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;font-family:var(--font-display);font-size:14px;font-weight:700;color:var(--accent-contrast);background:linear-gradient(145deg,var(--accent-strong),var(--accent-deep));border:2px solid color-mix(in oklab,var(--text-1) 16%,transparent);box-shadow:var(--shadow-md)}
 .mobile-only{display:none!important}
 /* ------------------------------------------------------------------ view */
@@ -154,11 +141,6 @@ section[id]{scroll-margin-top:20px}
 .btn-ghost:hover{background:color-mix(in oklab,var(--text-1) 12%,transparent);border-color:var(--line-strong)}
 .btn-outline{color:var(--text-2);border:1px solid var(--line-strong)}
 .btn-outline:hover{color:var(--text-1);border-color:color-mix(in oklab,var(--accent) 45%,transparent)}
-.btn-danger{color:#ff9b9b;border:1px solid color-mix(in oklab,#ff5c5c 45%,var(--line))}
-.btn-danger:hover{color:#ffd0d0;background:color-mix(in oklab,#ff5c5c 14%,transparent)}
-.db-editor{margin-top:14px;padding:14px;border:1px solid var(--line);border-radius:14px;background:color-mix(in oklab,var(--bg-0) 40%,transparent)}
-.db-editor .form-row{margin-bottom:8px}
-.db-editor .input{min-width:170px;flex:1}
 .btn-sm{height:32px;padding:0 13px;font-size:11.5px}
 .btn-xs{height:26px;padding:0 9px;font-size:10.5px}
 .icon-btn{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:8px;color:var(--text-3);transition:color .16s,background .16s,transform .16s}
@@ -182,44 +164,22 @@ section[id]{scroll-margin-top:20px}
 .input-shell .icon{position:absolute;left:12px;width:16px;height:16px;color:var(--text-4);pointer-events:none}
 .input-shell .input{padding-left:36px}
 .hint-inline{font-size:11px;color:var(--text-4);min-height:16px}
-.read-only-note{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:10px;border:1px solid color-mix(in oklab,var(--warn) 26%,transparent);background:color-mix(in oklab,var(--warn) 8%,transparent);font-size:11.5px;line-height:1.55;color:var(--text-2)}
+/* ------------------------------------------------------------------ database admin */
+.btn-danger{color:#ff9b9b;border:1px solid color-mix(in oklab,#ff5c5c 45%,var(--line))}
+.btn-danger:hover{color:#ffd0d0;background:color-mix(in oklab,#ff5c5c 14%,transparent)}
+.db-editor{margin-top:14px;padding:14px;border:1px solid var(--line);border-radius:14px;background:color-mix(in oklab,var(--bg-0) 40%,transparent)}
+.db-editor .form-row{margin-bottom:8px}
+.db-editor .input{min-width:170px;flex:1}
+.row-actions{white-space:nowrap;text-align:right}
+.read-only-note{display:flex;gap:10px;align-items:flex-start;margin-bottom:14px;padding:12px 14px;border-radius:10px;border:1px solid color-mix(in oklab,var(--warn) 26%,transparent);background:color-mix(in oklab,var(--warn) 8%,transparent);font-size:11.5px;line-height:1.55;color:var(--text-2)}
 .read-only-note b{color:var(--warn);font-weight:650}
 .local-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:12px}
 .local-cell{padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:color-mix(in oklab,var(--bg-0) 40%,transparent)}
 .local-cell b{display:block;font-family:var(--font-display);font-size:20px;font-weight:700;letter-spacing:-.03em}
 .local-cell span{font-size:9px;letter-spacing:.12em;text-transform:uppercase;color:var(--text-4)}
 .local-cell code{display:block;margin-top:4px;font-family:var(--font-mono);font-size:10px;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-
+#dbTabSongs.is-active,#dbTabVectors.is-active{color:var(--accent-contrast);background:linear-gradient(145deg,var(--accent-strong),var(--accent));border-color:transparent}
 /* ------------------------------------------------------------------ hero */
-.hero{position:relative;isolation:isolate;overflow:hidden;display:grid;grid-template-columns:minmax(0,1.35fr) minmax(280px,.65fr);gap:clamp(20px,4vw,54px);align-items:center;min-height:312px;padding:clamp(24px,3vw,38px);border-radius:var(--radius-xl);border:1px solid color-mix(in oklab,var(--accent) 22%,var(--line));background:radial-gradient(120% 160% at 0% 0%,color-mix(in oklab,var(--accent) 30%,transparent),transparent 58%),radial-gradient(100% 140% at 100% 10%,color-mix(in oklab,var(--accent-2) 18%,transparent),transparent 55%),linear-gradient(145deg,var(--surface-2),var(--bg-1) 68%);box-shadow:var(--shadow-lg);animation:rise .5s var(--ease-out) both}
-.hero::before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(180deg,transparent 40%,rgb(5 4 9 / 50%))}
-.hero::after{content:"";position:absolute;inset:auto -10% -55% 32%;height:320px;z-index:-1;background:radial-gradient(closest-side,color-mix(in oklab,var(--accent) 28%,transparent),transparent);filter:blur(24px);opacity:.85}
-.hero-copy{min-width:0;display:flex;flex-direction:column;gap:14px}
-.hero-kicker{display:flex;align-items:center;gap:8px;font-size:10.5px;font-weight:650;letter-spacing:.16em;text-transform:uppercase;color:color-mix(in oklab,var(--text-1) 78%,transparent)}
-.hero-kicker .dot{background:var(--accent-strong);box-shadow:0 0 12px var(--accent)}
-.hero h1{font-size:clamp(40px,5.1vw,68px);font-weight:720;letter-spacing:-.06em;line-height:.97;text-wrap:balance;text-shadow:0 10px 40px rgb(0 0 0 / 35%)}
-.hero h1 em{font-style:normal;color:var(--accent-strong)}
-.hero-copy>p{max-width:560px;font-size:13.5px;color:var(--text-2)}
-.hero-actions{display:flex;flex-wrap:wrap;gap:9px;margin-top:4px}
-.hero-actions .btn{height:42px;padding:0 19px}
-.hero-meta{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;font-size:11px;color:var(--text-3);margin-top:2px}
-.hero-aside{display:flex;flex-direction:column;align-items:center;gap:16px;min-width:0}
-.orbit{position:relative;display:grid;place-items:center;width:min(220px,30vh);aspect-ratio:1;flex:0 0 auto}
-.orbit-ring{position:absolute;inset:0;border-radius:50%;border:1px dashed color-mix(in oklab,var(--accent) 45%,transparent);animation:spin 38s linear infinite}
-.orbit-ring::before,.orbit-ring::after{content:"";position:absolute;width:6px;height:6px;border-radius:50%;background:var(--accent-strong);box-shadow:0 0 12px var(--accent);top:50%;margin-top:-3px}
-.orbit-ring::before{left:-3px}
-.orbit-ring::after{right:-3px}
-.orbit-ring.inner{inset:19px;border-style:solid;border-color:color-mix(in oklab,var(--accent) 18%,transparent);animation-duration:26s;animation-direction:reverse}
-.orbit-ring.inner::before,.orbit-ring.inner::after{width:4px;height:4px;margin-top:-2px;background:var(--accent-2)}
-.orbit-core{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:72%;aspect-ratio:1;border-radius:50%;border:1px solid color-mix(in oklab,var(--accent) 30%,transparent);background:radial-gradient(closest-side,color-mix(in oklab,var(--accent) 20%,transparent),color-mix(in oklab,var(--bg-1) 94%,transparent) 74%);box-shadow:inset 0 0 30px color-mix(in oklab,var(--accent) 10%,transparent),var(--shadow-lg)}
-.orbit-core .live-chip{display:inline-flex;align-items:center;gap:5px;font-size:8px;font-weight:700;letter-spacing:.15em;color:var(--good);text-transform:uppercase}
-.orbit-core .live-chip i{width:5px;height:5px;border-radius:50%;background:var(--good);box-shadow:0 0 9px var(--good);animation:pulse 2.4s infinite}
-.orbit-core b{font-family:var(--font-display);font-size:clamp(34px,4.6vw,48px);font-weight:730;letter-spacing:-.06em;line-height:1}
-.orbit-core>span:last-child{font-size:9px;letter-spacing:.13em;text-transform:uppercase;color:var(--text-4);text-align:center}
-.hero-mini{display:flex;gap:20px;padding-top:14px;border-top:1px solid color-mix(in oklab,var(--text-1) 10%,transparent);width:min(340px,100%)}
-.hero-mini>div{flex:1;text-align:center}
-.hero-mini b{display:block;font-family:var(--font-display);font-size:15px;font-weight:700;letter-spacing:-.03em}
-.hero-mini span{font-size:8.5px;letter-spacing:.12em;text-transform:uppercase;color:color-mix(in oklab,var(--text-1) 56%,transparent)}
 /* ------------------------------------------------------------------ stats */
 .stats-strip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:18px 0 20px}
 .stat-tile{position:relative;overflow:hidden;padding:13px 15px;border-radius:var(--radius);border:1px solid var(--line);background:color-mix(in oklab,var(--text-1) 4%,transparent)}
@@ -374,7 +334,6 @@ td.reason-cell{max-width:220px;overflow:hidden;text-overflow:ellipsis;color:var(
   :root{--sidebar-w:226px;--page-x:26px}
   .layout-grid{grid-template-columns:1fr}
   .rail{display:grid;grid-template-columns:1fr 1fr;gap:18px}
-  .hero{grid-template-columns:minmax(0,1.25fr) minmax(240px,.6fr)}
   .stats-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
 @media (max-width:980px){
@@ -383,14 +342,8 @@ td.reason-cell{max-width:220px;overflow:hidden;text-overflow:ellipsis;color:var(
   .mobile-only{display:inline-grid!important}
   .sidebar{overflow-y:auto}
   .crumb-kicker,.crumb-sep{display:none}
-  .hero{grid-template-columns:1fr}
-  .hero-aside{flex-direction:row;justify-content:space-between;align-items:center}
-  .orbit{width:150px;margin-left:auto}
-  .hero-mini{width:auto;flex:1;border-top:0;padding-top:0}
-  .hero-mini>div{text-align:left}
   .rail{grid-template-columns:1fr 1fr}
   .topbar{gap:6px}
-  .api-chip{display:none}
   .stats-strip{grid-template-columns:repeat(2,minmax(0,1fr))}
   .cache-cards{grid-template-columns:repeat(2,minmax(0,1fr))}
   .diag-grid{grid-template-columns:1fr}
@@ -398,14 +351,7 @@ td.reason-cell{max-width:220px;overflow:hidden;text-overflow:ellipsis;color:var(
 @media (max-width:720px){
   :root{--page-x:16px;--topbar-h:60px}
   .view{padding-top:16px}
-  .topbar .ws-chip{padding:0 8px}
-  .topbar .ws-chip span:last-child{display:none}
   .topbar .icon-btn{width:32px;height:32px}
-  .hero{padding:20px;border-radius:var(--radius-lg)}
-  .hero h1{font-size:clamp(34px,10vw,48px)}
-  .hero-aside{flex-direction:column;align-items:stretch}
-  .orbit{width:170px;margin:0 auto}
-  .hero-mini{border-top:1px solid color-mix(in oklab,var(--text-1) 10%,transparent);padding-top:12px}
   .stats-strip,.stats-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .layout-grid{display:block}
   .rail{display:flex;margin-top:18px}
@@ -424,8 +370,10 @@ td.reason-cell{max-width:220px;overflow:hidden;text-overflow:ellipsis;color:var(
 .scrim{position:fixed;inset:0;z-index:39;background:rgb(0 0 0 / 55%);backdrop-filter:blur(4px);opacity:0;pointer-events:none;transition:opacity .25s}
 body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
 </style>
+<link rel="stylesheet" href="assets/indexer.css">
 </head>
 <body data-menu="closed">
+<a class="skip-link" href="#ingest">{{call .Text "Skip to import"}}</a>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="i-overview" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/></symbol>
   <symbol id="i-ingest" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7.5 10.5 4.5 4.5 4.5-4.5"/><path d="M4 17v2.5A1.5 1.5 0 0 0 5.5 21h13a1.5 1.5 0 0 0 1.5-1.5V17"/></symbol>
@@ -453,196 +401,144 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
 </svg>
 
 <div class="app">
-  <aside class="sidebar" id="sidebar" aria-label="Indexer navigation">
-    <a class="brand" href="#overview" aria-label="Lirify indexer overview">
+  <aside class="sidebar" id="sidebar" aria-label="{{call .Text "Indexer navigation"}}">
+    <a class="brand" href="#ingest" aria-label="{{call .Text "UPSpotify indexer"}}">
       <span class="brand-mark" aria-hidden="true">
         <svg viewBox="0 0 24 24" fill="none"><path d="M8 17.5V6.4l9-1.9v11.1" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/><circle cx="5.4" cy="17.7" r="2.5" fill="currentColor"/><circle cx="14.4" cy="15.7" r="2.5" fill="currentColor"/></svg>
       </span>
       <span>
-        <span class="brand-name">lirify<span>.</span></span>
-        <span class="brand-tag">{{if .LocalMode}}indexer{{else}}serving{{end}}</span>
+        <span class="brand-name">UP<span>Spotify</span></span>
+
       </span>
     </a>
-    <button class="icon-btn mobile-only sidebar-close" id="sideClose" aria-label="Close navigation"><svg class="icon"><use href="#i-close"/></svg></button>
+    <button class="icon-btn mobile-only sidebar-close" id="sideClose" aria-label="{{call .Text "Close navigation"}}"><svg class="icon"><use href="#i-close"/></svg></button>
 
-    <nav class="nav" id="sideNav" aria-label="Sections">
-      <a class="nav-item is-active" href="#overview" data-nav="overview"><svg class="icon"><use href="#i-overview"/></svg><span>Overview</span><span class="nav-hint">01</span></a>
-      <a class="nav-item" href="#ingest" data-nav="ingest"><svg class="icon"><use href="#i-ingest"/></svg><span>Ingest</span><span class="nav-hint">02</span></a>
-      <a class="nav-item" href="#queue" data-nav="queue"><svg class="icon"><use href="#i-queue"/></svg><span>Queue</span><span class="nav-hint">03</span></a>
-      <a class="nav-item" href="#metrics" data-nav="metrics"><svg class="icon"><use href="#i-metrics"/></svg><span>Metrics</span><span class="nav-hint">04</span></a>
-      <a class="nav-item" href="#tracks" data-nav="tracks"><svg class="icon"><use href="#i-music"/></svg><span>Tracks</span><span class="nav-hint">05</span></a>
-      <a class="nav-item" href="#databases" data-nav="databases"><svg class="icon"><use href="#i-database"/></svg><span>Databases</span><span class="nav-hint">06</span></a>
-      <a class="nav-item" href="#matrices" data-nav="matrices"><svg class="icon"><use href="#i-matrix"/></svg><span>Matrices</span><span class="nav-hint">07</span></a>
-      {{if .LocalMode}}<a class="nav-item" href="#local-index" data-nav="local-index"><svg class="icon"><use href="#i-database"/></svg><span>Local index</span><span class="nav-hint">08</span></a>{{end}}
-      <a class="nav-item" href="#diagnostics" data-nav="diagnostics"><svg class="icon"><use href="#i-diagnostics"/></svg><span>Diagnostics</span><span class="nav-hint">{{if .LocalMode}}09{{else}}08{{end}}</span></a>
+    <nav class="nav" id="sideNav" aria-label="{{call .Text "Sections"}}">
+
+      <a class="nav-item is-active" href="#ingest" data-nav="ingest" aria-current="location"><svg class="icon"><use href="#i-ingest"/></svg><span>{{call .Text "Ingest"}}</span></a>
+      <a class="nav-item" href="#queue" data-nav="queue"><svg class="icon"><use href="#i-queue"/></svg><span>{{call .Text "Queue"}}</span></a>
+      <a class="nav-item" href="#metrics" data-nav="metrics"><svg class="icon"><use href="#i-metrics"/></svg><span>{{call .Text "Metrics"}}</span></a>
+      <a class="nav-item" href="#tracks" data-nav="tracks"><svg class="icon"><use href="#i-music"/></svg><span>{{call .Text "Tracks"}}</span></a>
+      <a class="nav-item" href="#databases" data-nav="databases"><svg class="icon"><use href="#i-database"/></svg><span>{{call .Text "Databases"}}</span></a>
+      <a class="nav-item" href="#matrices" data-nav="matrices"><svg class="icon"><use href="#i-matrix"/></svg><span>{{call .Text "Matrices"}}</span></a>
+      {{if .LocalMode}}<a class="nav-item" href="#local-index" data-nav="local-index"><svg class="icon"><use href="#i-database"/></svg><span>{{call .Text "Local index"}}</span></a>{{end}}
+      <a class="nav-item" href="#diagnostics" data-nav="diagnostics"><svg class="icon"><use href="#i-diagnostics"/></svg><span>{{call .Text "Diagnostics"}}</span></a>
     </nav>
 
-    <div class="side-card">
-      <div class="side-card-head"><span class="dot" id="sideDot"></span><span id="wsSide">Connecting to API</span></div>
-      <div class="side-stats">
-        <div><b id="sideSongs">—</b><span>songs</span></div>
-        <div><b id="sideTerms">—</b><span>terms</span></div>
-      </div>
-      <a class="btn btn-primary btn-sm" id="playerLink" href="#" target="_blank" rel="noreferrer">Open player <svg class="icon"><use href="#i-external"/></svg></a>
-    </div>
-
-    <div class="side-foot">
-      <b id="domainLabel">lirify</b>
-      FastAPI · Go · Astro<br>
-      <span id="apiBaseLabel">API</span>
+    <div class="index-summary">
+      <p><strong id="sideSongs">—</strong> {{call .Text "songs indexed"}}</p>
+      <a class="player-link" id="playerLink" href="/">{{call .Text "Back to search"}} <svg class="icon" aria-hidden="true"><use href="#i-external"/></svg></a>
     </div>
   </aside>
-  <button class="scrim" id="scrim" aria-label="Close navigation"></button>
+  <button class="scrim" id="scrim" tabindex="-1" aria-label="{{call .Text "Close navigation"}}"></button>
 
   <div class="main">
     <header class="topbar" id="topbar">
-      <button class="icon-btn mobile-only" id="btnMenu" aria-label="Open navigation" aria-expanded="false" aria-controls="sidebar"><svg class="icon"><use href="#i-menu"/></svg></button>
-      <div class="crumb"><span class="crumb-kicker">lirify</span><span class="crumb-sep">/</span><span class="crumb-page" id="crumbPage">Overview</span></div>
+      <button class="icon-btn mobile-only" id="btnMenu" aria-label="{{call .Text "Open navigation"}}" aria-expanded="false" aria-controls="sidebar"><svg class="icon"><use href="#i-menu"/></svg></button>
+      <span class="section-name" id="crumbPage">{{call .Text "Add music"}}</span>
       <span class="spacer"></span>
-      <span class="ws-chip" id="wsChip"><span class="dot" id="wsDot"></span><span id="wsChipText">connecting</span></span>
-      <span class="api-chip" id="apiChip"><span class="dot is-live" id="apiDot"></span><span id="apiChipText">api</span></span>
-      <button class="icon-btn" id="refreshAll" aria-label="Refresh dashboard" title="Refresh everything"><svg class="icon"><use href="#i-refresh"/></svg></button>
-      <a class="icon-btn" id="docsLink" href="#" target="_blank" rel="noreferrer" aria-label="API docs" title="API docs"><svg class="icon"><use href="#i-code"/></svg></a>
-      <a class="avatar" id="topPlayerLink" href="#" target="_blank" rel="noreferrer" aria-label="Open player" title="Open player">L</a>
+      <select class="language-select" id="languageSelect" aria-label="{{call .Text "Language"}}">
+        <option value="es" lang="es" {{if eq .Lang "es"}}selected{{end}}>Español</option>
+        <option value="en" lang="en" {{if eq .Lang "en"}}selected{{end}}>English</option>
+      </select>
+      <button class="icon-btn theme-button" id="themeToggle" type="button" aria-pressed="true" aria-label="{{call .Text "Dark mode"}}">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11 1.5 1.5m0-14-1.5 1.5m-11 11L5 19"/></svg>
+      </button>
+      <button class="icon-btn" id="refreshAll" aria-label="{{call .Text "Refresh dashboard"}}" title="{{call .Text "Refresh everything"}}"><svg class="icon"><use href="#i-refresh"/></svg></button>
+      <a class="icon-btn technical-link" id="docsLink" href="/docs" target="_blank" rel="noreferrer" aria-label="{{call .Text "API docs"}}" title="{{call .Text "API docs"}}"><svg class="icon"><use href="#i-code"/></svg></a>
     </header>
 
     <div class="scroll" id="scroll">
       <main class="view">
-        <section class="hero" id="overview">
-          <div class="hero-copy">
-            <div class="hero-kicker"><span class="dot"></span>{{if .LocalMode}}Local indexer control room{{else}}Read-only serving dashboard{{end}}</div>
-            <h1>{{if .LocalMode}}Feed the <em>lyric graph</em>.{{else}}Serve the <em>lyric graph</em>.{{end}}</h1>
-            {{if .LocalMode}}
-            <p>Scrape playlists, watch the two-stage queue, and inspect the similarity matrices that power Lirify's search and recommendations. Everything is accumulative — playlists add to the live index.</p>
-            {{else}}
-            <p>This replica serves the committed lyric index: search, recommendations, synced lyrics and the player surface. Indexing and publishing run on the laptop <code>local-indexer</code> stack, never here.</p>
-            {{end}}
-            <div class="hero-actions">
-              {{if .LocalMode}}<button class="btn btn-primary" data-scroll="ingest"><svg class="icon"><use href="#i-ingest"/></svg>Index a playlist</button>{{else}}<button class="btn btn-primary" data-scroll="metrics"><svg class="icon"><use href="#i-metrics"/></svg>Inspect the index</button>{{end}}
-              <button class="btn btn-ghost" data-scroll="queue"><svg class="icon"><use href="#i-queue"/></svg>Open queue</button>
-              <a class="btn btn-outline" id="heroPlayerLink" href="#" target="_blank" rel="noreferrer"><svg class="icon"><use href="#i-play"/></svg>Listen</a>
-            </div>
-            <div class="hero-meta">
-              <span class="chip"><span class="dot is-live"></span><span id="allowedChip">all languages</span></span>
-              <span id="lastRefresh">Fetching index state…</span>
-            </div>
-          </div>
-          <div class="hero-aside">
-            <div class="orbit" aria-hidden="true">
-              <div class="orbit-ring"></div>
-              <div class="orbit-ring inner"></div>
-              <div class="orbit-core">
-                <span class="live-chip"><i></i>live index</span>
-                <b id="heroSongs">—</b>
-                <span>songs indexed</span>
-              </div>
-            </div>
-            <div class="hero-mini">
-              <div><b id="heroTerms">—</b><span>terms</span></div>
-              <div><b id="heroTokens">—</b><span>tokens</span></div>
-              <div><b id="heroQueue">—</b><span>in queue</span></div>
-            </div>
-          </div>
-        </section>
-
-        <div class="stats-strip">
-          <div class="stat-tile"><svg class="icon"><use href="#i-music"/></svg><b id="tileSongs">—</b><span>Songs indexed</span></div>
-          <div class="stat-tile"><svg class="icon"><use href="#i-database"/></svg><b id="tileTerms">—</b><span>Inverted terms</span></div>
-          <div class="stat-tile"><svg class="icon"><use href="#i-sparkles"/></svg><b id="tileTokens">—</b><span>Lyric tokens</span></div>
-          <div class="stat-tile"><svg class="icon"><use href="#i-queue"/></svg><b id="tileQueue">—</b><span>Pending jobs</span></div>
-        </div>
-
+        <p class="service-message" id="serviceMessage" role="status" hidden></p>
         <div class="layout-grid">
-          <section class="panel" id="ingest">
+          <section class="panel import-panel" id="ingest" tabindex="-1">
             <div class="panel-head">
               <div>
-                <span class="eyebrow">Ingest</span>
-                <h2>{{if .LocalMode}}Extract &amp; index{{else}}Index ownership{{end}}</h2>
-                <div class="sub">{{if .LocalMode}}A YouTube video or playlist URL. Extraction is read-only; indexing commits eligible lyrics.{{else}}Write controls are disabled: this dashboard only reads committed statistics.{{end}}</div>
+                <h1>{{call .Text "Add music to UPSpotify"}}</h1>
+                <p class="sub">{{call .Text "Paste a public or unlisted YouTube playlist link. Songs with lyrics can be added to the search catalogue."}}</p>
               </div>
-              <div class="panel-actions"><span class="chip" id="ingestBadge">{{if .LocalMode}}idle{{else}}read-only{{end}}</span></div>
+
             </div>
 
             {{if not .LocalMode}}
-            <div class="read-only-note"><span class="dot is-off"></span><div><b>Read-only replica.</b> Indexing, publishing and retries belong to the local-indexer + llama.cpp stack on the laptop. Point <code>DASHBOARD_MODE=local</code> at that backend to use these controls.</div></div>
+            <div class="read-only-note"><span class="dot is-off"></span><div><b>{{call .Text "Read-only replica."}}</b> {{call .Text "Indexing and publishing belong to the local-indexer stack on the laptop. Point DASHBOARD_MODE=local at that backend to use these controls."}}</div></div>
             {{end}}
 
-            <div class="ingest-form">
+            <form class="ingest-form" id="playlistForm">
               <div class="field-grid">
                 <label class="field">
-                  <span>Playlist or video URL</span>
+                  <span>{{call .Text "Playlist URL"}}</span>
                   <div class="input-shell">
-                    <svg class="icon"><use href="#i-link"/></svg>
-                    <input class="input" id="url" type="url" placeholder="https://youtube.com/playlist?list=… or https://youtu.be/…" autocomplete="off" {{if not .LocalMode}}disabled{{end}}>
+                    <svg class="icon" aria-hidden="true"><use href="#i-link"/></svg>
+                    <input class="input" id="url" type="url" placeholder="https://www.youtube.com/playlist?list=…" autocomplete="off" required {{if not .LocalMode}}disabled{{end}}>
                   </div>
                 </label>
                 <label class="field">
-                  <span>Limit</span>
-                  <input class="input" id="limit" type="number" min="1" placeholder="all" {{if not .LocalMode}}disabled{{end}}>
+                  <span>{{call .Text "Song limit (optional)"}}</span>
+                  <input class="input" id="limit" type="number" min="1" placeholder="{{call .Text "All"}}" {{if not .LocalMode}}disabled{{end}}>
                 </label>
               </div>
               <div class="form-row">
-                <button class="btn btn-ghost" id="extractBtn" type="button" {{if not .LocalMode}}disabled{{end}}><svg class="icon"><use href="#i-queue"/></svg>Extract IDs</button>
-                <button class="btn btn-primary" id="indexBtn" type="button" {{if not .LocalMode}}disabled{{end}}><svg class="icon"><use href="#i-ingest"/></svg>Index now</button>
-                <span class="hint-inline" id="msg">{{if .LocalMode}}Commands run over gRPC to the local-indexer.{{else}}Indexing runs on the laptop, over gRPC to <code>local-indexer</code>.{{end}}</span>
+                <button class="btn btn-primary" id="indexBtn" type="submit" {{if not .LocalMode}}disabled{{end}}>{{call .Text "Import playlist"}}</button>
+                <button class="btn btn-ghost" id="extractBtn" type="button" {{if not .LocalMode}}disabled{{end}}>{{call .Text "Preview video IDs"}}</button>
               </div>
-            </div>
+              <p class="form-feedback" id="msg" role="status"></p>
+            </form>
 
             <div class="progress-card" id="progressCard">
               <div class="progress-head">
-                <span class="stage"><span class="live-dot"></span><span id="stageLabel">Idle</span></span>
+                <span class="stage" id="stageLabel">{{call .Text "Idle"}}</span>
                 <b id="progressPct">0%</b>
               </div>
               <div class="progress-wrap" id="progressWrap"><div id="bar"></div></div>
-              <div class="progress-meta"><span id="jobStatus">No indexing job running</span><span id="jobCounter">—</span></div>
+              <div class="progress-meta"><span id="jobStatus" role="status">{{call .Text "No indexing job running"}}</span><span id="jobCounter">—</span></div>
             </div>
 
             <div class="extract-out" id="extractOut" hidden>
               <div class="extract-head">
-                <span>Extracted <b id="extractCount">0</b> video IDs</span>
+                <span>{{call .Text "Video IDs"}} <b id="extractCount">0</b></span>
                 <div class="panel-actions">
-                  <button class="btn btn-ghost btn-xs" id="copyIds" type="button"><svg class="icon"><use href="#i-copy"/></svg>Copy</button>
-                  <button class="icon-btn tiny" id="hideIds" type="button" aria-label="Hide extracted IDs"><svg class="icon"><use href="#i-close"/></svg></button>
+                  <button class="btn btn-ghost btn-xs" id="copyIds" type="button"><svg class="icon"><use href="#i-copy"/></svg>{{call .Text "Copy"}}</button>
+                  <button class="icon-btn tiny" id="hideIds" type="button" aria-label="{{call .Text "Hide extracted IDs"}}"><svg class="icon"><use href="#i-close"/></svg></button>
                 </div>
               </div>
               <div class="id-chips" id="extractIds"></div>
             </div>
 
-            <div class="subhead">
-              <h3>Live events</h3>
-              <div class="actions">
-                <span class="count-pill" id="eventCount">0</span>
-                <button class="btn btn-ghost btn-xs" id="clearEvents" type="button">Clear</button>
-              </div>
-            </div>
-            <div class="event-log" id="stream" role="log" aria-live="polite"></div>
+            <details class="technical-log">
+              <summary>{{call .Text "Import log"}}</summary>
+              <button class="btn btn-ghost btn-xs" id="clearEvents" type="button">{{call .Text "Clear"}}</button>
+              <output id="eventCount" hidden>0</output>
+              <div class="event-log" id="stream" role="log" aria-live="off"></div>
+            </details>
           </section>
 
           <aside class="rail">
             <section class="panel" id="pipelinePanel">
               <div class="panel-head">
-                <div><span class="eyebrow">Pipeline</span><h2>Queue pressure</h2></div>
-                <div class="panel-actions"><button class="icon-btn tiny" id="refreshQueue" aria-label="Refresh queue" title="Refresh queue"><svg class="icon"><use href="#i-refresh"/></svg></button></div>
+                <div><h2>{{call .Text "Queue pressure"}}</h2></div>
+                <div class="panel-actions"><button class="icon-btn tiny" id="refreshQueue" aria-label="{{call .Text "Refresh queue"}}" title="{{call .Text "Refresh queue"}}"><svg class="icon"><use href="#i-refresh"/></svg></button></div>
               </div>
               <div class="pipeline">
-                <div class="pipeline-row"><svg class="icon"><use href="#i-queue"/></svg><span>Playlist queue</span><b id="qPlaylist">0</b></div>
-                <div class="pipeline-row"><svg class="icon"><use href="#i-matrix"/></svg><span>Matrix queue</span><b id="qMatrix">0</b></div>
-                <div class="pipeline-row"><svg class="icon"><use href="#i-database"/></svg><span>Stashed batches</span><b id="qStash">0</b></div>
-                <div class="pipeline-row"><svg class="icon"><use href="#i-music"/></svg><span>Cached lyrics</span><b id="qCache">0</b></div>
-                <div class="pipeline-row"><svg class="icon"><use href="#i-alert"/></svg><span>Failed / retrying</span><b id="qFailed">0</b></div>
+                <div class="pipeline-row"><svg class="icon"><use href="#i-queue"/></svg><span>{{call .Text "Playlist queue"}}</span><b id="qPlaylist">0</b></div>
+                <div class="pipeline-row"><svg class="icon"><use href="#i-matrix"/></svg><span>{{call .Text "Matrix queue"}}</span><b id="qMatrix">0</b></div>
+                <div class="pipeline-row"><svg class="icon"><use href="#i-database"/></svg><span>{{call .Text "Stashed batches"}}</span><b id="qStash">0</b></div>
+                <div class="pipeline-row"><svg class="icon"><use href="#i-music"/></svg><span>{{call .Text "Cached lyrics"}}</span><b id="qCache">0</b></div>
+                <div class="pipeline-row"><svg class="icon"><use href="#i-alert"/></svg><span>{{call .Text "Failed / retrying"}}</span><b id="qFailed">0</b></div>
               </div>
-              <div class="pipeline-foot"><span id="queueBadge">Idle</span><span id="lastEvent">No events yet</span></div>
+              <div class="pipeline-foot"><span id="queueBadge">{{call .Text "Idle"}}</span><span id="lastEvent">{{call .Text "No events yet"}}</span></div>
             </section>
 
             <section class="panel" id="cachePanel">
               <div class="panel-head">
-                <div><span class="eyebrow">Cache</span><h2>Retry health</h2></div>
+                <div><h2>{{call .Text "Retry health"}}</h2></div>
               </div>
               <div class="cache-mini">
-                <div><b id="cacheCachedMini">0</b><span>lyrics cached</span></div>
-                <div><b id="cacheFailedMini">0</b><span>failed songs</span></div>
+                <div><b id="cacheCachedMini">0</b><span>{{call .Text "lyrics cached"}}</span></div>
+                <div><b id="cacheFailedMini">0</b><span>{{call .Text "failed songs"}}</span></div>
               </div>
-              <button class="btn btn-ghost btn-sm" id="retryMini" type="button" {{if not .LocalMode}}disabled{{end}}><svg class="icon"><use href="#i-refresh"/></svg>Retry failed songs</button>
+              <button class="btn btn-ghost btn-sm" id="retryMini" type="button" {{if not .LocalMode}}disabled{{end}}><svg class="icon"><use href="#i-refresh"/></svg>{{call .Text "Retry failed songs"}}</button>
             </section>
           </aside>
         </div>
@@ -650,63 +546,63 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
         <section class="panel" id="queue">
           <div class="panel-head">
             <div>
-              <span class="eyebrow">Queue</span>
-              <h2>{{if .LocalMode}}Playlist intake{{else}}Job history{{end}}</h2>
-              <div class="sub">{{if .LocalMode}}One URL per line. Jobs are persisted, retried with backoff, and committed batch by batch.{{else}}Read-only view of jobs committed by the local indexer. This replica never enqueues work.{{end}}</div>
+
+              <h2>{{call .Text "Playlist intake"}}</h2>
+              <div class="sub">{{call .Text "One URL per line. Jobs are persisted, retried with backoff, and committed batch by batch."}}</div>
             </div>
-            <div class="panel-actions"><span class="chip" id="queueJobCount">0 jobs</span></div>
+            <div class="panel-actions"><span class="table-count" id="queueJobCount">{{call .Text "0 jobs"}}</span></div>
           </div>
           <div class="ingest-form">
             <label class="field">
-              <span>Playlist URLs</span>
-              <textarea class="textarea" id="urls" rows="4" placeholder="{{if .LocalMode}}https://youtube.com/playlist?list=…&#10;https://youtu.be/VIDEO_ID{{else}}Read-only replica: enqueue on the local indexer{{end}}" {{if not .LocalMode}}disabled{{end}}></textarea>
+              <span>{{call .Text "Playlist URLs"}}</span>
+              <textarea class="textarea" id="urls" rows="4" placeholder="{{if .LocalMode}}https://youtube.com/playlist?list=…{{else}}{{call .Text "Read-only replica: enqueue on the local indexer"}}{{end}}" {{if not .LocalMode}}disabled{{end}}></textarea>
             </label>
             <div class="form-row">
-              <label class="field" style="max-width:120px"><span>Limit</span><input class="input" id="queueLimit" type="number" min="1" placeholder="all" {{if not .LocalMode}}disabled{{end}}></label>
-              <button class="btn btn-primary" id="queueBtn" type="button" {{if not .LocalMode}}disabled{{end}}><svg class="icon"><use href="#i-queue"/></svg>Queue playlists</button>
+              <label class="field" style="max-width:120px"><span>{{call .Text "Limit"}}</span><input class="input" id="queueLimit" type="number" min="1" placeholder="{{call .Text "all"}}" {{if not .LocalMode}}disabled{{end}}></label>
+              <button class="btn btn-primary" id="queueBtn" type="button" {{if not .LocalMode}}disabled{{end}}><svg class="icon"><use href="#i-queue"/></svg>{{call .Text "Queue playlists"}}</button>
               <span class="hint-inline" id="queueMsg"></span>
             </div>
           </div>
           <div class="table-scroll" style="margin-top:14px">
             <table>
-              <thead><tr><th>Job</th><th>Source</th><th>Status</th><th>Stage</th><th>Added</th><th>Detail</th></tr></thead>
-              <tbody id="queueJobs"><tr><td colspan="6" class="empty-table">No jobs yet.</td></tr></tbody>
+              <thead><tr><th>{{call .Text "Job"}}</th><th>{{call .Text "Source"}}</th><th>{{call .Text "Status"}}</th><th>{{call .Text "Stage"}}</th><th>{{call .Text "Added"}}</th><th>{{call .Text "Detail"}}</th></tr></thead>
+              <tbody id="queueJobs"><tr><td colspan="6" class="empty-table">{{call .Text "No jobs yet."}}</td></tr></tbody>
             </table>
           </div>
         </section>
 
         <section class="panel" id="metrics">
           <div class="panel-head">
-            <div><span class="eyebrow">Metrics</span><h2>What the index knows</h2><div class="sub">Committed state only — build stats, language mix, provider chain and the weighted similarity model.</div></div>
-            <div class="panel-actions"><span class="chip" id="matrixShapeChip">— × —</span></div>
+            <div><h2>{{call .Text "What the index knows"}}</h2><div class="sub">{{call .Text "Committed state only — build stats, language mix, provider chain and the weighted similarity model."}}</div></div>
+            <div class="panel-actions"><span class="table-count" id="matrixShapeChip">— × —</span></div>
           </div>
           <div class="stats-grid" id="statsGrid"></div>
           <div class="metric-grid">
-            <div class="metric-card"><h3>Languages</h3><div class="bars" id="languageBars"></div></div>
-            <div class="metric-card"><h3>Lyrics backends</h3><div class="bars" id="backendBars"></div></div>
-            <div class="metric-card"><h3>Similarity weights</h3><div class="bars" id="weightBars"></div></div>
-            <div class="metric-card"><h3>Data files</h3><div class="chips" id="dataFiles"></div></div>
+            <div class="metric-card"><h3>{{call .Text "Languages"}}</h3><div class="bars" id="languageBars"></div></div>
+            <div class="metric-card"><h3>{{call .Text "Lyrics backends"}}</h3><div class="bars" id="backendBars"></div></div>
+            <div class="metric-card"><h3>{{call .Text "Similarity weights"}}</h3><div class="bars" id="weightBars"></div></div>
+            <div class="metric-card"><h3>{{call .Text "Allowed languages"}}</h3><div class="chips" id="allowedList"></div><h3 style="margin-top:12px">{{call .Text "Data files"}}</h3><div class="chips" id="dataFiles"></div></div>
           </div>
-          <div class="metric-card" style="margin-top:12px"><h3>Lyrics provider fallback chain</h3><div class="provider-chain" id="providersList"></div></div>
-          <div class="metric-card" style="margin-top:12px"><h3>Top terms by document frequency</h3><div class="chips" id="topTerms"></div></div>
+          <div class="metric-card" style="margin-top:12px"><h3>{{call .Text "Lyrics provider fallback chain"}}</h3><div class="provider-chain" id="providersList"></div></div>
+          <div class="metric-card" style="margin-top:12px"><h3>{{call .Text "Top terms by document frequency"}}</h3><div class="chips" id="topTerms"></div></div>
         </section>
 
         <section class="panel" id="tracks">
           <div class="panel-head">
             <div>
-              <span class="eyebrow">Library</span>
-              <h2>Indexed tracks</h2>
-              <div class="sub">Every committed song, read straight from the serving replica. This dashboard never queries a database.</div>
+              <span class="eyebrow">{{call .Text "Library"}}</span>
+              <h2>{{call .Text "Indexed tracks"}}</h2>
+              <div class="sub">{{call .Text "Every committed song, read straight from the serving replica. This dashboard never queries a database."}}</div>
             </div>
             <div class="panel-actions">
-              <input class="input" id="trackFilter" type="search" placeholder="Filter title or artist" aria-label="Filter tracks" style="min-width:220px">
-              <button class="btn btn-ghost btn-sm" id="refreshTracks" type="button"><svg class="icon"><use href="#i-refresh"/></svg>Reload</button>
+              <input class="input" id="trackFilter" type="search" placeholder="{{call .Text "Filter title or artist"}}" aria-label="{{call .Text "Filter tracks"}}" style="min-width:220px">
+              <button class="btn btn-ghost btn-sm" id="refreshTracks" type="button"><svg class="icon"><use href="#i-refresh"/></svg>{{call .Text "Reload"}}</button>
             </div>
           </div>
           <div class="table-scroll" style="margin-top:14px">
             <table>
-              <thead><tr><th>Title</th><th>Artist</th><th>Language</th><th>Provider</th><th>Duration</th></tr></thead>
-              <tbody id="trackRows"><tr><td colspan="5" class="empty-table">No committed tracks yet.</td></tr></tbody>
+              <thead><tr><th>{{call .Text "Title"}}</th><th>{{call .Text "Artist"}}</th><th>{{call .Text "Language"}}</th><th>{{call .Text "Provider"}}</th><th>{{call .Text "Duration"}}</th></tr></thead>
+              <tbody id="trackRows"><tr><td colspan="5" class="empty-table">{{call .Text "No committed tracks yet."}}</td></tr></tbody>
             </table>
           </div>
           <div class="matrix-meta" id="trackMeta"></div>
@@ -715,36 +611,36 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
         <section class="panel" id="databases">
           <div class="panel-head">
             <div>
-              <span class="eyebrow">Database admin</span>
+              <span class="eyebrow">{{call .Text "Database admin"}}</span>
               <h2>MongoDB &amp; Qdrant</h2>
-              <div class="sub">Read, create, update and delete songs and vectors. Mutations keep Atlas, the in-memory index and the Qdrant point in sync; reset drops the collection and re-embeds every song from Atlas.</div>
+              <div class="sub">{{call .Text "Read, create, update and delete songs and vectors. Mutations keep Atlas, the in-memory index and the Qdrant point in sync; reset drops the collection and re-embeds every song from Atlas."}}</div>
             </div>
             <div class="panel-actions">
-              <button class="btn btn-ghost btn-sm" id="dbRefresh" type="button"><svg class="icon"><use href="#i-refresh"/></svg>Reload</button>
-              <button class="btn btn-outline btn-sm" id="dbRebuild" type="button">Rebuild vectors</button>
-              <button class="btn btn-danger btn-sm" id="dbReset" type="button">Reset to zero</button>
+              <button class="btn btn-ghost btn-sm" id="dbRefresh" type="button"><svg class="icon"><use href="#i-refresh"/></svg>{{call .Text "Reload"}}</button>
+              <button class="btn btn-outline btn-sm" id="dbRebuild" type="button">{{call .Text "Rebuild vectors"}}</button>
+              <button class="btn btn-danger btn-sm" id="dbReset" type="button">{{call .Text "Reset to zero"}}</button>
             </div>
           </div>
           <div class="local-grid" id="dbOverview">
-            <div class="local-cell"><b>—</b><span>loading</span></div>
+            <div class="local-cell"><b>—</b><span>{{call .Text "loading"}}</span></div>
           </div>
           <div class="form-row" style="margin-top:14px">
-            <button class="btn btn-ghost btn-sm" id="dbTabSongs" type="button" data-db-tab="songs">Mongo songs</button>
-            <button class="btn btn-ghost btn-sm" id="dbTabVectors" type="button" data-db-tab="vectors">Qdrant vectors</button>
+            <button class="btn btn-ghost btn-sm" id="dbTabSongs" type="button" data-db-tab="songs">{{call .Text "Mongo songs"}}</button>
+            <button class="btn btn-ghost btn-sm" id="dbTabVectors" type="button" data-db-tab="vectors">{{call .Text "Qdrant vectors"}}</button>
             <span style="flex:1"></span>
             <span class="hint-inline" id="dbMessage"></span>
           </div>
 
           <div id="dbSongsPane">
             <div class="form-row" style="margin-top:12px">
-              <input class="input" id="dbSongQuery" type="search" placeholder="Filter by id, title or artist" style="min-width:240px">
-              <button class="btn btn-ghost btn-sm" id="dbSongSearch" type="button">Search</button>
-              <button class="btn btn-primary btn-sm" id="dbSongNew" type="button">New song</button>
+              <input class="input" id="dbSongQuery" type="search" placeholder="{{call .Text "Filter by id, title or artist"}}" style="min-width:240px">
+              <button class="btn btn-ghost btn-sm" id="dbSongSearch" type="button">{{call .Text "Search"}}</button>
+              <button class="btn btn-primary btn-sm" id="dbSongNew" type="button">{{call .Text "New song"}}</button>
             </div>
             <div class="table-scroll" style="margin-top:10px">
               <table>
-                <thead><tr><th>ID</th><th>Title</th><th>Artist</th><th>Language</th><th>Provider</th><th></th></tr></thead>
-                <tbody id="dbSongRows"><tr><td colspan="6" class="empty-table">Loading songs…</td></tr></tbody>
+                <thead><tr><th>ID</th><th>{{call .Text "Title"}}</th><th>{{call .Text "Artist"}}</th><th>{{call .Text "Language"}}</th><th>{{call .Text "Provider"}}</th><th></th></tr></thead>
+                <tbody id="dbSongRows"><tr><td colspan="6" class="empty-table">{{call .Text "Loading songs…"}}</td></tr></tbody>
               </table>
             </div>
             <div class="matrix-meta" id="dbSongMeta"></div>
@@ -753,8 +649,8 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
           <div id="dbVectorsPane" style="display:none">
             <div class="table-scroll" style="margin-top:12px">
               <table>
-                <thead><tr><th>ID</th><th>Title</th><th>Artist</th><th>Language</th><th></th></tr></thead>
-                <tbody id="dbVectorRows"><tr><td colspan="5" class="empty-table">Loading vectors…</td></tr></tbody>
+                <thead><tr><th>ID</th><th>{{call .Text "Title"}}</th><th>{{call .Text "Artist"}}</th><th>{{call .Text "Language"}}</th><th></th></tr></thead>
+                <tbody id="dbVectorRows"><tr><td colspan="5" class="empty-table">{{call .Text "Loading vectors…"}}</td></tr></tbody>
               </table>
             </div>
             <div class="matrix-meta" id="dbVectorMeta"></div>
@@ -762,77 +658,77 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
 
           <div class="db-editor" id="dbEditor" style="display:none">
             <div class="form-row">
-              <b id="dbEditorTitle">New song</b>
+              <b id="dbEditorTitle">{{call .Text "New song"}}</b>
               <span style="flex:1"></span>
               <span class="hint-inline" id="dbEditorHint"></span>
             </div>
             <div class="form-row">
               <input class="input" id="dbVideoId" placeholder="video_id (11 chars)" maxlength="11">
-              <input class="input" id="dbTitle" placeholder="Title">
-              <input class="input" id="dbArtist" placeholder="Artist">
+              <input class="input" id="dbTitle" placeholder="{{call .Text "Title"}}">
+              <input class="input" id="dbArtist" placeholder="{{call .Text "Artist"}}">
             </div>
             <div class="form-row">
-              <input class="input" id="dbLanguage" placeholder="Language (en)">
-              <input class="input" id="dbBackend" placeholder="Provider (manual)">
-              <input class="input" id="dbDuration" type="number" min="0" step="1" placeholder="Duration (s)">
+              <input class="input" id="dbLanguage" placeholder="{{call .Text "Language (en)"}}">
+              <input class="input" id="dbBackend" placeholder="{{call .Text "Provider (manual)"}}">
+              <input class="input" id="dbDuration" type="number" min="0" step="1" placeholder="{{call .Text "Duration (s)"}}">
             </div>
-            <textarea class="textarea" id="dbLyrics" rows="8" placeholder="Lyrics (required)" style="margin-top:8px"></textarea>
+            <textarea class="textarea" id="dbLyrics" rows="8" placeholder="{{call .Text "Lyrics (required)"}}" style="margin-top:8px"></textarea>
             <div class="form-row" style="margin-top:10px">
-              <button class="btn btn-primary btn-sm" id="dbSave" type="button">Save</button>
-              <button class="btn btn-ghost btn-sm" id="dbCancel" type="button">Cancel</button>
+              <button class="btn btn-primary btn-sm" id="dbSave" type="button">{{call .Text "Save"}}</button>
+              <button class="btn btn-ghost btn-sm" id="dbCancel" type="button">{{call .Text "Cancel"}}</button>
             </div>
           </div>
         </section>
 
         <section class="panel" id="matrices">
           <div class="panel-head">
-            <div><span class="eyebrow">Matrices</span><h2>Local similarity preview</h2><div class="sub">Only the standalone local indexer can compute this; the cloud replica serves pre-computed LLM embeddings and keeps no matrices.</div></div>
-            <div class="panel-actions"><button class="btn btn-ghost btn-sm" id="refreshMatrices" type="button"><svg class="icon"><use href="#i-refresh"/></svg>Reload</button></div>
+            <div><h2>{{call .Text "The similarity graph"}}</h2><div class="sub">{{call .Text "A centrality-ranked preview. The full matrices stay on the API — the dashboard only pulls a small read-only slice."}}</div></div>
+            <div class="panel-actions"><button class="btn btn-ghost btn-sm" id="refreshMatrices" type="button"><svg class="icon"><use href="#i-refresh"/></svg>{{call .Text "Reload"}}</button></div>
           </div>
           <div class="matrix-tabs" id="matrixTabs"></div>
           <div class="matrix-meta" id="matrixMeta"></div>
-          <div class="matrix-wrap" id="matrixOut"><div class="empty-table">Loading a centrality-ranked matrix preview…</div></div>
-          <div class="matrix-legend"><span>Weak</span><div class="legend-gradient"></div><span>Strong</span><span class="spacer"></span><span id="matrixLegendLabel">unified</span></div>
+          <div class="matrix-wrap" id="matrixOut"><div class="empty-table">{{call .Text "Loading a centrality-ranked matrix preview…"}}</div></div>
+          <div class="matrix-legend"><span>{{call .Text "Weak"}}</span><div class="legend-gradient"></div><span>{{call .Text "Strong"}}</span><span class="spacer"></span><span id="matrixLegendLabel">unified</span></div>
         </section>
 
         {{if .LocalMode}}
         <section class="panel" id="local-index">
           <div class="panel-head">
             <div>
-              <span class="eyebrow">Local persistence</span>
-              <h2>Embeddings &amp; local engine</h2>
-              <div class="sub">The local indexer runs core.py: songs go to Atlas, Qwen3-Embedding-0.6B vectors go to Qdrant. Publish re-upserts both; the cloud replica only reads them.</div>
+              <span class="eyebrow">{{call .Text "Local persistence"}}</span>
+              <h2>{{call .Text "Embeddings & local engine"}}</h2>
+              <div class="sub">{{call .Text "The local indexer runs core.py: songs go to Atlas, Qwen3-Embedding-0.6B vectors go to Qdrant. Publish re-upserts both; the cloud replica only reads them."}}</div>
             </div>
             <div class="panel-actions">
-              <button class="btn btn-ghost btn-sm" id="refreshLocal" type="button"><svg class="icon"><use href="#i-refresh"/></svg>Refresh</button>
-              <button class="btn btn-primary btn-sm" id="publishBtn" type="button"><svg class="icon"><use href="#i-database"/></svg>Publish to cloud</button>
+              <button class="btn btn-ghost btn-sm" id="refreshLocal" type="button"><svg class="icon"><use href="#i-refresh"/></svg>{{call .Text "Refresh"}}</button>
+              <button class="btn btn-primary btn-sm" id="publishBtn" type="button"><svg class="icon"><use href="#i-database"/></svg>{{call .Text "Publish to cloud"}}</button>
             </div>
           </div>
           <div class="local-grid">
-            <div class="local-cell"><b id="localVocabTerms">—</b><span>vocabulary terms</span><code id="localVocabPath">—</code></div>
-            <div class="local-cell"><b id="localInvertedTerms">—</b><span>inverted terms</span><code id="localInvertedPath">—</code></div>
-            <div class="local-cell"><b id="localDocs">—</b><span>documents</span><code id="localDir">—</code></div>
-            <div class="local-cell"><b id="localUpdated">—</b><span>last rebuild</span><code id="localEmbed">—</code></div>
+            <div class="local-cell"><b id="localVocabTerms">—</b><span>{{call .Text "vocabulary terms"}}</span><code id="localVocabPath">—</code></div>
+            <div class="local-cell"><b id="localInvertedTerms">—</b><span>{{call .Text "inverted terms"}}</span><code id="localInvertedPath">—</code></div>
+            <div class="local-cell"><b id="localDocs">—</b><span>{{call .Text "documents"}}</span><code id="localDir">—</code></div>
+            <div class="local-cell"><b id="localUpdated">—</b><span>{{call .Text "last rebuild"}}</span><code id="localEmbed">—</code></div>
           </div>
-          <div class="form-row" style="margin-top:12px"><span class="hint-inline" id="publishMsg">Publishing re-upserts songs into Atlas and LLM embeddings into Qdrant over gRPC.</span></div>
+          <div class="form-row" style="margin-top:12px"><span class="hint-inline" id="publishMsg">{{call .Text "Publishing re-upserts songs into Atlas and LLM embeddings into Qdrant over gRPC."}}</span></div>
         </section>
         {{end}}
 
         <section class="panel" id="diagnostics">
           <div class="panel-head">
-            <div><span class="eyebrow">Diagnostics</span><h2>Cache &amp; failed songs</h2><div class="sub">Negative results are retried in the background; this is the queue behind that worker.</div></div>
-            <div class="panel-actions"><button class="btn btn-primary btn-sm" id="retryBtn" type="button" {{if not .LocalMode}}disabled{{end}}><svg class="icon"><use href="#i-refresh"/></svg>Retry now</button></div>
+            <div><h2>{{call .Text "Cache & failed songs"}}</h2><div class="sub">{{call .Text "Negative results are retried in the background; this is the queue behind that worker."}}</div></div>
+            <div class="panel-actions"><button class="btn btn-primary btn-sm" id="retryBtn" type="button" {{if not .LocalMode}}disabled{{end}}><svg class="icon"><use href="#i-refresh"/></svg>{{call .Text "Retry now"}}</button></div>
           </div>
           <div class="cache-cards">
-            <div class="stat-tile"><b id="cacheCached">0</b><span>Lyrics cached</span></div>
-            <div class="stat-tile"><b id="cacheFailed">0</b><span>Failed songs</span></div>
-            <div class="stat-tile"><b id="cacheAttempts">0</b><span>Max attempts</span></div>
-            <div class="stat-tile"><b id="cacheInterval">0s</b><span>Retry interval</span></div>
+            <div class="stat-tile"><b id="cacheCached">0</b><span>{{call .Text "Lyrics cached"}}</span></div>
+            <div class="stat-tile"><b id="cacheFailed">0</b><span>{{call .Text "Failed songs"}}</span></div>
+            <div class="stat-tile"><b id="cacheAttempts">0</b><span>{{call .Text "Max attempts"}}</span></div>
+            <div class="stat-tile"><b id="cacheInterval">0s</b><span>{{call .Text "Retry interval"}}</span></div>
           </div>
-          <div class="failed-list" id="failedList"><div class="empty-table">No failed songs. Everything the providers could resolve is in the index.</div></div>
+          <div class="failed-list" id="failedList"><div class="empty-table">{{call .Text "No failed songs. Everything the providers could resolve is in the index."}}</div></div>
           <div class="diag-grid">
-            <div class="diag-card"><h3>Committed songs</h3><div class="chips" id="diagSongs"><span class="chip">—</span></div></div>
-            <div class="diag-card"><h3>Build summary</h3><div class="chips" id="diagBuild"><span class="chip">—</span></div></div>
+            <div class="diag-card"><h3>{{call .Text "Committed songs"}}</h3><div class="chips" id="diagSongs"><span class="chip">—</span></div></div>
+            <div class="diag-card"><h3>{{call .Text "Build summary"}}</h3><div class="chips" id="diagBuild"><span class="chip">—</span></div></div>
           </div>
         </section>
       </main>
@@ -850,6 +746,33 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
 
   var $ = function (id) { return document.getElementById(id); };
   var $$ = function (sel) { return Array.prototype.slice.call(document.querySelectorAll(sel)); };
+  var locale = document.documentElement.lang;
+  var messages = {{.Messages}};
+  var tr = function (message) { return Object.hasOwn(messages, message) ? messages[message] : message; };
+  $("languageSelect").addEventListener("change", function () {
+    var target = new URL(location.href);
+    target.searchParams.set("lang", this.value);
+    location.assign(target);
+  });
+
+  var themeSystem = matchMedia("(prefers-color-scheme: light)");
+  var savedTheme;
+  try { savedTheme = localStorage.getItem("lirify-theme"); } catch {}
+  function setTheme(theme) {
+    document.documentElement.dataset.theme = theme;
+    $("themeToggle").setAttribute("aria-pressed", String(theme === "dark"));
+  }
+  setTheme(savedTheme || (themeSystem.matches ? "light" : "dark"));
+  $("themeToggle").addEventListener("click", function () {
+    savedTheme = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+    setTheme(savedTheme);
+    try { localStorage.setItem("lirify-theme", savedTheme); } catch {}
+  });
+  themeSystem.addEventListener("change", function (event) {
+    if (!savedTheme) setTheme(event.matches ? "light" : "dark");
+  });
+
+
 
   /* ---------------------------------------------------------------- endpoints */
   // go-ui is the only origin this dashboard talks to. Every /api/* call is served
@@ -866,9 +789,9 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
 
   function applyLinks() {
     $("docsLink").href = DOCS_URL;
-    $("playerLink").href = PLAYER_URL;
-    $("topPlayerLink").href = PLAYER_URL;
-    if ($("heroPlayerLink")) $("heroPlayerLink").href = PLAYER_URL;
+    var player = new URL(PLAYER_URL);
+    player.searchParams.set("lang", locale);
+    $("playerLink").href = player.href;
   }
   applyLinks();
   fetch(API + "/config", { headers: { Accept: "application/json" } })
@@ -879,12 +802,9 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
       applyLinks();
     })
     .catch(function () { /* links keep their sane defaults */ });
-  $("domainLabel").textContent = location.host || "lirify";
-  try { $("apiBaseLabel").textContent = new URL(API).host + (API.endsWith("/api") ? " /api" : ""); }
-  catch (e) { $("apiBaseLabel").textContent = API; }
 
   /* ---------------------------------------------------------------- helpers */
-  var compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
+  var compact = new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1 });
   var full = new Intl.NumberFormat("en");
   function num(value) {
     var n = Number(value || 0);
@@ -929,7 +849,7 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
     var host = $("toasts");
     var el = document.createElement("div");
     el.className = "toast" + (tone === "error" ? " is-error" : "");
-    el.innerHTML = icon(tone === "error" ? "alert" : "sparkles") + "<span>" + esc(message) + "</span>";
+    el.innerHTML = icon(tone === "error" ? "alert" : "sparkles") + "<span>" + esc(tr(message)) + "</span>";
     host.appendChild(el);
     while (host.children.length > 4) host.firstElementChild.remove();
     setTimeout(function () {
@@ -939,14 +859,22 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
   }
 
   /* ---------------------------------------------------------------- api */
-  function setApiState(ok, detail) {
-    var chip = $("apiChip");
-    var dot = $("apiDot");
-    chip.classList.toggle("is-off", !ok);
-    dot.classList.toggle("is-live", ok);
-    dot.classList.toggle("is-off", !ok);
-    $("apiChipText").textContent = ok ? "api live" : "api offline";
-    chip.title = detail || API;
+  var apiAvailable = true;
+  var streamMode = "connecting";
+
+  function updateServiceMessage() {
+    var message = $("serviceMessage");
+    message.hidden = apiAvailable && streamMode === "live";
+    message.textContent = !apiAvailable
+      ? tr("The catalogue service is unavailable. Try refreshing in a moment.")
+      : streamMode === "off"
+        ? tr("Updates are disconnected. Reconnecting…")
+        : streamMode === "connecting" ? tr("Connecting to the catalogue…") : "";
+  }
+
+  function setApiState(ok) {
+    apiAvailable = ok;
+    updateServiceMessage();
   }
 
   async function api(path, options) {
@@ -986,7 +914,7 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
   var EVENT_TONES = {
     connected: "info", start: "active", status: "active", extracted: "success",
     song: "success", song_retry: "success", song_error: "error", filtered: "warn",
-    stashed: "success", queued: "success",
+    language_skipped: "warn", stashed: "success", queued: "success",
     queued_batch: "success", queued_job: "success", skipped: "warn",
     recovered: "warn", retry_scheduled: "warn", requeued: "warn",
     gave_up: "error", done: "success", error: "error", pong: "info"
@@ -994,7 +922,7 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
   var EVENT_TEXT = {
     connected: "connected", start: "job started", status: "stage", extracted: "extracted",
     song: "song scraped", song_retry: "lyric retry", song_error: "song failed",
-    filtered: "commit filter", stashed: "stash ready",
+    filtered: "commit filter", language_skipped: "language skipped", stashed: "stash ready",
     queued: "queued", queued_batch: "queued batch", skipped: "skipped",
     recovered: "recovered", retry_scheduled: "retry scheduled", requeued: "requeued",
     gave_up: "gave up", done: "done", error: "error", pong: "pong"
@@ -1024,7 +952,7 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
   function clearEvents() {
     state.events = [];
     renderEvents();
-    toast("Event log cleared");
+    toast(tr("Event log cleared"));
   }
 
   /* ---------------------------------------------------------------- live stream */
@@ -1035,33 +963,26 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
   var wsReady = false;
   var reconnectDelay = 1000;
 
-  function setWs(mode, text) {
-    var chip = $("wsChip");
-    chip.classList.toggle("is-live", mode === "live");
-    chip.classList.toggle("is-off", mode === "off");
-    $("wsChipText").textContent = text;
-    $("wsDot").className = "dot" + (mode === "live" ? " is-live" : mode === "off" ? " is-off" : "");
-    $("sideDot").className = "dot" + (mode === "live" ? " is-live" : mode === "off" ? " is-off" : "");
-    $("wsSide").textContent = mode === "live" ? "Live stats stream (gRPC → SSE)" : mode === "off" ? "Disconnected" : "Connecting to python-backend";
-    chip.title = "Stats stream " + text;
-    chip.setAttribute("aria-label", "Stats stream " + text);
+  function setWs(mode) {
+    streamMode = mode;
+    updateServiceMessage();
   }
 
   function connectWS() {
-    setWs("connecting", "connecting");
+    setWs("connecting");
     try {
       if (stream) stream.close();
       stream = new EventSource(API + "/events");
-    } catch (error) { setWs("off", "unavailable"); return; }
+    } catch (error) { setWs("off"); return; }
     stream.onopen = function () {
       wsReady = true;
       reconnectDelay = 1000;
-      setWs("live", "live");
+      setWs("live");
       refreshAll({ quiet: true });
     };
     stream.onerror = function () {
       wsReady = false;
-      setWs("off", "reconnecting");
+      setWs("off");
       logEvent("error", "Stats stream interrupted · reconnecting in " + Math.round(reconnectDelay / 1000) + "s");
       reconnectDelay = Math.min(reconnectDelay * 1.7, 15000);
     };
@@ -1091,7 +1012,7 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
   }
 
   function sendJob(action, url, limit) {
-    if (!wsReady) { toast("The stats stream is still connecting; try again in a second.", "error"); return false; }
+    if (!wsReady) { var waiting = tr("The importer is still connecting. Try again in a moment."); $("msg").textContent = waiting; setProgress(0, "Idle", waiting, "—", "done"); $("url").focus(); return false; }
     var path = action === "extract" ? "/extract" : "/index";
     var body = { url: url, limit: limit || null, source: "go-webui" };
     logEvent("start", action + " requested", url);
@@ -1099,7 +1020,7 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
       .then(function (data) {
         if (action === "extract") {
           renderIds((data && data.ids) || []);
-          setProgress(100, "Extracted", num((data && data.count) || 0) + " video IDs extracted", "—", "done");
+          setProgress(100, "Extracted", num((data && data.count) || 0) + " " + tr("video IDs extracted"), "—", "done");
           logEvent("extracted", "Extracted " + num((data && data.count) || 0) + " video IDs");
           setBusy(false);
         } else {
@@ -1130,21 +1051,19 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
     var value = Math.max(0, Math.min(100, Number(percent) || 0));
     $("bar").style.width = value + "%";
     $("progressPct").textContent = Math.round(value) + "%";
-    if (stage !== undefined) $("stageLabel").textContent = stage;
-    if (status !== undefined) $("jobStatus").textContent = status || "";
+    if (stage !== undefined) $("stageLabel").textContent = tr(stage);
+    if (status !== undefined) $("jobStatus").textContent = tr(status || "");
     if (counter !== undefined) $("jobCounter").textContent = counter || "—";
     var card = $("progressCard");
     card.classList.toggle("is-error", tone === "error");
     card.classList.toggle("is-running", tone !== "error" && tone !== "done" && value < 100);
   }
 
-  function setBusy(busy, label) {
+  function setBusy(busy) {
     if (!LOCAL_MODE) return;
     state.busy = busy;
     $("extractBtn").disabled = busy;
     $("indexBtn").disabled = busy;
-    $("ingestBadge").textContent = busy ? (label || "working") : "idle";
-    $("ingestBadge").className = "chip" + (busy ? " accent" : "");
   }
 
   function renderIds(ids) {
@@ -1178,7 +1097,7 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
   }
 
   function statTile(label, value, iconName) {
-    return '<div class="stat-tile">' + icon(iconName) + '<b>' + value + '</b><span>' + esc(label) + '</span></div>';
+    return '<div class="stat-tile">' + icon(iconName) + '<b>' + value + '</b><span>' + esc(tr(label)) + '</span></div>';
   }
 
   async function refreshStats() {
@@ -1187,16 +1106,7 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
     var queue = s.queue || {};
     var pending = Number(queue.playlist_pending || 0) + Number(queue.matrix_pending || 0);
 
-    $("heroSongs").textContent = num(s.indexed_songs);
-    $("heroTerms").textContent = num(s.inverted_terms);
-    $("heroTokens").textContent = num(s.lyrics_tokens);
-    $("heroQueue").textContent = num(pending);
     $("sideSongs").textContent = num(s.indexed_songs);
-    $("sideTerms").textContent = num(s.vocabulary_size);
-    $("tileSongs").textContent = num(s.indexed_songs);
-    $("tileTerms").textContent = num(s.inverted_terms);
-    $("tileTokens").textContent = num(s.lyrics_tokens);
-    $("tileQueue").textContent = num(pending);
 
     $("statsGrid").innerHTML = [
       statTile("Indexed songs", num(s.indexed_songs), "music"),
@@ -1204,12 +1114,13 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
       statTile("Vocabulary", num(s.vocabulary_size), "database"),
       statTile("Inverted terms", num(s.inverted_terms), "matrix"),
       statTile("Lyric tokens", num(s.lyrics_tokens), "sparkles"),
-      statTile("Matrix", (s.matrix_shape || [0, 0]).join(" × "), "overview"),
-      statTile("Index revision", num(s.revision), "refresh")
+      statTile("Matrix", (s.matrix_shape || [0, 0]).join(" × "), "overview")
     ].join("");
 
     $("matrixShapeChip").textContent = (s.matrix_shape || [0, 0]).join(" × ");
-    $("allowedChip").textContent = "all languages";
+    $("allowedList").innerHTML = (s.allowed_languages || []).map(function (code) {
+      return '<span class="chip good">' + esc(code) + '</span>';
+    }).join("") || '<span class="chip">—</span>';
 
     bars($("languageBars"), s.languages, 10);
     bars($("backendBars"), s.backends, 10);
@@ -1243,7 +1154,6 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
     if (queue.cached_lyrics !== undefined) $("cacheCachedMini").textContent = num(queue.cached_lyrics);
     if (queue.failed_songs !== undefined) $("cacheFailedMini").textContent = num(queue.failed_songs);
 
-    $("lastRefresh").textContent = "Updated " + timeNow() + " · API " + API.replace(/^https?:\/\//, "");
     setApiState(true);
     return s;
   }
@@ -1259,8 +1169,6 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
       var status = String(job.status || job.stage || "unknown");
       var tone = statusTone(status);
       var detail = job.reason || job.error || "";
-      if (job.error_code) detail = "[" + job.error_code + "] " + detail;
-      if (job.retry_mode) detail += " · retry: " + job.retry_mode;
       var stage = job.stage || "—";
       var url = job.url || "";
       return '<tr>' +
@@ -1283,7 +1191,7 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
     $("qCache").textContent = num(q.cached_lyrics);
     $("qFailed").textContent = num(q.failed_songs);
     var jobs = q.jobs || [];
-    $("queueJobCount").textContent = jobs.length + (jobs.length === 1 ? " job" : " jobs");
+    $("queueJobCount").textContent = jobs.length + " " + tr(jobs.length === 1 ? "job" : "jobs");
     $("cacheCachedMini").textContent = num(q.cached_lyrics);
     $("cacheFailedMini").textContent = num(q.failed_songs);
     var pending = Number(q.playlist_queue || 0) + Number(q.matrix_queue || 0);
@@ -1361,16 +1269,16 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
     var label = button.innerHTML;
     button.disabled = true;
     button.classList.add("is-busy");
-    button.innerHTML = icon("refresh") + "Publishing…";
-    $("publishMsg").textContent = "Upserting committed songs into Atlas + Qdrant and rebuilding the local index…";
+    button.innerHTML = icon("refresh") + tr("Publishing…");
+    $("publishMsg").textContent = tr("Upserting committed songs into Atlas + Qdrant and rebuilding the local index…");
     try {
       var result = await postJSON("/publish", { rebuild_local_index: true });
-      $("publishMsg").textContent = result.message || "Published";
-      toast("Published " + num(result.songs) + " songs to the cloud");
+      $("publishMsg").textContent = result.message || tr("Published");
+      toast(tr("Published") + " " + num(result.songs) + " " + tr("songs"));
       await Promise.allSettled([refreshLocalIndex(), refreshStats(), refreshQueue()]);
     } catch (error) {
       $("publishMsg").textContent = error.message;
-      toast("Publish failed: " + error.message, "error");
+      toast(tr("Publish failed") + ": " + error.message, "error");
     } finally {
       button.disabled = false;
       button.classList.remove("is-busy");
@@ -1378,29 +1286,31 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
     }
   }
 
-  /* ---------------------------------------------------------------- matrices */
-
+  /* ---------------------------------------------------------------- tracks */
   var TRACKS = [];
 
   async function loadTracks() {
+    if (!$("trackRows")) return null;
     var response = await fetch(API + "/tracks?limit=500", { headers: { Accept: "application/json" } });
     if (!response.ok) throw new Error("tracks HTTP " + response.status);
     var data = await response.json();
     TRACKS = data.tracks || [];
     renderTracks(data.total || TRACKS.length);
+    return data;
   }
 
   function renderTracks(total) {
+    if (!$("trackRows")) return;
     var filter = (($("trackFilter") && $("trackFilter").value) || "").toLowerCase().trim();
     var rows = TRACKS.filter(function (track) {
       if (!filter) return true;
       return ((track.title || "") + " " + (track.artist || "")).toLowerCase().indexOf(filter) >= 0;
     });
     if ($("trackMeta")) {
-      $("trackMeta").textContent = rows.length + " of " + num(total) + " tracks";
+      $("trackMeta").textContent = rows.length + " / " + num(total) + " " + tr("tracks");
     }
     if (!rows.length) {
-      $("trackRows").innerHTML = '<tr><td colspan="5" class="empty-table">No tracks match that filter.</td></tr>';
+      $("trackRows").innerHTML = '<tr><td colspan="5" class="empty-table">' + esc(tr("No tracks match that filter.")) + '</td></tr>';
       return;
     }
     $("trackRows").innerHTML = rows.map(function (track) {
@@ -1416,7 +1326,7 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
     }).join("");
   }
 
-
+  /* ---------------------------------------------------------------- database admin */
   var DB = { tab: "songs", editing: null, songs: [], vectors: [] };
 
   function dbMessage(text, error) {
@@ -1442,10 +1352,10 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
     var data = await dbRequest("/overview");
     var q = data.qdrant || {};
     var cells = [
-      ["Mongo songs", num(data.mongo.songs), "db " + data.mongo.database + " · rev " + num(data.mongo.revision)],
-      ["Qdrant points", num(q.points), q.reachable ? ("collection " + q.collection) : "QDRANT_URL not set"],
-      ["Vector size", q.dim ? num(q.dim) : "—", q.distance || (q.exists ? "" : "collection missing")],
-      ["In-memory index", num(data.index.songs), num(data.index.terms) + " terms · " + num(data.index.embeddings) + " embeddings"],
+      [tr("Mongo songs"), num(data.mongo.songs), "db " + data.mongo.database + " · rev " + num(data.mongo.revision)],
+      [tr("Qdrant points"), num(q.points), q.reachable ? ("collection " + q.collection) : "QDRANT_URL not set"],
+      [tr("Vector size"), q.dim ? num(q.dim) : "—", q.distance || (q.exists ? "" : tr("collection missing"))],
+      [tr("In-memory index"), num(data.index.songs), num(data.index.terms) + " " + tr("terms") + " · " + num(data.index.embeddings) + " " + tr("embeddings")],
     ];
     $("dbOverview").innerHTML = cells.map(function (cell) {
       return '<div class="local-cell"><b>' + esc(cell[1]) + '</b><span>' + esc(cell[0]) + '</span><code>' + esc(cell[2] || "") + '</code></div>';
@@ -1461,8 +1371,8 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
 
   function renderDbSongs(total) {
     if (!DB.songs.length) {
-      $("dbSongRows").innerHTML = '<tr><td colspan="6" class="empty-table">No songs in Atlas.</td></tr>';
-      if ($("dbSongMeta")) $("dbSongMeta").textContent = "0 songs";
+      $("dbSongRows").innerHTML = '<tr><td colspan="6" class="empty-table">' + esc(tr("No songs in Atlas.")) + '</td></tr>';
+      if ($("dbSongMeta")) $("dbSongMeta").textContent = "0 " + tr("songs");
       return;
     }
     $("dbSongRows").innerHTML = DB.songs.map(function (song) {
@@ -1473,18 +1383,18 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
         '<td><code>' + esc(song.language || "—") + '</code></td>' +
         '<td>' + esc(song.backend || "—") + '</td>' +
         '<td class="row-actions">' +
-          '<button class="btn btn-ghost btn-sm" data-db-edit="' + esc(song.video_id) + '" type="button">Edit</button> ' +
-          '<button class="btn btn-danger btn-sm" data-db-delete="' + esc(song.video_id) + '" type="button">Delete</button>' +
+          '<button class="btn btn-ghost btn-sm" data-db-edit="' + esc(song.video_id) + '" type="button">' + esc(tr("Edit")) + '</button> ' +
+          '<button class="btn btn-danger btn-sm" data-db-delete="' + esc(song.video_id) + '" type="button">' + esc(tr("Delete")) + '</button>' +
         '</td>' +
       "</tr>";
     }).join("");
-    if ($("dbSongMeta")) $("dbSongMeta").textContent = DB.songs.length + " of " + num(total) + " songs";
+    if ($("dbSongMeta")) $("dbSongMeta").textContent = DB.songs.length + " / " + num(total) + " " + tr("songs");
   }
 
   function openDbEditor(song) {
     DB.editing = song ? song.video_id : null;
     $("dbEditor").style.display = "";
-    $("dbEditorTitle").textContent = song ? ("Edit " + song.video_id) : "New song";
+    $("dbEditorTitle").textContent = song ? (tr("Edit") + " " + song.video_id) : tr("New song");
     $("dbVideoId").value = song ? (song.video_id || "") : "";
     $("dbVideoId").disabled = Boolean(song);
     $("dbTitle").value = song ? (song.title || song.track || "") : "";
@@ -1493,7 +1403,7 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
     $("dbBackend").value = song ? (song.backend || "") : "";
     $("dbDuration").value = song && song.duration ? song.duration : "";
     $("dbLyrics").value = song ? (song.lyrics || "") : "";
-    $("dbEditorHint").textContent = song ? "Lyrics changes re-index and re-embed this song." : "A new song is inserted into Atlas and indexed immediately.";
+    $("dbEditorHint").textContent = song ? tr("Lyrics changes re-index and re-embed this song.") : tr("A new song is inserted into Atlas and indexed immediately.");
     $("dbEditor").scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
 
@@ -1522,7 +1432,7 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
       }
       closeDbEditor();
       await Promise.all([loadDbOverview(), loadDbSongs(), loadTracks().catch(function () {})]);
-      dbMessage("Saved " + payload.video_id);
+      dbMessage(tr("Saved") + " " + payload.video_id);
     } catch (error) {
       dbMessage(error.message, true);
     } finally {
@@ -1531,11 +1441,11 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
   }
 
   async function deleteDbSong(videoId) {
-    if (!confirm("Delete " + videoId + " from Atlas and Qdrant?")) return;
+    if (!confirm(tr("Delete") + " " + videoId + "? " + tr("This removes it from Atlas and Qdrant."))) return;
     try {
       await dbRequest("/songs/" + encodeURIComponent(videoId), { method: "DELETE" });
       await Promise.all([loadDbOverview(), loadDbSongs(), loadTracks().catch(function () {})]);
-      dbMessage("Deleted " + videoId);
+      dbMessage(tr("Deleted") + " " + videoId);
     } catch (error) {
       dbMessage(error.message, true);
     }
@@ -1546,13 +1456,13 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
     DB.vectors = data.points || [];
     if (!$("dbVectorRows")) return;
     if (!data.reachable) {
-      $("dbVectorRows").innerHTML = '<tr><td colspan="5" class="empty-table">The Qdrant collection is missing or unreachable. Use <b>Reset to zero</b> to create it and re-embed every song.</td></tr>';
+      $("dbVectorRows").innerHTML = '<tr><td colspan="5" class="empty-table">' + esc(tr("The Qdrant collection is missing or unreachable. Use Reset to zero to create it and re-embed every song.")) + '</td></tr>';
       $("dbVectorMeta").textContent = "";
       return;
     }
     if (!DB.vectors.length) {
-      $("dbVectorRows").innerHTML = '<tr><td colspan="5" class="empty-table">The collection is empty.</td></tr>';
-      $("dbVectorMeta").textContent = "0 points";
+      $("dbVectorRows").innerHTML = '<tr><td colspan="5" class="empty-table">' + esc(tr("The collection is empty.")) + '</td></tr>';
+      $("dbVectorMeta").textContent = "0 " + tr("points");
       return;
     }
     $("dbVectorRows").innerHTML = DB.vectors.map(function (point) {
@@ -1562,18 +1472,18 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
         '<td>' + esc(point.artist || "—") + '</td>' +
         '<td><code>' + esc(point.language || "—") + '</code></td>' +
         '<td class="row-actions">' +
-          '<button class="btn btn-ghost btn-sm" data-db-reembed="' + esc(point.video_id) + '" type="button">Re-embed</button> ' +
-          '<button class="btn btn-danger btn-sm" data-db-vdelete="' + esc(point.video_id) + '" type="button">Delete</button>' +
+          '<button class="btn btn-ghost btn-sm" data-db-reembed="' + esc(point.video_id) + '" type="button">' + esc(tr("Re-embed")) + '</button> ' +
+          '<button class="btn btn-danger btn-sm" data-db-vdelete="' + esc(point.video_id) + '" type="button">' + esc(tr("Delete")) + '</button>' +
         '</td>' +
       "</tr>";
     }).join("");
-    $("dbVectorMeta").textContent = DB.vectors.length + " points (page size 100)";
+    $("dbVectorMeta").textContent = DB.vectors.length + " " + tr("points") + " (page size 100)";
   }
 
   async function reembedVector(videoId) {
     try {
       await dbRequest("/vectors/" + encodeURIComponent(videoId) + "/embed", { method: "POST" });
-      dbMessage("Re-embedded " + videoId);
+      dbMessage(tr("Re-embedded") + " " + videoId);
       await loadDbVectors();
     } catch (error) {
       dbMessage(error.message, true);
@@ -1581,23 +1491,23 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
   }
 
   async function deleteVector(videoId) {
-    if (!confirm("Delete the Qdrant point for " + videoId + "?")) return;
+    if (!confirm(tr("Delete the Qdrant point for") + " " + videoId + "?")) return;
     try {
       await dbRequest("/vectors/" + encodeURIComponent(videoId), { method: "DELETE" });
       await Promise.all([loadDbVectors(), loadDbOverview()]);
-      dbMessage("Vector deleted: " + videoId);
+      dbMessage(tr("Vector deleted") + ": " + videoId);
     } catch (error) {
       dbMessage(error.message, true);
     }
   }
 
   async function rebuildVectors() {
-    if (!confirm("Re-embed every song from Atlas and overwrite the existing vectors?")) return;
+    if (!confirm(tr("Re-embed every song from Atlas and overwrite the existing vectors?"))) return;
     try {
       $("dbRebuild").disabled = true;
-      dbMessage("Rebuilding vectors…");
+      dbMessage(tr("Rebuilding vectors…"));
       var result = await dbRequest("/vectors/rebuild", { method: "POST" });
-      dbMessage("Rebuilt " + num(result.vectors) + " vectors from " + num(result.songs) + " songs");
+      dbMessage(tr("Rebuilt") + " " + num(result.vectors) + " " + tr("vectors from") + " " + num(result.songs) + " " + tr("songs"));
       await Promise.all([loadDbOverview(), loadDbVectors()]);
     } catch (error) {
       dbMessage(error.message, true);
@@ -1607,13 +1517,13 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
   }
 
   async function resetVectors() {
-    if (!confirm("RESET TO ZERO: drop the Qdrant collection and re-embed every song from Atlas. Continue?")) return;
+    if (!confirm(tr("RESET TO ZERO: drop the Qdrant collection and re-embed every song from Atlas. Continue?"))) return;
     try {
       $("dbReset").disabled = true;
       $("dbRebuild").disabled = true;
-      dbMessage("Dropping the collection and re-embedding…");
+      dbMessage(tr("Dropping the collection and re-embedding…"));
       var result = await dbRequest("/vectors/reset", { method: "POST" });
-      dbMessage("Reset complete: " + num(result.vectors) + " vectors, revision " + num(result.revision));
+      dbMessage(tr("Reset complete") + ": " + num(result.vectors) + " " + tr("vectors") + ", revision " + num(result.revision));
       await Promise.all([loadDbOverview(), loadDbVectors(), loadTracks().catch(function () {})]);
     } catch (error) {
       dbMessage(error.message, true);
@@ -1634,6 +1544,7 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
   }
 
   async function loadDatabases() {
+    if (!$("dbOverview")) return null;
     try {
       await loadDbOverview();
       await (DB.tab === "vectors" ? loadDbVectors() : loadDbSongs());
@@ -1642,6 +1553,7 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
     }
   }
 
+  /* ---------------------------------------------------------------- matrices */
   async function loadMatrices(force) {
     if (state.matrices && !force) return state.matrices;
     var response = await fetch(API + "/matrices/preview?size=16", { headers: { "Accept": "application/json" } });
@@ -1712,12 +1624,12 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
         refreshAll({ quiet: true });
         break;
       case "connected":
-        setWs("live", "live");
-        logEvent("connected", "Stream ready · " + num(d.indexed_songs) + " songs already indexed", "revision " + num(d.revision));
+        setWs("live");
+        logEvent("connected", "Stream ready · " + num(d.indexed_songs) + " songs already indexed");
         break;
       case "start":
-        setBusy(true, d.action);
-        setProgress(0, d.action === "extract" ? "Extracting IDs" : "Starting job", "Job " + (d.job_id || "—") + " started", "—", "active");
+        setBusy(true);
+        setProgress(0, d.action === "extract" ? tr("Extracting IDs") : "Starting job", "Job " + (d.job_id || "—") + " started", "—", "active");
         logEvent("start", (d.action || "job") + " started", detail);
         break;
       case "status":
@@ -1732,7 +1644,7 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
         break;
       case "extracted":
         renderIds(d.ids || []);
-        setProgress(100, "Extracted", num(d.count) + " video IDs extracted", "—", "done");
+        setProgress(100, "Extracted", num(d.count) + " " + tr("video IDs extracted"), "—", "done");
         setBusy(false);
         logEvent("extracted", "Extracted " + num(d.count) + " video IDs", detail);
         break;
@@ -1747,7 +1659,10 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
         logEvent("song_error", "#" + d.index + "/" + d.total + " " + d.video_id + " failed", d.message || "");
         break;
       case "filtered":
-        logEvent("filtered", "Kept " + num(d.kept) + " · skipped " + num(d.skipped) + " songs", (d.no_lyrics !== undefined ? d.no_lyrics + " without lyrics" : "every language is indexable"));
+        logEvent("filtered", "Kept " + num(d.kept) + " · skipped " + num(d.skipped) + " songs", (d.no_lyrics !== undefined ? d.no_lyrics + " without lyrics" : "") + (d.language_skipped !== undefined ? " · " + d.language_skipped + " outside " + (d.allowed_languages || []).join("/") : ""));
+        break;
+      case "language_skipped":
+        logEvent("language_skipped", (d.artist || "") + " — " + (d.title || ""), "language " + (d.language || "?") + " not committed");
         break;
       case "stashed":
         setProgress(90, "Stashed", "Batch waiting for the matrix worker", num(d.docs) + " songs", "active");
@@ -1818,7 +1733,7 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
       refreshStats().catch(function () {});
       refreshCache().catch(function () {});
       loadMatrices(true).catch(function () {});
-    loadTracks().catch(function () {});
+      loadTracks().catch(function () {});
     }, 900);
   }
 
@@ -1832,10 +1747,11 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
       return result.status === "rejected" && (!result.reason || !result.reason.status || result.reason.status >= 500);
     });
     if (failed.length) {
-      setApiState(false, failed[0].reason && failed[0].reason.message);
-      if (!quiet) toast("Some dashboard panels could not refresh.", "error");
-    } else if (!quiet) {
-      toast("Dashboard refreshed");
+      setApiState(false);
+      if (!quiet) toast(tr("Some dashboard panels could not refresh."), "error");
+    } else {
+      setApiState(true);
+      if (!quiet) toast(tr("Dashboard refreshed"));
     }
   }
 
@@ -1845,43 +1761,41 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
   $("copyIds").addEventListener("click", function () {
     if (!state.lastIds.length) return;
     navigator.clipboard.writeText(state.lastIds.join("\n")).then(function () { toast("Copied " + state.lastIds.length + " video IDs"); })
-      .catch(function () { toast("Could not copy IDs", "error"); });
+      .catch(function () { toast(tr("Could not copy IDs"), "error"); });
   });
 
-  if (LOCAL_MODE) {
   $("extractBtn").addEventListener("click", function () {
+    if (!LOCAL_MODE) return;
     var url = $("url").value.trim();
-    if (!url) { toast("Paste a YouTube URL first", "error"); $("url").focus(); return; }
-    setBusy(true, "extracting");
-    setProgress(0, "Extracting IDs", "Reading the playlist with yt-dlp…", "—", "active");
+    if (!url) { toast(tr("Paste a YouTube URL first"), "error"); $("url").focus(); return; }
+    setBusy(true);
+    setProgress(0, tr("Extracting IDs"), tr("Reading the playlist with yt-dlp…"), "—", "active");
     $("extractOut").hidden = true;
     if (!sendJob("extract", url, null)) setBusy(false);
   });
 
-  $("indexBtn").addEventListener("click", function () {
+  $("playlistForm").addEventListener("submit", function (event) {
+    event.preventDefault();
+    if (!LOCAL_MODE) return;
     var url = $("url").value.trim();
-    if (!url) { toast("Paste a YouTube URL first", "error"); $("url").focus(); return; }
+    if (!url) { toast(tr("Paste a YouTube URL first"), "error"); $("url").focus(); return; }
     var limit = $("limit").value ? Number($("limit").value) : null;
-    setBusy(true, "indexing");
-    setProgress(0, "Starting index", "Scraping lyrics and building the stash…", "—", "active");
+    setBusy(true);
+    setProgress(0, tr("Starting index"), tr("Looking up lyrics…"), "—", "active");
+    $("msg").textContent = "";
     if (!sendJob("index", url, limit)) setBusy(false);
   });
 
-  $("url").addEventListener("keydown", function (event) {
-    if (event.key === "Enter") {
-      event.preventDefault();
-      $("indexBtn").click();
-    }
-  });
 
   $("queueBtn").addEventListener("click", function () {
+    if (!LOCAL_MODE) return;
     var urls = $("urls").value.split("\n").map(function (line) { return line.trim(); }).filter(Boolean);
-    if (!urls.length) { $("queueMsg").textContent = "Add at least one URL."; return; }
-    if (!wsReady) { $("queueMsg").textContent = "The stats stream is not connected."; toast("The stats stream is not connected.", "error"); return; }
+    if (!urls.length) { $("queueMsg").textContent = tr("Add at least one URL."); return; }
+    if (!wsReady) { $("queueMsg").textContent = tr("The stats stream is not connected."); toast(tr("The stats stream is not connected."), "error"); return; }
     var limit = $("queueLimit").value ? Number($("queueLimit").value) : null;
-    $("queueMsg").textContent = "Queuing " + urls.length + " playlist" + (urls.length === 1 ? "" : "s") + "…";
+    $("queueMsg").textContent = tr("Adding to the queue…");
     queuePlaylists(urls, limit).then(function (data) {
-      $("queueMsg").textContent = "Queued " + ((data && data.queued) || urls.length) + " playlist" + (urls.length === 1 ? "" : "s") + ".";
+      $("queueMsg").textContent = tr("Playlists queued") + " · " + ((data && data.queued) || urls.length);
       $("urls").value = "";
       refreshQueue().catch(function () {});
     }).catch(function (error) {
@@ -1892,16 +1806,20 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
 
   ["retryBtn", "retryMini"].forEach(function (id) {
     var button = $(id);
-    if (button) button.addEventListener("click", retryFailed);
+    if (button) button.addEventListener("click", function () {
+      if (!LOCAL_MODE) return;
+      retryFailed();
+    });
   });
 
-  $("publishBtn").addEventListener("click", publishToCloud);
-  $("refreshLocal").addEventListener("click", function () {
-    refreshLocalIndex().then(function () { toast("Local index state reloaded"); }).catch(function (error) { toast(error.message, "error"); });
-  });
+  if (LOCAL_MODE && $("publishBtn")) {
+    $("publishBtn").addEventListener("click", publishToCloud);
+    $("refreshLocal").addEventListener("click", function () {
+      refreshLocalIndex().then(function () { toast(tr("Local index state reloaded")); }).catch(function (error) { toast(error.message, "error"); });
+    });
   }
 
-  $("refreshQueue").addEventListener("click", function () { refreshQueue().then(function () { toast("Queue refreshed"); }).catch(function (error) { toast(error.message, "error"); }); });
+  $("refreshQueue").addEventListener("click", function () { refreshQueue().then(function () { toast(tr("Queue refreshed")); }).catch(function (error) { toast(error.message, "error"); }); });
   $("refreshAll").addEventListener("click", function () {
     refreshAll({ quiet: false });
     loadMatrices(true).catch(function () {});
@@ -1909,7 +1827,7 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
   });
   if ($("refreshTracks")) {
     $("refreshTracks").addEventListener("click", function () {
-      loadTracks().then(function () { toast("Track list reloaded"); }).catch(function (error) { toast(error.message, "error"); });
+      loadTracks().then(function () { toast(tr("Track list reloaded")); }).catch(function (error) { toast(error.message, "error"); });
     });
   }
   if ($("trackFilter")) {
@@ -1933,25 +1851,8 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
   if ($("dbTabVectors")) $("dbTabVectors").addEventListener("click", function () { switchDbTab("vectors"); });
   if ($("dbRebuild")) $("dbRebuild").addEventListener("click", rebuildVectors);
   if ($("dbReset")) $("dbReset").addEventListener("click", resetVectors);
-  document.addEventListener("click", function (event) {
-    var target = event.target;
-    if (!(target instanceof HTMLElement)) return;
-    var edit = target.getAttribute("data-db-edit");
-    if (edit) {
-      var song = DB.songs.filter(function (row) { return row.video_id === edit; })[0];
-      if (song) openDbEditor(song);
-      return;
-    }
-    var del = target.getAttribute("data-db-delete");
-    if (del) { deleteDbSong(del); return; }
-    var reembed = target.getAttribute("data-db-reembed");
-    if (reembed) { reembedVector(reembed); return; }
-    var vdel = target.getAttribute("data-db-vdelete");
-    if (vdel) { deleteDbVector(vdel); }
-  });
-
   $("refreshMatrices").addEventListener("click", function () {
-    loadMatrices(true).then(function () { toast("Matrix preview reloaded"); }).catch(function (error) { toast(error.message, "error"); });
+    loadMatrices(true).then(function () { toast(tr("Matrix preview reloaded")); }).catch(function (error) { toast(error.message, "error"); });
   });
 
   $("matrixTabs").addEventListener("click", function (event) {
@@ -1966,6 +1867,20 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
       var section = $(scrollTarget.dataset.scroll);
       if (section) section.scrollIntoView({ behavior: "smooth", block: "start" });
     }
+    var target = event.target;
+    if (!(target instanceof HTMLElement)) return;
+    var edit = target.getAttribute("data-db-edit");
+    if (edit) {
+      var song = DB.songs.filter(function (row) { return row.video_id === edit; })[0];
+      if (song) openDbEditor(song);
+      return;
+    }
+    var del = target.getAttribute("data-db-delete");
+    if (del) { deleteDbSong(del); return; }
+    var reembed = target.getAttribute("data-db-reembed");
+    if (reembed) { reembedVector(reembed); return; }
+    var vdel = target.getAttribute("data-db-vdelete");
+    if (vdel) { deleteVector(vdel); }
   });
 
   Array.prototype.forEach.call(document.querySelectorAll('[href^="#"]'), function (link) {
@@ -1974,8 +1889,11 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
       var section = id ? $(id) : null;
       if (!section) return;
       event.preventDefault();
-      section.scrollIntoView({ behavior: "smooth", block: "start" });
+      section.scrollIntoView({ block: "start" });
+      history.replaceState(null, "", "#" + id);
       closeMenu();
+      section.tabIndex = -1;
+      section.focus({ preventScroll: true });
       setActiveNav(id);
     });
   });
@@ -1983,15 +1901,17 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
   /* ---------------------------------------------------------------- nav / mobile */
   function setActiveNav(id) {
     $$(".nav-item").forEach(function (item) {
-      item.classList.toggle("is-active", item.dataset.nav === id);
+      var active = item.dataset.nav === id;
+      item.classList.toggle("is-active", active);
+      if (active) item.setAttribute("aria-current", "location");
+      else item.removeAttribute("aria-current");
     });
-    var labels = { overview: "Overview", ingest: "Ingest", queue: "Queue", metrics: "Metrics", matrices: "Matrices", "local-index": "Local index", diagnostics: "Diagnostics" };
-    if (labels[id]) $("crumbPage").textContent = labels[id];
+    var labels = { ingest: "Add music", queue: "Import queue", metrics: "Catalogue", tracks: "Tracks", databases: "Databases", matrices: "Matrices", "local-index": "Local index", diagnostics: "Diagnostics" };
+    if (labels[id]) $("crumbPage").textContent = tr(labels[id]);
   }
 
-  var sections = ["overview", "ingest", "queue", "metrics", "matrices"];
-  if (LOCAL_MODE) sections.push("local-index");
-  sections.push("diagnostics");
+  var sections = ["ingest", "queue", "metrics", "tracks", "databases", "matrices", "diagnostics"];
+  if (LOCAL_MODE) sections.splice(6, 0, "local-index");
   function updateActiveFromScroll() {
     var scroller = $("scroll");
     var anchor = scroller.getBoundingClientRect().top + 150;
@@ -2011,25 +1931,40 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
     updateActiveFromScroll();
   }, { passive: true });
 
+  var mobileNav = matchMedia("(max-width: 980px)");
+  mobileNav.addEventListener("change", closeMenu);
   function closeMenu() {
     document.body.dataset.menu = "closed";
+    $("sidebar").inert = mobileNav.matches;
     $("btnMenu").setAttribute("aria-expanded", "false");
   }
   $("btnMenu").addEventListener("click", function () {
     var open = document.body.dataset.menu === "open";
     document.body.dataset.menu = open ? "closed" : "open";
     $("btnMenu").setAttribute("aria-expanded", String(!open));
+    $("sidebar").inert = mobileNav.matches && open;
+    if (!open) $("sideClose").focus();
   });
-  $("scrim").addEventListener("click", closeMenu);
-  $("sideClose").addEventListener("click", closeMenu);
+  ["scrim", "sideClose"].forEach(function (id) {
+    $(id).addEventListener("click", function () { closeMenu(); $("btnMenu").focus(); });
+  });
 
   document.addEventListener("keydown", function (event) {
     if (event.key === "Escape") {
-      if (document.body.dataset.menu === "open") closeMenu();
+      if (document.body.dataset.menu === "open") {
+        closeMenu();
+        $("btnMenu").focus();
+      }
     }
   });
 
   /* ---------------------------------------------------------------- boot */
+  closeMenu();
+  var requestedSection = location.hash.slice(1);
+  if (sections.includes(requestedSection)) {
+    $(requestedSection).scrollIntoView({ block: "start" });
+    setActiveNav(requestedSection);
+  }
   setBusy(false);
   setProgress(0, "Idle", "No indexing job running", "—", "done");
   logEvent("info", "Dashboard ready · " + API);

@@ -32,6 +32,9 @@ type templateExecutor interface {
 
 func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /", s.index)
+	mux.HandleFunc("GET /assets/indexer.css", func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFileFS(w, r, tmplFS, "templates/indexer.css")
+	})
 	mux.HandleFunc("GET /health", s.health)
 	mux.HandleFunc("GET /readyz", s.ready)
 	// Kept for container-local probes only: the *.run.app edge intercepts
@@ -79,6 +82,18 @@ func (s *Server) requireLocal(next http.HandlerFunc) http.HandlerFunc {
 // Page + meta
 // ---------------------------------------------------------------------------
 
+// indexerData shapes the values the index template expects: the dashboard role
+// plus the resolved language and its translator.
+func indexerTemplateData(localMode bool, mode string, locale dashboardLanguage) map[string]any {
+	return map[string]any{
+		"LocalMode": localMode,
+		"Mode":      mode,
+		"Lang":      locale.Lang,
+		"Messages":  locale.Messages,
+		"Text":      locale.Text,
+	}
+}
+
 func (s *Server) index(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != "/" {
 		http.NotFound(w, r)
@@ -86,10 +101,8 @@ func (s *Server) index(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	data := map[string]any{
-		"LocalMode": s.cfg.LocalMode,
-		"Mode":      s.cfg.Mode,
-	}
+	locale := dashboardLocale(w, r)
+	data := indexerTemplateData(s.cfg.LocalMode, s.cfg.Mode, locale)
 	if err := s.tmpl.ExecuteTemplate(w, "index.html", data); err != nil {
 		http.Error(w, "template error", http.StatusInternalServerError)
 	}

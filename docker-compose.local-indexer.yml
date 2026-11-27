@@ -16,6 +16,8 @@ services:
     # QUERY_EMBED_URL=http://host.docker.internal:8082 in .env instead.
     environment:
       QUERY_EMBED_URL: ${QUERY_EMBED_URL:-http://local-indexer:8080}
+      # The player's "Add songs" page queues playlists on this laptop indexer.
+      LOCAL_INDEXER_TARGET: local-indexer:50051
     extra_hosts:
       - "host.docker.internal:host-gateway"
 

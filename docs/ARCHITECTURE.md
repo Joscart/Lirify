@@ -90,6 +90,32 @@ Without `QUERY_EMBED_URL`, `Search` falls back to lexical matching over titles,
 artists and lyrics. Without Cloudflare credentials the web route simply skips
 keyword expansion.
 
+### Course search view
+
+`GET /api/player/course-search?q=…` (HTTP, proxied by Astro) exposes the same
+ranking to the UPSpotify search page. `services/api/app/course_search.py` keeps
+the response shape deterministic:
+
+- at most 10 results, ordered by the `search()` score, zero scores dropped;
+- each result carries the full track, its score and a lyric snippet chosen by
+  intersecting the query with each line;
+- up to 3 recommendations per result from `recommend_songs()`, excluding every
+  id in the top 10.
+
+`scanned` is the number of committed songs the replica considered. The local
+indexer still owns the TF-IDF/cosine engine for coursework; the cloud replica
+ranks with the published embeddings, so no matrix is built at serving time.
+
+### Playlist import
+
+`POST /api/player/import` exists so the player can queue work without exposing
+the laptop. `player_api` validates nothing itself: it forwards the URL to
+`LOCAL_INDEXER_TARGET` over gRPC (`QueuePlaylists`, which applies
+`ingest.validar_url_playlist`) and returns the job id. `GET
+/api/player/import/{job_id}` maps `GetJob` to `status/stage/added/error`. Cloud
+Run has no `LOCAL_INDEXER_TARGET`, so both routes answer `503` there and the UI
+explains that indexing is local.
+
 ## Recommendations
 
 1. The browser sends up to five newest ids from `localStorage`.

@@ -97,16 +97,28 @@ Deep dives: `docs/ARCHITECTURE.md`, `docs/DEPLOYMENT.md`,
 - `services/api/app/player_api.py` is the additive, read-only `/api/player/*`
   router; it persists only resolved durations and the playback session. It
   tolerates `state["matrices"]` being empty (the cloud has no matrices).
+  `/api/player/course-search` is built from the same `search`/`recommend`
+  callables (course_search.py shapes score + snippet + 3 recommendations);
+  `/api/player/import` and `/import/{job_id}` forward over gRPC to the laptop
+  `local-indexer` when `LOCAL_INDEXER_TARGET` is set and answer `503` otherwise;
+  `/track/{id}/lyrics` enriches plain lyrics with LRCLIB timestamps for playback
+  only (never written back to Atlas).
 - `services/go-ui/{main,server,grpcclient,hub}.go` plus `templates/index.html`:
   JSON endpoints and SSE adapted from gRPC. `DASHBOARD_MODE=readonly` hides the
   controls and answers `403` on write routes; `local` adds `/api/publish` and
   `/api/local-index`. `/api/tracks` lists every committed track.
-- `services/web` is the Astro SSR player. `src/lib/grpc.ts` is server-only;
+  `locale.go` + `locale_messages.go` resolve `?lang`/`upspotify-language` and
+  translate via the template's `.Text`/`{{.Messages}}`; the template also
+  ships the Tracks/Databases/Local index panels in both modes.
+- `services/web` is the Astro SSR player with UPSpotify views (course-search
+  landing/results, library, import, karaoke lyrics). `src/lib/locale.ts` owns the
+  es/en switch; `src/lib/course-view.ts` renders a course result.
+  `src/lib/grpc.ts` is server-only;
   `src/lib/cloudflare.ts` expands search queries with Workers AI;
   `src/lib/search-ai.ts` sends the raw query when `SEMANTIC_SEARCH=true` and
   otherwise merges per-keyword gRPC searches.
-  `src/pages/api/player/[...path].ts` answers search/recommend/lyrics and proxies
-  read-only endpoints to python-backend.
+  `src/pages/api/player/[...path].ts` answers search/recommend over gRPC and
+  proxies the rest (course-search, import, lyrics, stream) to python-backend.
 - `scripts/` (except `gen_proto.sh` and `scripts/local/`) is standalone
   coursework/experimentation and is not wired into the services.
 - `infra/` is the deployable stack; `infra/bootstrap/` creates the state bucket,

@@ -17,14 +17,25 @@ import shutil
 import subprocess
 import threading
 import time
+import unicodedata
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import requests
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
+from course_search import RESULT_LIMIT as COURSE_SEARCH_LIMIT
+from course_search import build_payload
 from store import get_store
+
+import indexer_client
+
+
+class ImportIn(BaseModel):
+    url: str
+    limit: Optional[int] = None
+
 
 STORE = get_store()
 
@@ -39,7 +50,8 @@ STREAM_LOCKS: Dict[Tuple[str, str], threading.Lock] = {}
 STREAM_LOCKS_GUARD = threading.Lock()
 
 DURATIONS: Dict[str, float] = {}
-_LYRIC_CACHE: Dict[Tuple[str, int], Dict[str, Any]] = {}
+_LYRIC_CACHE: Dict[Tuple[str, str], Dict[str, Any]] = {}
+_SYNC_CACHE: Dict[Tuple[str, str], Tuple[float, Dict[str, Any]]] = {}
 _SESSION_LOCK = threading.Lock()
 _SESSION: Dict[str, Any] = {}
 
@@ -226,7 +238,7 @@ def parse_lyrics(raw: str) -> Dict[str, Any]:
 
 
 def lyrics_for(song: Dict[str, Any]) -> Dict[str, Any]:
-    key = (song.get("video_id", ""), len(song.get("lyrics") or ""))
+    key = (song.get("video_id", ""), song.get("lyrics") or "")
     cached = _LYRIC_CACHE.get(key)
     if cached is not None:
         return cached
@@ -237,6 +249,60 @@ def lyrics_for(song: Dict[str, Any]) -> Dict[str, Any]:
         _LYRIC_CACHE.clear()
     _LYRIC_CACHE[key] = parsed
     return parsed
+
+
+def _match_text(value: str) -> str:
+    folded = unicodedata.normalize("NFKC", value or "").casefold()
+    return " ".join(re.findall(r"\w+", folded))
+
+
+def playback_lyrics(song: Dict[str, Any]) -> Dict[str, Any]:
+    """Prefer stored timestamps; enrich plain lyrics for playback only."""
+    indexed = lyrics_for(song)
+    if indexed["synced"] or not indexed["lines"]:
+        return indexed
+    title = song.get("track") or song.get("title") or ""
+    artist = song.get("artist") or ""
+    if not title or not artist:
+        return indexed
+    key = (song.get("video_id", ""), song.get("lyrics") or "")
+    cached = _SYNC_CACHE.get(key)
+    if cached and time.monotonic() < cached[0]:
+        return cached[1]
+    result = indexed
+    try:
+        response = requests.get(
+            "https://lrclib.net/api/search",
+            params={"track_name": title, "artist_name": artist},
+            headers={"User-Agent": UA}, timeout=(2, 4),
+        )
+        response.raise_for_status()
+        known = DURATIONS.get(song.get("video_id", ""))
+        original_words = set(_match_text(" ".join(line["text"] for line in indexed["lines"])).split())
+        matches = []
+        for item in response.json():
+            if _match_text(item.get("trackName")) != _match_text(title) or _match_text(item.get("artistName")) != _match_text(artist):
+                continue
+            duration = float(item.get("duration") or 0)
+            if not duration or (known and abs(known - duration) > 5):
+                continue
+            candidate = parse_lyrics(item.get("syncedLyrics") or "")
+            if not candidate["synced"] or not candidate["lines"]:
+                continue
+            words = set(_match_text(" ".join(line["text"] for line in candidate["lines"])).split())
+            if len(original_words & words) / max(1, len(original_words | words)) < 0.75:
+                continue
+            matches.append((duration, candidate))
+        # Without a known recording length, reject ambiguous versions.
+        if matches and (known or max(d for d, _ in matches) - min(d for d, _ in matches) <= 5):
+            _, parsed = min(matches, key=lambda item: abs(item[0] - known) if known else 0)
+            result = {**parsed, "source": "lrclib", "language": indexed["language"]}
+    except (requests.RequestException, ValueError, TypeError, AttributeError):
+        pass
+    if len(_SYNC_CACHE) >= 400:
+        _SYNC_CACHE.clear()
+    _SYNC_CACHE[key] = (time.monotonic() + (3600 if result["synced"] else 300), result)
+    return result
 
 
 def estimated_duration(song: Dict[str, Any]) -> Tuple[float, bool]:
@@ -703,7 +769,7 @@ def build_router(
         song = song_by_id(video_id)
         if not song:
             raise HTTPException(404, "Unknown video id")
-        parsed = lyrics_for(song)
+        parsed = playback_lyrics(song)
         duration, estimated = estimated_duration(song)
         return {
             "video_id": video_id,
@@ -754,6 +820,70 @@ def build_router(
             "snippet": next((t.get("snippet") for t in enriched if t.get("snippet")), ""),
             "scanned": len(songs),
         }
+
+    @router.get("/course-search")
+    def course_search(q: str = Query("", max_length=200)):
+        """UPSpotify search: ranked lyrics matches with snippets and similar songs.
+
+        Ranking is the same ``search``/``recommend`` pair the player uses, so the
+        cloud replica never builds a matrix. One snapshot of the state is held for
+        the whole response.
+        """
+        query = (q or "").strip()
+        current = state()
+        songs = _song_list(current)
+        if not query:
+            return {"query": "", "scanned": len(songs), "results": []}
+
+        core = search_fn(query, COURSE_SEARCH_LIMIT)
+        found = {"results": []}
+        for result in core.get("results") or []:
+            song = song_by_id(result.get("video_id", ""))
+            if song is not None:
+                found["results"].append(enrich_result(result, song))
+
+        def similar(video_id: str, limit: int) -> List[Dict[str, Any]]:
+            payload = recommend_fn(video_id, max(1, min(limit, 50)))
+            items = []
+            for candidate in payload.get("recommendations") or []:
+                song = song_by_id(candidate.get("video_id", ""))
+                items.append(enrich_result(candidate, song))
+            return items
+
+        return build_payload(
+            query,
+            len(songs),
+            found,
+            lookup=song_by_id,
+            similar=similar,
+            snippet=snippet_for,
+        )
+
+    @router.post("/import", status_code=202)
+    def import_playlist(inp: ImportIn):
+        """Queue a playlist on the laptop indexer; unavailable in the cloud."""
+        url = (inp.url or "").strip()
+        if not url:
+            raise HTTPException(400, "A playlist URL is required")
+        if inp.limit is not None and not 1 <= inp.limit <= 500:
+            raise HTTPException(400, "Invalid song limit")
+        try:
+            job = indexer_client.queue_playlist(url, inp.limit)
+        except indexer_client.IndexerRejected as error:
+            raise HTTPException(400, str(error)) from error
+        except indexer_client.IndexerUnavailable as error:
+            raise HTTPException(503, str(error)) from error
+        return {"job_id": job["job_id"], "status": job["status"]}
+
+    @router.get("/import/{job_id}")
+    def import_status(job_id: str):
+        try:
+            job = indexer_client.job_status(job_id)
+        except indexer_client.IndexerRejected as error:
+            raise HTTPException(404, str(error)) from error
+        except indexer_client.IndexerUnavailable as error:
+            raise HTTPException(503, str(error)) from error
+        return {key: job.get(key) for key in ("status", "stage", "added", "error")}
 
     @router.get("/radio/{video_id}")
     def radio(video_id: str, limit: int = 16, seeds: str = ""):

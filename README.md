@@ -135,15 +135,54 @@ The admin HTTP app runs inside `local-indexer` on container port 8080 and is
 published as `127.0.0.1:8082` only; go-ui proxies it server-side under
 `/api/db/*`.
 
+## Player (UPSpotify)
+
+The Astro player opens on **Search**: type a word or phrase from a lyric and the
+result list shows each match with its score, a highlighted lyric excerpt and up
+to three similar songs. The "catalogue" block underneath lists the committed
+library. **Biblioteca** filters tracks by title and artist, and **Agregar
+canciones** queues a public or unlisted playlist.
+
+- Search calls `GET /api/player/course-search?q=…` through the Astro SSR proxy.
+  `python-backend` ranks with the same query path as `/api/player/search`
+  (Qwen3 query embedding → Qdrant cosine, `.85` lyrics / `.10` title / `.05`
+  artist, lexical fallback) and then asks `recommend` for similar songs, which
+  never include another result in the top ten.
+- Import posts to `/api/player/import`. The serving API forwards it over gRPC to
+  the laptop `local-indexer` (`QueuePlaylists`), so the job runs where scraping
+  and embeddings live. Configure it with `LOCAL_INDEXER_TARGET`
+  (`local-indexer:50051` in the local overlay); without it the endpoint answers
+  `503` and the page explains that indexing is local. `GET
+  /api/player/import/{job_id}` polls `GetJob` and reports status/stage/added.
+- `/api/player/track/{id}/lyrics` prefers the stored LRC timestamps. When the
+  committed lyrics are plain text, playback asks LRCLIB
+  (`https://lrclib.net/api/search`) for a synced version of the same recording
+  (title, artist, lyrics overlap ≥ 0.75 and duration within 5 s) and caches the
+  result for playback only. The ranking corpus never changes.
+- Topbar offers Español/English (cookie `upspotify-language`, passed to the local
+  dashboard) and a dark/light theme that follows the system preference first.
+
+The **local** compose overlay sets `LOCAL_INDEXER_TARGET` on the `api` service
+and `SEMANTIC_SEARCH=true` on `web`, so the same player can queue playlists
+against the laptop indexer while serving committed state.
+
 ## Verify
 
 ```bash
 ./scripts/gen_proto.sh --check
 python3 -m py_compile services/api/app/*.py services/local-indexer/*.py
+(cd services/api && PYTHONPATH=app python3 -m unittest discover -s tests -p 'test_*.py')
 (cd services/local-indexer && python3 -m unittest discover -s tests -p 'test_*.py')
-(cd services/go-ui && go build ./... && go vet ./...)
+(cd services/go-ui && go test ./... && go build ./... && go vet ./...)
 (cd services/web && npm run build)
+python3 services/web/tests/browser_search.py   # Playwright: search, themes, import, mobile
 ```
+
+`browser_search.py` starts the FastAPI fixture (`services/api/tests/serve_fixture.py`)
+and the built Astro server, then drives Chromium through the search view,
+course results, karaoke lyrics, library filter, import form, language switch and
+the 360 px layout. `.github/workflows/quality.yml` runs both suites before the
+deploy workflow builds images.
 
 Smoke test:
 
@@ -175,5 +214,7 @@ grpcurl -proto proto/lirify.proto -plaintext localhost:50052 \
   -d '{"playlist_urls":["<url>"]}' lirify.v1.LirifyService/QueuePlaylists
 ```
 
-The local-indexer has no HTTP surface. The dashboard is the supported UI, and
-ingestion uses `yt-dlp` plus the nine-provider lyric chain.
+The local-indexer has no HTTP surface. The supported UIs are the player's
+**Agregar canciones** page (`LOCAL_INDEXER_TARGET` set on the API) and `local-ui`
+(`http://localhost:8090`); ingestion uses `yt-dlp` plus the nine-provider lyric
+chain.
