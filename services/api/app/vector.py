@@ -453,7 +453,7 @@ class QdrantStore(VectorStore):
             "/points/search",
             json={
                 "vector": vector,
-                "limit": max(1, min(limit + 1, 100)),
+                "limit": max(1, min(limit + 1, 500)),
                 "with_payload": True,
                 "filter": {"must_not": [{"has_id": [point_id(video_id)]}]},
             },
@@ -476,7 +476,7 @@ class QdrantStore(VectorStore):
             "/points/search",
             json={
                 "vector": vector,
-                "limit": max(1, min(limit, 100)),
+                "limit": max(1, min(limit, 500)),
                 "with_payload": True,
                 "with_vector": False,
             },

@@ -30,6 +30,31 @@ query), and exclude the ten results:
 score(r, c) = 0.85 · cos(E(r), E(c)) + 0.10 · J(title(r), title(c)) + 0.05 · J(artist(r), artist(c))
 ```
 
+## Query encoding (instruction-aware model)
+
+Qwen3-Embedding is **instruction-aware and asymmetric**: the stored documents
+(the lyrics) are embedded as plain text, while a search query must carry the
+task instruction:
+
+```
+Instruct: Given a music search query, retrieve the song lyrics that best answer it
+Query: amor completo
+```
+
+Without that prefix the vectors collapse toward a shared direction: an exact
+title match can fall outside the vector pool while unrelated lyrics dominate.
+Example measured against production Qdrant:
+
+| Query encoding | `Amor Completo` (Mon Laferte) | `Te Necesito` |
+| --- | --- | --- |
+| plain | rank 194, cosine 0.513 | rank 1, cosine 0.677 |
+| instructed | **rank 1, cosine 0.654–0.666** | outside the top results |
+
+`main.query_text()` adds the prefix to both embedders (local indexer and
+Workers AI); `QUERY_EMBED_INSTRUCT` overrides the task text and an empty value
+disables the prefix. Changing the instruction changes the query-side vectors,
+not the indexed ones, so no reindex is needed.
+
 ## Block diagram
 
 ```

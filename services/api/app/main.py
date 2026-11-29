@@ -40,6 +40,13 @@ FRESHNESS_CHECK_SECONDS = float(os.environ.get("INDEX_CHECK_SECONDS", "10"))
 PUBLIC_RATE_LIMIT = int(os.environ.get("PUBLIC_RATE_LIMIT_PER_MINUTE", "0"))
 QUERY_EMBED_URL = (os.environ.get("QUERY_EMBED_URL") or "").strip().rstrip("/")
 QUERY_EMBED_TIMEOUT = float(os.environ.get("QUERY_EMBED_TIMEOUT", "10"))
+# Qwen3-Embedding is instruction-aware: the query side must carry the task
+# instruction while documents (the indexed lyrics) stay plain. Without it the
+# vectors collapse toward a shared direction and short queries rank noise first.
+QUERY_INSTRUCT = os.environ.get(
+    "QUERY_EMBED_INSTRUCT",
+    "Given a music search query, retrieve the song lyrics that best answer it",
+).strip()
 CF_ACCOUNT_ID = (
     os.environ.get("CF_ACCOUNT_ID") or os.environ.get("CLOUDFLARE_ACCOUNT_ID") or ""
 ).strip()
@@ -188,12 +195,19 @@ def _jaccard(a: set[str], b: set[str]) -> float:
     return len(a & b) / len(a | b)
 
 
+def query_text(texto: str) -> str:
+    """Prefix a search query the way Qwen3-Embedding expects (documents stay plain)."""
+    if not QUERY_INSTRUCT:
+        return texto
+    return f"Instruct: {QUERY_INSTRUCT}\nQuery: {texto}"
+
+
 def _embed_query_local(texto: str) -> list[float] | None:
     if not QUERY_EMBED_URL:
         return None
     respuesta = requests.post(
         f"{QUERY_EMBED_URL}/db/embed",
-        json={"texts": [texto]},
+        json={"texts": [query_text(texto)]},
         timeout=QUERY_EMBED_TIMEOUT,
     )
     respuesta.raise_for_status()
@@ -216,7 +230,7 @@ def _embed_query_cloudflare(texto: str) -> list[float] | None:
     respuesta = requests.post(
         url,
         headers={"Authorization": f"Bearer {CF_API_TOKEN}"},
-        json={"text": [texto]},
+        json={"text": [query_text(texto)]},
         timeout=CF_EMBED_TIMEOUT,
     )
     respuesta.raise_for_status()
