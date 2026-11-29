@@ -41,12 +41,20 @@ PUBLIC_RATE_LIMIT = int(os.environ.get("PUBLIC_RATE_LIMIT_PER_MINUTE", "0"))
 QUERY_EMBED_URL = (os.environ.get("QUERY_EMBED_URL") or "").strip().rstrip("/")
 QUERY_EMBED_TIMEOUT = float(os.environ.get("QUERY_EMBED_TIMEOUT", "10"))
 # Qwen3-Embedding is instruction-aware: the query side must carry the task
-# instruction while documents (the indexed lyrics) stay plain. Without it the
-# vectors collapse toward a shared direction and short queries rank noise first.
-QUERY_INSTRUCT = os.environ.get(
-    "QUERY_EMBED_INSTRUCT",
-    "Given a music search query, retrieve the song lyrics that best answer it",
-).strip()
+# instruction while documents (the indexed lyrics) stay plain. Two tasks are
+# queried and fused (see _query_vectors): one targets exact lyric fragments,
+# the other passage relevance. Ordering the results matters, so the second task
+# says so. Override with a pipe-separated list, or empty to disable.
+_DEFAULT_INSTRUCTS = (
+    "Retrieve the song that contains this lyric fragment",
+    "Given a web search query, retrieve relevant passages that answer the query; order the results by relevance",
+)
+_QUERY_INSTRUCT_RAW = os.environ.get("QUERY_EMBED_INSTRUCT")
+QUERY_INSTRUCTS = tuple(
+    part.strip()
+    for part in (_DEFAULT_INSTRUCTS if _QUERY_INSTRUCT_RAW is None else _QUERY_INSTRUCT_RAW.split("|"))
+    if part.strip()
+)
 CF_ACCOUNT_ID = (
     os.environ.get("CF_ACCOUNT_ID") or os.environ.get("CLOUDFLARE_ACCOUNT_ID") or ""
 ).strip()
@@ -195,19 +203,21 @@ def _jaccard(a: set[str], b: set[str]) -> float:
     return len(a & b) / len(a | b)
 
 
-def query_text(texto: str) -> str:
+def query_text(texto: str, instruct: str | None = None) -> str:
     """Prefix a search query the way Qwen3-Embedding expects (documents stay plain)."""
-    if not QUERY_INSTRUCT:
+    if instruct is None:
+        instruct = QUERY_INSTRUCTS[0] if QUERY_INSTRUCTS else ""
+    if not instruct:
         return texto
-    return f"Instruct: {QUERY_INSTRUCT}\nQuery: {texto}"
+    return f"Instruct: {instruct}\nQuery: {texto}"
 
 
-def _embed_query_local(texto: str) -> list[float] | None:
+def _embed_query_local(prefixed: str) -> list[float] | None:
     if not QUERY_EMBED_URL:
         return None
     respuesta = requests.post(
         f"{QUERY_EMBED_URL}/db/embed",
-        json={"texts": [query_text(texto)]},
+        json={"texts": [prefixed]},
         timeout=QUERY_EMBED_TIMEOUT,
     )
     respuesta.raise_for_status()
@@ -215,7 +225,7 @@ def _embed_query_local(texto: str) -> list[float] | None:
     return vectores[0] if vectores else None
 
 
-def _embed_query_cloudflare(texto: str) -> list[float] | None:
+def _embed_query_cloudflare(prefixed: str) -> list[float] | None:
     """Qwen3-Embedding-0.6B through Cloudflare Workers AI.
 
     Same model family as the local indexer, so query vectors live in the same
@@ -230,7 +240,7 @@ def _embed_query_cloudflare(texto: str) -> list[float] | None:
     respuesta = requests.post(
         url,
         headers={"Authorization": f"Bearer {CF_API_TOKEN}"},
-        json={"text": [query_text(texto)]},
+        json={"text": [prefixed]},
         timeout=CF_EMBED_TIMEOUT,
     )
     respuesta.raise_for_status()
@@ -258,25 +268,29 @@ def _embed_query_cloudflare(texto: str) -> list[float] | None:
     return [float(value) for value in data[0]]
 
 
-def _embed_query(texto: str) -> list[float] | None:
-    """Embed a query with the same Qwen3 model the indexer uses.
+def _query_vectors(texto: str) -> list[list[float]]:
+    """Embed the query once per instruction task.
 
-    The local indexer is preferred (free, exact checkpoint); Cloudflare Workers AI
-    is the fallback for a deployment that cannot reach the laptop.
+    The local indexer is preferred (free, exact checkpoint); Cloudflare Workers
+    AI is the fallback. A failing task is skipped so the other one still works.
     """
-    if QUERY_EMBED_URL:
-        try:
-            vector = _embed_query_local(texto)
-            if vector:
-                return vector
-        except requests.RequestException as exc:
-            print(f"[lirify] local query embedding failed: {exc}", flush=True)
-    if CF_ACCOUNT_ID and CF_API_TOKEN:
-        try:
-            return _embed_query_cloudflare(texto)
-        except (requests.RequestException, RuntimeError, ValueError, KeyError) as exc:
-            print(f"[lirify] Cloudflare query embedding failed: {exc}", flush=True)
-    return None
+    vectors: list[list[float]] = []
+    for instruct in QUERY_INSTRUCTS:
+        prefixed = query_text(texto, instruct)
+        vector: list[float] | None = None
+        if QUERY_EMBED_URL:
+            try:
+                vector = _embed_query_local(prefixed)
+            except requests.RequestException as exc:
+                print(f"[lirify] local query embedding failed: {exc}", flush=True)
+        if not vector and CF_ACCOUNT_ID and CF_API_TOKEN:
+            try:
+                vector = _embed_query_cloudflare(prefixed)
+            except (requests.RequestException, RuntimeError, ValueError, KeyError) as exc:
+                print(f"[lirify] Cloudflare query embedding failed: {exc}", flush=True)
+        if vector:
+            vectors.append(vector)
+    return vectors
 
 
 def _summary(song: dict[str, Any], score: float) -> dict[str, Any]:
@@ -299,12 +313,12 @@ def search(q: str, limit: int = 20) -> dict[str, Any]:
 
     if QUERY_EMBEDDINGS and VECTORS.backend != "none":
         try:
-            vector = _embed_query(query)
-            if vector:
-                candidatos = VECTORS.search_vector(vector, limite * 4)
-                semanticos = []
-                consulta_tokens = _tokens(query)
-                for meta, similitud in candidatos:
+            # One vector per instruction task; keep the best weighted score per
+            # song (fusion by max) so either task can surface the right track.
+            best: dict[str, dict[str, Any]] = {}
+            consulta_tokens = _tokens(query)
+            for vector in _query_vectors(query):
+                for meta, similitud in VECTORS.search_vector(vector, limite * 4):
                     song = STATE["by_id"].get(meta.get("video_id", ""))
                     if song is None:
                         continue
@@ -324,14 +338,16 @@ def search(q: str, limit: int = 20) -> dict[str, Any]:
                     fila["name_similarity"] = round(name_jaccard, 6)
                     fila["artist_similarity"] = round(artist_jaccard, 6)
                     fila["weights"] = WEIGHTS
-                    semanticos.append(fila)
-                semanticos.sort(key=lambda row: -row["score"])
-                if semanticos:
-                    return {
-                        "query": query,
-                        "results": semanticos[:limite],
-                        "engine": "embeddings",
-                    }
+                    current = best.get(song["video_id"])
+                    if current is None or fila["score"] > current["score"]:
+                        best[song["video_id"]] = fila
+            semanticos = sorted(best.values(), key=lambda row: -row["score"])
+            if semanticos:
+                return {
+                    "query": query,
+                    "results": semanticos[:limite],
+                    "engine": "embeddings",
+                }
         except requests.RequestException as exc:
             print(f"[lirify] query embedding failed: {exc}", flush=True)
 

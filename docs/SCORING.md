@@ -33,27 +33,46 @@ score(r, c) = 0.85 · cos(E(r), E(c)) + 0.10 · J(title(r), title(c)) + 0.05 · 
 ## Query encoding (instruction-aware model)
 
 Qwen3-Embedding is **instruction-aware and asymmetric**: the stored documents
-(the lyrics) are embedded as plain text, while a search query must carry the
-task instruction:
+(the lyrics) are embedded as plain text, while a search query must carry a task
+instruction. Without it the vectors collapse toward a shared direction and
+unrelated lyrics dominate.
+
+Prompt engineering was measured against the live collection. Two tasks are now
+queried per search and the weighted score is fused per song (max):
 
 ```
-Instruct: Given a music search query, retrieve the song lyrics that best answer it
-Query: amor completo
+Instruct: Retrieve the song that contains this lyric fragment
+Query: <text>
+
+Instruct: Given a web search query, retrieve relevant passages that answer the
+query; order the results by relevance
+Query: <text>
 ```
 
-Without that prefix the vectors collapse toward a shared direction: an exact
-title match can fall outside the vector pool while unrelated lyrics dominate.
-Example measured against production Qdrant:
+The second task explicitly states that **the order of the results matters**.
 
-| Query encoding | `Amor Completo` (Mon Laferte) | `Te Necesito` |
-| --- | --- | --- |
-| plain | rank 194, cosine 0.513 | rank 1, cosine 0.677 |
-| instructed | **rank 1, cosine 0.654–0.666** | outside the top results |
+Measured weighted ranks (`rank@1` per query; lower is better):
 
-`main.query_text()` adds the prefix to both embedders (local indexer and
-Workers AI); `QUERY_EMBED_INSTRUCT` overrides the task text and an empty value
-disables the prefix. Changing the instruction changes the query-side vectors,
-not the indexed ones, so no reindex is needed.
+| Query (target) | no instruct | old prompt | exact-fragment task | relevance+order task | fused (current) |
+| --- | --- | --- | --- | --- | --- |
+| “Oye, cariño, solo pienso en ti” → Lo Que Siento | 39 | 5 | **1** | 3 | **1** |
+| “Dreaming of you when I'm alone” → Lo Que Siento | 6 | 1 | **1** | 1 | **1** |
+| “Amor completo” → Amor Completo | 3 | 1 | **1** | 1 | **1** |
+| “Que probar un primer beso…” → Amor Completo | 8 | 1 | **1** | 1 | **1** |
+| “Recuerdo poco a poco” → Fuimos Amor | 3 | 2 | **2** | 3 | **2** |
+| “La ingrata” → La ingrata | 1 | 1 | **1** | 1 | **1** |
+| “No me digas que me quieres” → La ingrata | 22 | 43 | 46 | **4** | 16 |
+
+Fusion by max keeps the best rank of either task: it fixes distinctive lyric
+lines without losing title queries. Very common phrases still share the top with
+several songs (many lyrics contain “no me digas que me quieres”); the dense
+embedding cannot separate them perfectly, which is a property of phrase
+frequency, not of the weights.
+
+`QUERY_EMBED_INSTRUCT` overrides the tasks as a pipe-separated list,
+e.g. `"task A|task B"`; an empty value disables the instruction (plain query).
+Changing the instruction changes only the query vectors, so no reindex is
+needed. Each search costs one embedding request per task.
 
 ## Block diagram
 

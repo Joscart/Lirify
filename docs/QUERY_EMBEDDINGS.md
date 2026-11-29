@@ -173,11 +173,13 @@ Workers AI serves the same model family (`@cf/qwen/qwen3-embedding-0.6b`,
   `lyrics_similarity` shown by `course-search` is that raw cosine. The blended
   relevance (`0.85 lyrics + 0.10 title + 0.05 artist`) is still used for
   ordering inside the backend.
-- **Instruction prefix.** Queries are sent as
+- **Instruction prefix (two tasks).** Queries are sent as
   `Instruct: <task>\nQuery: <text>` because Qwen3-Embedding is instruction-aware
-  and asymmetric (documents are plain). This is what makes an exact title match
-  rank first; `QUERY_EMBED_INSTRUCT` overrides the task and an empty value
-  disables the prefix.
+  and asymmetric (documents are plain). `python-backend` queries two tasks — one
+  for exact lyric fragments, one for passage relevance with explicit ordering —
+  and fuses the weighted score per song (max). `QUERY_EMBED_INSTRUCT` overrides
+  them as a pipe-separated list (`"task A|task B"`); empty disables the prefix.
+  See [`SCORING.md`](SCORING.md) for the measured prompt comparison.
 - **Percentages.** Cosine values are not uniform: short lyric queries typically
   land between 0.4 and 0.8 because Qwen embeddings share a common direction
   (anisotropy). Do not read them as “fraction of the song matched”.
