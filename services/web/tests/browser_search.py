@@ -15,6 +15,28 @@ ROOT = Path(__file__).resolve().parents[3]
 WEB = ROOT / "services" / "web"
 URL = "http://127.0.0.1:4321/"
 
+# Deterministic client-side YouTube player: the test never reaches youtube.com,
+# so playback state must not depend on the network or on a Google session.
+YT_STUB = """
+window.YT = {
+  PlayerState: { PLAYING: 1, PAUSED: 2, ENDED: 0 },
+  Player: class {
+    constructor(element, options) {
+      const target = {
+        setVolume() {}, mute() {}, unMute() {}, seekTo() {}, playVideo() {},
+        pauseVideo() {}, setSize() {}, destroy() {},
+        getCurrentTime() { return 3; }, getDuration() { return 200; },
+      };
+      setTimeout(() => {
+        options.events.onReady({ target });
+        setTimeout(() => options.events.onStateChange({ data: 1 }), 120);
+      }, 20);
+    }
+    destroy() {}
+  },
+};
+"""
+
 
 @contextmanager
 def running(command, cwd, url, env=None):
@@ -40,6 +62,7 @@ def running(command, cwd, url, env=None):
 
 def check_browser(browser):
     page = browser.new_page(viewport={"width": 1280, "height": 800}, color_scheme="dark")
+    page.add_init_script(YT_STUB)
     page.route("https://**/*", lambda route: route.abort())
     page.goto(URL)
     heading = page.get_by_role("heading", name="Encuentra una canción por su letra")
@@ -67,7 +90,14 @@ def check_browser(browser):
     rows = page.locator(".course-result-list > li")
     expect(rows).to_have_count(10)
     expect(rows.first.locator("blockquote")).to_contain_text("Mi amor es eterno")
+    # Real cosine: never the backend's unbounded relevance (e.g. 600 %).
+    score = page.evaluate(
+        """() => parseFloat(document.querySelector('.course-score').textContent
+            .replace('de similitud', '').replace(',', '.'))"""
+    )
+    assert 0 < score <= 100, f"similarity out of range: {score}"
     expect(rows.first.locator("details li")).to_have_count(3)
+    expect(rows.first.locator("details li .course-score-inline")).to_have_count(3)
     toggle = rows.nth(1).locator("summary")
     toggle.focus()
     toggle.press("Enter")
@@ -79,8 +109,20 @@ def check_browser(browser):
     if page.locator("#lyrics-panel").get_attribute("aria-hidden") == "true":
         page.locator("#btn-lyrics-top").click()
     expect(page.locator("#lyrics-panel")).to_have_attribute("aria-hidden", "false")
+    # The transport switches to Pause while the IFrame player is playing.
+    expect(page.locator("#btn-play")).to_have_attribute("aria-label", "Pausar")
+    expect(page.locator("#btn-play .icon-pause")).to_be_visible()
+    expect(page.locator("#btn-play .icon-play")).to_be_hidden()
     expect(page.locator("#lyrics-list .lyric-line").first).to_contain_text("Mi amor es eterno")
     expect(page.locator("#lyrics-sync")).to_contain_text("Sincronizada")
+    # Queue and lyrics share one panel with tabs.
+    page.locator("#btn-queue").click()
+    expect(page.locator("#side-panel-queue")).to_be_visible()
+    expect(page.locator("#side-panel-lyrics")).to_be_hidden()
+    expect(page.get_by_role("tab", name="Cola de reproducción")).to_have_attribute("aria-selected", "true")
+    page.get_by_role("tab", name="Letra").click()
+    expect(page.locator("#side-panel-lyrics")).to_be_visible()
+    expect(page.locator("#side-panel-queue")).to_be_hidden()
     page.locator("#lyrics-expand").click()
     expect(page.locator("#lyrics-panel")).to_have_class("lyrics-panel is-expanded")
     page.locator("#lyrics-close").click()

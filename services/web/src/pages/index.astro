@@ -4,7 +4,6 @@ import Sidebar from "../components/Sidebar.astro";
 import Topbar from "../components/Topbar.astro";
 import PlayerBar from "../components/PlayerBar.astro";
 import LyricsPanel from "../components/LyricsPanel.astro";
-import QueueDrawer from "../components/QueueDrawer.astro";
 import Theater from "../components/Theater.astro";
 import MiniPlayer from "../components/MiniPlayer.astro";
 import CardTemplates from "../components/CardTemplates.astro";
@@ -36,7 +35,6 @@ if (Astro.url.searchParams.get("lang") === lang) {
     </div>
   </div>
 
-  <QueueDrawer />
   <Theater />
   <MiniPlayer />
   <CardTemplates />

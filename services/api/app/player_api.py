@@ -25,7 +25,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
-from course_search import RESULT_LIMIT as COURSE_SEARCH_LIMIT
+from course_search import CANDIDATE_LIMIT
 from course_search import build_payload
 from store import get_store
 
@@ -835,7 +835,7 @@ def build_router(
         if not query:
             return {"query": "", "scanned": len(songs), "results": []}
 
-        core = search_fn(query, COURSE_SEARCH_LIMIT)
+        core = search_fn(query, CANDIDATE_LIMIT)
         found = {"results": []}
         for result in core.get("results") or []:
             song = song_by_id(result.get("video_id", ""))

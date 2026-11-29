@@ -160,8 +160,9 @@ function renderTransport(): void {
   const pauseIcon = play?.querySelector<SVGElement>(".icon-pause");
   if (play) {
     const playing = state.playing;
-    if (playIcon) playIcon.hidden = playing;
-    if (pauseIcon) pauseIcon.hidden = !playing;
+    // `hidden` is an HTMLElement property; SVG elements need the attribute.
+    playIcon?.toggleAttribute("hidden", playing);
+    pauseIcon?.toggleAttribute("hidden", !playing);
     play.setAttribute("aria-label", playing ? text("Pausar", "Pause") : text("Reproducir", "Play"));
     play.dataset.loading = String(state.loading && !state.playing);
     play.dataset.tip = state.loading ? text("Cargando…", "Loading…") : playing ? text("Pausar", "Pause") : text("Reproducir", "Play");
@@ -170,8 +171,8 @@ function renderTransport(): void {
   if (theaterPlay) {
     const iconPlay = theaterPlay.querySelector<SVGElement>(".icon-play");
     const iconPause = theaterPlay.querySelector<SVGElement>(".icon-pause");
-    if (iconPlay) iconPlay.hidden = state.playing;
-    if (iconPause) iconPause.hidden = !state.playing;
+    iconPlay?.toggleAttribute("hidden", state.playing);
+    iconPause?.toggleAttribute("hidden", !state.playing);
   }
   const miniPlay = $("mini-play");
   if (miniPlay) {
@@ -368,8 +369,7 @@ function onRouteChange(): void {
   if (clear) clear.hidden = !input?.value;
   closeMobileMenu();
   if (window.innerWidth < 1180) {
-    setLyricsOpen(false);
-    setQueueOpen(false);
+    setPanelOpen(false);
   }
   hideSuggestions();
   void renderRoute(route);
@@ -507,37 +507,83 @@ function bindSearch(): void {
 // Panels
 // ---------------------------------------------------------------------------
 
-function setLyricsOpen(open: boolean): void {
-  document.body.dataset.lyrics = open ? "open" : "closed";
-  $("lyrics-panel")?.setAttribute("aria-hidden", String(!open));
-  $("btn-lyrics")?.classList.toggle("is-on", open);
-  $("btn-lyrics")?.setAttribute("aria-pressed", String(open));
-  $("btn-lyrics-top")?.classList.toggle("is-on", open);
-  $("btn-lyrics-top")?.setAttribute("aria-pressed", String(open));
-  if (!open) {
-    const panel = $("lyrics-panel");
-    if (panel?.classList.contains("is-expanded")) {
-      panel.classList.remove("is-expanded");
-      const expand = $("lyrics-expand");
-      if (expand) {
-        expand.innerHTML = iconMarkup("expand", "", 15);
-        expand.setAttribute("aria-label", text("Expandir letra", "Expand lyrics"));
-      }
-    }
+type SideTab = "queue" | "lyrics";
+
+function collapseSidePanel(): void {
+  const panel = $("lyrics-panel");
+  if (!panel?.classList.contains("is-expanded")) return;
+  panel.classList.remove("is-expanded");
+  const expand = $("lyrics-expand");
+  if (expand) {
+    expand.innerHTML = iconMarkup("expand", "", 15);
+    expand.setAttribute("aria-label", text("Expandir letra", "Expand lyrics"));
+  }
+}
+
+function syncSideControls(tab: SideTab): void {
+  const open = document.body.dataset.lyrics === "open";
+  document.body.dataset.sideTab = tab;
+  for (const pane of $$("[data-side-panel]")) {
+    pane.hidden = pane.dataset.sidePanel !== tab;
+  }
+  for (const button of $$<HTMLButtonElement>("button[data-side-tab]")) {
+    const active = button.dataset.sideTab === tab;
+    button.classList.toggle("is-active", active);
+    button.setAttribute("aria-selected", String(active));
+  }
+  const showLyrics = open && tab === "lyrics";
+  const showQueue = open && tab === "queue";
+  for (const id of ["btn-lyrics", "btn-lyrics-top"]) {
+    $(id)?.classList.toggle("is-on", showLyrics);
+    $(id)?.setAttribute("aria-pressed", String(showLyrics));
+  }
+  for (const id of ["btn-queue", "btn-queue-top"]) {
+    $(id)?.classList.toggle("is-on", showQueue);
+    $(id)?.setAttribute("aria-pressed", String(showQueue));
+  }
+  $("queue-drawer")?.setAttribute("aria-hidden", String(!showQueue));
+  const expand = $("lyrics-expand");
+  if (expand) expand.hidden = tab !== "lyrics";
+}
+
+function setSideTab(tab: SideTab): void {
+  if (tab !== "lyrics") collapseSidePanel();
+  syncSideControls(tab);
+  if (tab === "queue") {
+    renderQueue();
+    if (document.querySelector('[data-queue-tab="related"].is-active')) void loadRelated(true);
   } else {
-    if (window.innerWidth < 1180) setQueueOpen(false);
-    lyrics.follow();
     lyrics.tick(true);
   }
 }
 
+function setPanelOpen(open: boolean, tab: SideTab = "lyrics"): void {
+  document.body.dataset.lyrics = open ? "open" : "closed";
+  document.body.dataset.queue = open && tab === "queue" ? "open" : "closed";
+  $("lyrics-panel")?.setAttribute("aria-hidden", String(!open));
+  if (open) {
+    setSideTab(tab);
+    if (tab === "lyrics") lyrics.follow();
+    return;
+  }
+  const current = (document.body.dataset.sideTab as SideTab) || "lyrics";
+  collapseSidePanel();
+  syncSideControls(current);
+}
+
+function setLyricsOpen(open: boolean): void {
+  setPanelOpen(open, "lyrics");
+}
+
 function toggleLyrics(): void {
-  setLyricsOpen(document.body.dataset.lyrics !== "open");
+  const same = document.body.dataset.lyrics === "open" && document.body.dataset.sideTab === "lyrics";
+  setPanelOpen(!same, "lyrics");
 }
 
 function toggleLyricsExpand(): void {
   const panel = $("lyrics-panel");
   if (!panel) return;
+  if (document.body.dataset.sideTab !== "lyrics") setSideTab("lyrics");
   const expanded = panel.classList.toggle("is-expanded");
   const track = player.state.current;
   if (expanded && track) {
@@ -552,28 +598,19 @@ function toggleLyricsExpand(): void {
 }
 
 function setQueueOpen(open: boolean): void {
-  document.body.dataset.queue = open ? "open" : "closed";
-  $("queue-drawer")?.setAttribute("aria-hidden", String(!open));
-  $("btn-queue")?.classList.toggle("is-on", open);
-  $("btn-queue")?.setAttribute("aria-pressed", String(open));
-  $("btn-queue-top")?.classList.toggle("is-on", open);
-  $("btn-queue-top")?.setAttribute("aria-pressed", String(open));
-  if (open) {
-    if (window.innerWidth < 1180) setLyricsOpen(false);
-    renderQueue();
-    if (document.querySelector('[data-queue-tab="related"].is-active')) void loadRelated(true);
-  }
+  setPanelOpen(open, "queue");
 }
 
 function toggleQueue(): void {
-  setQueueOpen(document.body.dataset.queue !== "open");
+  const same = document.body.dataset.lyrics === "open" && document.body.dataset.sideTab === "queue";
+  setPanelOpen(!same, "queue");
 }
 
 function setTheaterOpen(open: boolean): void {
   document.body.dataset.theater = open ? "open" : "closed";
   $("theater")?.setAttribute("aria-hidden", String(!open));
   if (open) {
-    setQueueOpen(false);
+    if (document.body.dataset.sideTab === "queue") setPanelOpen(false);
     setMini(false);
     renderTheater();
     lyrics.tick(true);
@@ -1193,6 +1230,13 @@ function bindPanels(): void {
     setLyricsOpen(false);
   });
   $("lyrics-expand")?.addEventListener("click", toggleLyricsExpand);
+  for (const tab of $$<HTMLButtonElement>("button[data-side-tab]")) {
+    tab.addEventListener("click", () => {
+      const name = (tab.dataset.sideTab as SideTab) || "lyrics";
+      if (document.body.dataset.lyrics === "open" && document.body.dataset.sideTab === name) return;
+      setPanelOpen(true, name);
+    });
+  }
   $("lyrics-offset-minus")?.addEventListener("click", () => lyrics.adjustOffset(-0.25));
   $("lyrics-offset-plus")?.addEventListener("click", () => lyrics.adjustOffset(0.25));
   $("lyrics-follow")?.addEventListener("click", () => lyrics.follow());

@@ -1,25 +1,69 @@
-"""Shape the UPSpotify course-search response.
+"""Cosine similarity for the UPSpotify course search.
 
-The cloud replica does not build TF-IDF matrices: ranking is the same
-``search``/``recommend`` pair used by the player (pre-computed Qwen3 embeddings
-with a lexical fallback). This module only assembles the course view on top of
-those callables, so it stays pure and easy to test:
+The read-only replica keeps no TF-IDF matrix, so the course view scores a small
+candidate set on demand: every candidate's lyrics are turned into a log-term
+vector and compared with the query (or with the parent song for recommendations).
+That yields a real, bounded cosine in ``[0, 1]`` instead of the backend's
+unbounded lexical relevance score, which is what the percentages display.
 
-* at most :data:`RESULT_LIMIT` results, ordered by the search score;
-* a lyric snippet per result;
-* up to :data:`RECOMMENDATION_LIMIT` similar songs per result, never another
-  track from the result list.
+* results are ranked by query ↔ lyrics cosine, at most :data:`RESULT_LIMIT`;
+* each result carries a lyric snippet and up to :data:`RECOMMENDATION_LIMIT`
+  similar songs ranked by lyrics ↔ lyrics cosine, never repeating a result.
 """
 
-from typing import Any, Callable, Dict, List, Optional
+import math
+import re
+from collections import Counter
+from typing import Any, Callable, Dict, Iterable, List, Optional
 
 RESULT_LIMIT = 10
 RECOMMENDATION_LIMIT = 3
+# How many candidates the backend search should return before re-ranking.
+CANDIDATE_LIMIT = 60
+
+_TOKEN = re.compile(r"[^\W\d_]+", re.UNICODE)
 
 Track = Dict[str, Any]
 Lookup = Callable[[str], Optional[Track]]
 Similar = Callable[[str, int], List[Track]]
 Snippet = Callable[[Track, str], str]
+
+
+def terms(text: str) -> List[str]:
+    return _TOKEN.findall((text or "").casefold())
+
+
+def vector(text: str) -> Dict[str, float]:
+    """Log-term-frequency vector; repeated words count, but with diminishing weight."""
+    counts = Counter(terms(text))
+    return {term: 1.0 + math.log(count) for term, count in counts.items()}
+
+
+def _norm(vec: Dict[str, float]) -> float:
+    return math.sqrt(sum(weight * weight for weight in vec.values()))
+
+
+def lyrics_similarity(left: str, right: str) -> float:
+    """Cosine between two texts, clamped to ``[0, 1]``."""
+    a, b = vector(left), vector(right)
+    if not a or not b:
+        return 0.0
+    if len(a) > len(b):
+        a, b = b, a
+    dot = sum(weight * b.get(term, 0.0) for term, weight in a.items())
+    denominator = _norm(a) * _norm(b)
+    if denominator <= 0:
+        return 0.0
+    return max(0.0, min(1.0, dot / denominator))
+
+
+def _scored(result: Track, score: float) -> Track:
+    bounded = max(0.0, min(1.0, float(score or 0.0)))
+    return {
+        **result,
+        "score": round(bounded, 6),
+        "match": int(round(bounded * 100)),
+    }
 
 
 def build_payload(
@@ -30,38 +74,52 @@ def build_payload(
     similar: Similar,
     snippet: Snippet,
 ) -> Dict[str, Any]:
-    """Assemble ``{query, scanned, results}`` from enriched search results.
-
-    ``found`` is the ``search()`` payload whose ``results`` already carry the
-    player track shape. ``lookup`` resolves a full song for the snippet,
-    ``similar`` returns enriched tracks and ``snippet`` picks a lyric line.
-    """
-    rows: List[Track] = [
-        result
-        for result in (found.get("results") or [])[:RESULT_LIMIT]
-        if result.get("video_id")
-    ]
-    top_ids = {result.get("video_id") for result in rows}
-    results: List[Track] = []
-    for result in rows:
+    """Assemble ``{query, scanned, results}`` from enriched search results."""
+    candidates = []
+    for result in (found.get("results") or [])[:CANDIDATE_LIMIT]:
         video_id = result.get("video_id") or ""
         song = lookup(video_id)
-        recommendations: List[Track] = []
-        limit = RECOMMENDATION_LIMIT + len(top_ids)
-        for candidate in similar(video_id, limit) or []:
-            if (candidate.get("video_id") or "") in top_ids:
+        if song is None:
+            continue
+        candidates.append((lyrics_similarity(query, song.get("lyrics") or ""), result, song))
+
+    # A title-only match has no lyric overlap; keep the backend order so the
+    # track is still reachable, but it honestly scores 0 %.
+    positive = [item for item in candidates if item[0] > 0]
+    if positive:
+        positive.sort(key=lambda item: (-item[0], item[1].get("video_id") or ""))
+    else:
+        positive = candidates
+    top = positive[:RESULT_LIMIT]
+    top_ids = {result.get("video_id") for _, result, _ in top}
+
+    results = []
+    for score, result, song in top:
+        recommendations = []
+        seen = set(top_ids)
+        for candidate in similar(song.get("video_id", ""), CANDIDATE_LIMIT) or []:
+            video_id = candidate.get("video_id") or ""
+            if not video_id or video_id in seen:
                 continue
-            recommendations.append(
-                {**candidate, "score": round(float(candidate.get("score") or 0), 6)}
+            other = lookup(video_id)
+            if other is None:
+                continue
+            seen.add(video_id)
+            # The backend recommendation score is a bounded semantic similarity
+            # to this song; fall back to lyrics cosine when it has no score.
+            raw = float(candidate.get("score") or 0.0)
+            rec_score = (
+                max(0.0, min(1.0, raw))
+                if raw > 0
+                else lyrics_similarity(song.get("lyrics") or "", other.get("lyrics") or "")
             )
-            if len(recommendations) >= RECOMMENDATION_LIMIT:
-                break
+            recommendations.append(_scored(candidate, rec_score))
+        recommendations.sort(key=lambda item: -item["score"])
         results.append(
             {
-                **result,
-                "score": round(float(result.get("score") or 0), 6),
-                "snippet": snippet(song, query) if song else "",
-                "recommendations": recommendations,
+                **_scored(result, score),
+                "snippet": snippet(song, query),
+                "recommendations": recommendations[:RECOMMENDATION_LIMIT],
             }
         )
     return {"query": query, "scanned": int(scanned or 0), "results": results}

@@ -24,6 +24,61 @@ body[data-lyrics="open"] .lyrics-panel { display: flex; }
 .lyrics-track span { color: var(--text-2); font-size: 12px; overflow-wrap: anywhere; }
 .lyrics-tools { display: flex; align-items: center; flex: 0 0 auto; }
 .lyrics-tools .icon-btn { width: 44px; height: 44px; }
+
+/* --- side panel tabs: playback queue / lyrics ---------------------------- */
+.side-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 0 12px 10px;
+}
+.side-tab {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: 1;
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-3);
+  transition: background 0.16s, color 0.16s;
+}
+.side-tab .icon { width: 14px; height: 14px; }
+.side-tab:hover {
+  color: var(--text-1);
+  background: color-mix(in oklab, var(--text-1) 6%, transparent);
+}
+.side-tab.is-active {
+  color: var(--text-1);
+  background: color-mix(in oklab, var(--accent) 16%, transparent);
+}
+.side-pane {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}
+.side-pane[hidden] { display: none !important; }
+/* The queue keeps its own ids and markup; inside the panel it is a normal
+   section instead of a fixed overlay. */
+.side-pane[data-side-panel="queue"] .queue-drawer {
+  position: static;
+  inset: auto;
+  width: auto;
+  max-width: none;
+  height: auto;
+  flex: 1;
+  min-height: 0;
+  transform: none;
+  border-left: 0;
+  background: transparent;
+  backdrop-filter: none;
+  box-shadow: none;
+  transition: none;
+}
+.side-pane[data-side-panel="queue"] .queue-head { padding-top: 12px; }
 .lyrics-meta {
   display: flex;
   flex-wrap: wrap;

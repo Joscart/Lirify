@@ -38,64 +38,109 @@ def enriched(item_song, score):
     }
 
 
+class SimilarityTests(unittest.TestCase):
+    def test_cosine_is_bounded_and_symmetric(self):
+        left = "mi amor es eterno"
+        right = "el amor eterno de mi vida"
+        score = course_search.lyrics_similarity(left, right)
+        self.assertGreater(score, 0)
+        self.assertLessEqual(score, 1)
+        self.assertAlmostEqual(score, course_search.lyrics_similarity(right, left))
+
+    def test_unrelated_or_empty_texts_score_zero(self):
+        self.assertEqual(course_search.lyrics_similarity("amor", "mountain snow"), 0.0)
+        self.assertEqual(course_search.lyrics_similarity("", "amor"), 0.0)
+        self.assertEqual(course_search.lyrics_similarity("amor", "  "), 0.0)
+
+    def test_more_relevant_lyrics_score_higher(self):
+        self.assertGreater(
+            course_search.lyrics_similarity("amor", "amor amor amor"),
+            course_search.lyrics_similarity("amor", "amor " + " ".join(f"palabra{i}" for i in range(40))),
+        )
+
+
 class BuildPayloadTests(unittest.TestCase):
     def setUp(self):
         self.songs = {item["video_id"]: item for item in (
-            song(1, "[00:02.50]Mi amor es eterno\nOtra línea"),
+            song(1, "Mi amor es eterno\nOtra línea"),
             song(2, "Mi amor es eterno, lejos"),
             song(3, "La noche tiene un eco eterno"),
             song(4, "Cielo azul"),
             song(5, "Otra canción tranquila"),
+            song(6, "Amor"),
         )}
         self.found = {
             "results": [
-                enriched(self.songs["video000001"], 0.9),
-                enriched(self.songs["video000002"], 0.5),
+                enriched(self.songs["video000001"], 6.0),
+                enriched(self.songs["video000002"], 4.5),
+                enriched(self.songs["video000006"], 2.0),
+                enriched(self.songs["video000003"], 0.0),
             ]
         }
 
     def build(self, found=None):
         return course_search.build_payload(
             "amor",
-            4,
+            6,
             found or self.found,
             lookup=self.songs.get,
             similar=lambda video_id, limit: [
-                enriched(self.songs[key], 0.4 - position / 10)
-                for position, key in enumerate(
-                    ["video000001", "video000003", "video000004", "video000002", "video000005"]
+                enriched(self.songs[key], 9.0)
+                for key in (
+                    "video000001", "video000003", "video000004",
+                    "video000002", "video000005",
                 )
             ][:limit],
             snippet=lambda item_song, query: "Mi amor es eterno",
         )
 
-    def test_results_keep_score_and_snippet(self):
+    def test_scores_are_real_cosines_not_backend_relevance(self):
         payload = self.build()
         self.assertEqual(payload["query"], "amor")
-        self.assertEqual(payload["scanned"], 4)
-        self.assertEqual([row["id"] for row in payload["results"]], ["video000001", "video000002"])
-        self.assertEqual(payload["results"][0]["score"], 0.9)
-        self.assertEqual(payload["results"][0]["snippet"], "Mi amor es eterno")
+        self.assertEqual(payload["scanned"], 6)
+        for row in payload["results"]:
+            self.assertLessEqual(row["score"], 1.0)
+            self.assertGreater(row["score"], 0)
+            self.assertEqual(row["match"], round(row["score"] * 100))
+            self.assertEqual(row["snippet"], "Mi amor es eterno")
+        self.assertNotIn(6.0, [row["score"] for row in payload["results"]])
 
-    def test_recommendations_never_repeat_a_result(self):
+    def test_results_are_ranked_by_lyric_cosine(self):
+        payload = self.build()
+        scores = [row["score"] for row in payload["results"]]
+        self.assertEqual(scores, sorted(scores, reverse=True))
+        # "Amor" alone is the shortest, densest match for the query.
+        self.assertEqual(payload["results"][0]["id"], "video000006")
+
+    def test_recommendations_use_lyrics_cosine_and_skip_results(self):
         payload = self.build()
         top_ids = {row["id"] for row in payload["results"]}
         for row in payload["results"]:
             ids = [item["id"] for item in row["recommendations"]]
             self.assertEqual(len(ids), course_search.RECOMMENDATION_LIMIT)
             self.assertTrue(top_ids.isdisjoint(ids))
-            self.assertEqual([item["score"] for item in row["recommendations"]], sorted(
-                [item["score"] for item in row["recommendations"]], reverse=True
-            ))
+            scores = [item["score"] for item in row["recommendations"]]
+            self.assertEqual(scores, sorted(scores, reverse=True))
+            for item in row["recommendations"]:
+                self.assertLessEqual(item["score"], 1.0)
 
-    def test_result_limit_and_empty_search(self):
-        found = {"results": [enriched(self.songs["video000001"], 1.0)] * 15}
+    def test_candidate_limit_and_title_only_fallback(self):
+        found = {"results": [enriched(self.songs["video000001"], 1.0)] * (course_search.CANDIDATE_LIMIT + 5)}
         self.assertEqual(len(self.build(found)["results"]), course_search.RESULT_LIMIT)
-        empty = course_search.build_payload(
+        only_title = {"results": [enriched(self.songs["video000004"], 3.0)]}
+        payload = course_search.build_payload(
+            "canción", 6, only_title, lookup=self.songs.get,
+            similar=lambda video_id, limit: [], snippet=lambda item_song, query: "",
+        )
+        self.assertEqual([row["id"] for row in payload["results"]], ["video000004"])
+        self.assertEqual(payload["results"][0]["score"], 0.0)
+
+    def test_empty_query_returns_nothing(self):
+        payload = course_search.build_payload(
             "zzz", 0, {"results": []}, lookup=self.songs.get,
             similar=lambda video_id, limit: [], snippet=lambda item_song, query: "",
         )
-        self.assertEqual(empty, {"query": "zzz", "scanned": 0, "results": []})
+        self.assertEqual(payload, {"query": "zzz", "scanned": 0, "results": []})
 
 
 class CourseSearchRouteTests(unittest.TestCase):
@@ -114,7 +159,7 @@ class CourseSearchRouteTests(unittest.TestCase):
             for item in self.songs:
                 hits = sum(1 for word in words if word in (item["lyrics"] + " " + item["track"]).lower())
                 if hits:
-                    results.append(enriched(item, float(hits)))
+                    results.append(enriched(item, 6.0 * hits))
             results.sort(key=lambda row: -row["score"])
             return {"query": query, "results": results[:limit]}
 
@@ -122,7 +167,7 @@ class CourseSearchRouteTests(unittest.TestCase):
             return {
                 "video_id": video_id,
                 "recommendations": [
-                    enriched(item, 1.0)
+                    enriched(item, 4.0)
                     for item in self.songs
                     if item["video_id"] != video_id
                 ][:limit],
@@ -134,7 +179,7 @@ class CourseSearchRouteTests(unittest.TestCase):
             if getattr(route, "path", "") == "/api/player/course-search"
         )
 
-    def test_route_returns_ranked_results_with_recommendations(self):
+    def test_route_returns_percentages_within_bounds(self):
         payload = self.endpoint("amor")
         self.assertEqual(payload["scanned"], 4)
         self.assertEqual(payload["results"][0]["id"], "video000001")
@@ -142,6 +187,8 @@ class CourseSearchRouteTests(unittest.TestCase):
         ids = {row["id"] for row in payload["results"]}
         for row in payload["results"]:
             self.assertGreater(row["score"], 0)
+            self.assertLessEqual(row["score"], 1)
+            self.assertEqual(row["match"], round(row["score"] * 100))
             self.assertEqual(len(row["recommendations"]), 2)
             self.assertTrue(ids.isdisjoint(item["id"] for item in row["recommendations"]))
 

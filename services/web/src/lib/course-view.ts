@@ -91,7 +91,17 @@ export function courseResults(payload: CourseSearchPayload, renderRow: RenderRow
       const recommendations = document.createElement("ul");
       track.recommendations.forEach((recommendation, i) => {
         const item = document.createElement("li");
-        item.append(renderRow(recommendation, i, track.recommendations, `course:similar:${track.id}`));
+        const recRow = renderRow(recommendation, i, track.recommendations, `course:similar:${track.id}`);
+        // Show the real similarity next to the similar song too.
+        const recMeta = recRow.querySelector(".track-artist");
+        if (recMeta) {
+          const chip = document.createElement("span");
+          chip.className = "course-score-inline";
+          chip.textContent = similarity.format(recommendation.score);
+          chip.title = text("Similitud con la canción principal", "Similarity to the main result");
+          recMeta.append(chip);
+        }
+        item.append(recRow);
         recommendations.append(item);
       });
       details.append(summary, recommendations);
