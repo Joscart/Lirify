@@ -28,7 +28,11 @@ jobs:
 
   browser:
     name: Astro build and browser checks
-    runs-on: ubuntu-latest
+    # Playwright 1.57 does not support the ubuntu-latest image (26.04) yet:
+    # `playwright install --with-deps` aborts with "Playwright does not
+    # support chromium on ubuntu26.04-x64". Pin the runner Playwright ships
+    # dependencies for until it supports the new image.
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
