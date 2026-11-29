@@ -113,15 +113,22 @@ The indexer reads `MONGODB_URI`, `QDRANT_URL` and `QDRANT_API_KEY` from `.env`,
 hydrates committed songs from Atlas at startup, and publishes after every
 committed playlist (`PUBLISH_ON_INDEX=1`).
 
-For GPU indexing, add the GPU overlay after configuring nvidia-container-toolkit:
+For GPU indexing after configuring nvidia-container-toolkit, use the no-build GPU
+container (recommended: it avoids Docker layer builds entirely):
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.local-indexer.yml \
-  -f docker-compose.gpu.yml up -d --build local-indexer
+scripts/local/run_indexer_gpu.sh
 ```
 
-`core.py` picks CUDA automatically (`EMBEDDING_DEVICE=auto`), uses float16 and
-`EMBEDDING_BATCH_SIZE=8` on the 4 GB RTX 2050.
+It runs the pulled PyTorch CUDA image with `--gpus all`, joins the compose
+network as `lirify-local-indexer`, and stages everything in named volumes:
+Python deps (`lirify_pydeps`), the HF model (`lirify_hf_cache`), NLTK data and
+the SQLite embedding cache (`lirify_embedding_cache`). Restarts reuse them, so
+the model is not downloaded again and unchanged lyrics are not re-embedded.
+`core.py` uses CUDA automatically, float16 and `EMBEDDING_BATCH_SIZE=8`.
+
+The `docker-compose.gpu.yml` overlay is the image-build alternative; it needs a
+healthy Docker content store.
 
 The **Databases** panel in `local-ui` gives full CRUD over both stores:
 

@@ -42,8 +42,10 @@ services:
       EMBEDDING_BATCH_SIZE: ${EMBEDDING_BATCH_SIZE:-8}
       EMBEDDING_DTYPE: ${EMBEDDING_DTYPE:-float16}
       EMBEDDING_MAX_CHARS: ${EMBEDDING_MAX_CHARS:-6000}
+      EMBEDDING_CACHE_DIR: /data/embedding-cache
     volumes:
       - hf_cache:/root/.cache/huggingface
+      - embedding_cache:/data/embedding-cache
     ports:
       - "50052:50051"
       # Database CRUD/reset UI: loopback only, never exposed publicly.
@@ -82,3 +84,4 @@ services:
 
 volumes:
   hf_cache:
+  embedding_cache:

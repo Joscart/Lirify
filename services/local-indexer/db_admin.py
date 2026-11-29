@@ -246,6 +246,11 @@ class DbAdmin:
                 "dim": indice.dimension_embeddings,
                 "device": indice.dispositivo_embeddings(),
                 "batch_size": int(os.environ.get("EMBEDDING_BATCH_SIZE", "8")),
+                "cache": {
+                    "enabled": bool(indice.cache_dir),
+                    "hits": indice.cache_hits,
+                    "misses": indice.cache_misses,
+                },
             },
             "index": {
                 "songs": len(indice.docs_id),

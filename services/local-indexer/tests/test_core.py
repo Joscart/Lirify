@@ -281,6 +281,70 @@ class EmbeddingTests(unittest.TestCase):
         self.assertIn("es", stats["languages"])
 
 
+class _CountingModel:
+    dim = 64
+
+    def __init__(self):
+        self.calls = 0
+        self.vectors = 0
+
+    def encode(self, texts, convert_to_numpy=True, **kwargs):
+        self.calls += 1
+        self.vectors += len(texts)
+        out = np.zeros((len(texts), self.dim), dtype=np.float32)
+        for row, text in enumerate(texts):
+            for word in re.findall(r"[^\W\d_]+", text.lower()):
+                out[row, zlib.crc32(word.encode()) % self.dim] += 1.0
+        return out
+
+
+class EmbeddingCacheTests(unittest.TestCase):
+    def test_second_encode_is_served_from_cache(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            modelo = _CountingModel()
+            indexer = core.Indexer(
+                modelo_embeddings=modelo,
+                dimension_embeddings=64,
+                cache_dir=tmp,
+            )
+            first = indexer._codificar(["amor de verano"])
+            second = indexer._codificar(["amor de verano"])
+            self.assertTrue(np.array_equal(first, second))
+            self.assertEqual(modelo.vectors, 1)
+            self.assertEqual(indexer.cache_hits, 1)
+            self.assertEqual(indexer.cache_misses, 1)
+
+    def test_cache_survives_a_new_indexer(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            primero = _CountingModel()
+            indexer = core.Indexer(
+                modelo_embeddings=primero, dimension_embeddings=64, cache_dir=tmp
+            )
+            indexer._codificar(["winter love"])
+
+            segundo = _CountingModel()
+            restaurado = core.Indexer(
+                modelo_embeddings=segundo, dimension_embeddings=64, cache_dir=tmp
+            )
+            restaurado._codificar(["winter love"])
+            self.assertEqual(segundo.vectors, 0)
+            self.assertEqual(restaurado.cache_hits, 1)
+
+    def test_cache_disabled_when_no_directory(self):
+        modelo = _CountingModel()
+        indexer = core.Indexer(
+            modelo_embeddings=modelo, dimension_embeddings=64, cache_dir=""
+        )
+        indexer._codificar(["a"])
+        indexer._codificar(["a"])
+        self.assertEqual(modelo.vectors, 2)
+        self.assertEqual(indexer.cache_hits, 0)
+
+
 class SerializationTests(unittest.TestCase):
     def setUp(self):
         self.indexer = make_indexer()

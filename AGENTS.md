@@ -177,11 +177,15 @@ Deep dives: `docs/ARCHITECTURE.md`, `docs/DEPLOYMENT.md`,
   the old 256-dim `lirify_lyrics`.
 - `local_indexer` is heavy on first run (torch + model download). The image
   defaults to **CPU torch**; GPU indexing needs the privileged toolkit setup
-  (`nvidia-container-toolkit`, `nvidia-ctk runtime configure`), then:
-  `docker compose -f docker-compose.yml -f docker-compose.local-indexer.yml -f docker-compose.gpu.yml up -d --build local-indexer`.
-  That overlay builds CUDA 13.2 torch and sets `EMBEDDING_DEVICE=cuda`,
-  float16 and batch 8. Keep the `hf_cache` volume; deleting it forces a full
-  re-download.
+  (`nvidia-container-toolkit`, `nvidia-ctk runtime configure`), then run
+  `scripts/local/run_indexer_gpu.sh`. It needs no image build: the PyTorch CUDA
+  base image is used directly, app deps install once into the `lirify_pydeps`
+  volume, and `lirify_hf_cache` / `lirify_embedding_cache` / NLTK data persist.
+  `docker-compose.gpu.yml` is the build alternative (same CUDA env, but Docker
+  content-store failures can block it).
+- Embeddings use a persistent SQLite cache (`EMBEDDING_CACHE_DIR`, compose:
+  `/data/embedding-cache`). `core._codificar` keys by model + text hash, so
+  republish/reset only encodes new or changed lyrics.
 - `data/` is legacy and unmounted. Do not reintroduce file I/O in the cloud API.
 - `services/api/app/qwen_tokenizer.py` is no longer imported by any service; it is
   kept only because it carries uncommitted user edits.

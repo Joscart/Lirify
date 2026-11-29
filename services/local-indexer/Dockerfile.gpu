@@ -1,0 +1,36 @@
+# GPU variant: the CUDA runtime and torch come from the official PyTorch image,
+# so the build never creates a multi-GB CUDA layer locally. The CPU image
+# (Dockerfile) stays the default; use this one only with nvidia-container-toolkit.
+FROM pytorch/pytorch:2.5.1-cuda12.4-cudnn9-runtime
+
+WORKDIR /app
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONPATH=/app \
+    GRPC_PORT=50051 \
+    EMBEDDING_DEVICE=cuda \
+    EMBEDDING_DTYPE=float16 \
+    TOKENIZERS_PARALLELISM=false
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY services/local-indexer/requirements.txt /tmp/requirements.txt
+RUN pip install --no-cache-dir -r /tmp/requirements.txt \
+    && python -c "import nltk; nltk.download('stopwords', quiet=True)"
+
+COPY services/api/app/lirifypb/ /app/lirifypb/
+COPY services/local-indexer/core.py /app/core.py
+COPY services/local-indexer/ingest.py /app/ingest.py
+COPY services/local-indexer/lyrics_sources.py /app/lyrics_sources.py
+COPY services/local-indexer/pipeline.py /app/pipeline.py
+COPY services/local-indexer/db_admin.py /app/db_admin.py
+COPY services/local-indexer/admin_api.py /app/admin_api.py
+COPY services/local-indexer/local_server.py /app/local_server.py
+COPY services/local-indexer/run.sh /run.sh
+RUN chmod +x /run.sh
+
+EXPOSE 50051 8080
+CMD ["/run.sh"]

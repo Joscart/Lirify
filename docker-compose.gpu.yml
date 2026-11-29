@@ -12,8 +12,7 @@
 services:
   local-indexer:
     build:
-      args:
-        TORCH_INDEX_URL: https://download.pytorch.org/whl/cu132
+      dockerfile: services/local-indexer/Dockerfile.gpu
     environment:
       EMBEDDING_DEVICE: cuda
       EMBEDDING_DTYPE: float16

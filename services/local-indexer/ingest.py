@@ -8,8 +8,10 @@ MongoDB or Qdrant.
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
+import sys
 from collections.abc import Callable
 from typing import Any
 from urllib.parse import parse_qs, urlparse
@@ -49,9 +51,21 @@ def validar_url_playlist(raw: str) -> str:
     return f"https://www.youtube.com/playlist?list={playlist_id}"
 
 
+def _ytdlp() -> list[str]:
+    """Resolve yt-dlp even when its bin directory is not on PATH.
+
+    In the GPU container the venv is used without activation, so the console
+    script is missing from PATH; `python -m yt_dlp` always works.
+    """
+    binario = (os.environ.get("YTDLP_BIN") or "").strip()
+    if binario:
+        return [binario]
+    return [sys.executable, "-m", "yt_dlp"]
+
+
 def extraer_video_ids(url: str, limite: int | None = None) -> list[tuple[str, float]]:
     comando = [
-        "yt-dlp",
+        *_ytdlp(),
         "--flat-playlist",
         "--no-warnings",
         "--no-cache-dir",

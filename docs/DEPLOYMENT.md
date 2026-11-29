@@ -356,10 +356,22 @@ docker compose -f docker-compose.yml -f docker-compose.local-indexer.yml \
   -f docker-compose.gpu.yml up -d --build local-indexer
 ```
 
-The overlay builds CUDA 13.2 torch (`TORCH_INDEX_URL=.../cu132`), sets
-`EMBEDDING_DEVICE=cuda`, `EMBEDDING_DTYPE=float16`, `EMBEDDING_BATCH_SIZE=8`
-and adds the NVIDIA device reservation. `core.py` truncates each text to
-`EMBEDDING_MAX_CHARS` (6000) to keep the 4 GB card within budget.
+Preferred (no image build; avoids Docker content-store errors):
+
+```bash
+scripts/local/run_indexer_gpu.sh
+```
+
+It runs `pytorch/pytorch:2.5.1-cuda12.4-cudnn9-runtime` with `--gpus all` and
+mounts the app source read-only. A runtime venv is created inside the
+`lirify_pydeps` volume (torch inherited from the base image) and guarded by a
+requirements hash, so dependencies install once. The HF model
+(`lirify_hf_cache`), NLTK data and the SQLite embedding cache
+(`lirify_embedding_cache`) are also persistent.
+
+The `docker-compose.gpu.yml` overlay is the build alternative; it sets CUDA,
+float16, batch 8 and the device reservation, but requires a working Docker
+builder. `core.py` truncates each text to `EMBEDDING_MAX_CHARS` (6000).
 
 ### 10.2 Start local-indexer + local-ui
 

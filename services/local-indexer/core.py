@@ -14,9 +14,12 @@ keeps the pre-computed LLM embeddings, and that is all the web UI reads.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
+import sqlite3
+import threading
 import time
 import uuid
 from collections.abc import Iterable, Sequence
@@ -40,6 +43,8 @@ EMBEDDING_DEVICE = (os.environ.get("EMBEDDING_DEVICE") or "auto").strip().lower(
 EMBEDDING_DTYPE = (os.environ.get("EMBEDDING_DTYPE") or "float16").strip().lower()
 EMBEDDING_BATCH = int(os.environ.get("EMBEDDING_BATCH_SIZE", "8"))
 EMBEDDING_MAX_CHARS = int(os.environ.get("EMBEDDING_MAX_CHARS", "6000"))
+EMBEDDING_CACHE_DIR = (os.environ.get("EMBEDDING_CACHE_DIR") or "").strip()
+_CACHE_LOCK = threading.Lock()
 
 _NAMESPACE_PUNTOS = uuid.UUID("6f0a1f4e-7c2b-5c6d-9f10-1b2c3d4e5f60")
 
@@ -60,6 +65,7 @@ class Indexer:
         modelo_embeddings: Any = None,
         modelo_id: str | None = None,
         dimension_embeddings: int | None = None,
+        cache_dir: str | None = None,
     ):
         self.STATES = {
             0: "En espera de documentos",
@@ -110,6 +116,11 @@ class Indexer:
             or "Qwen/Qwen3-Embedding-0.6B"
         ).strip()
         self.modelo_embeddings = modelo_embeddings
+        self.cache_dir = (
+            cache_dir if cache_dir is not None else EMBEDDING_CACHE_DIR
+        ).strip()
+        self.cache_hits = 0
+        self.cache_misses = 0
         self.embedding_device = "unknown"
         self.matriz_embeddings_llm: np.ndarray | None = None
         self.dimension_embeddings = int(
@@ -645,6 +656,8 @@ class Indexer:
         self.backends = []
         self.letras = []
         self.matriz_embeddings_llm = None
+        self.cache_hits = 0
+        self.cache_misses = 0
         self.invalidar_matrices()
 
     def construir_matriz_incidencia_binaria(self) -> np.ndarray:
@@ -721,16 +734,97 @@ class Indexer:
     def _recortar(self, texto: str) -> str:
         return (texto or "")[:EMBEDDING_MAX_CHARS]
 
+    def _cache_path(self) -> str:
+        return os.path.join(self.cache_dir, "embeddings.sqlite3")
+
+    def _cache_key(self, texto: str) -> str:
+        return hashlib.sha256(
+            f"{self.modelo_id}\x00{texto}".encode("utf-8", "replace")
+        ).hexdigest()
+
+    def _cache_leer(self, claves: Sequence[str]) -> dict[str, list[float]]:
+        if not self.cache_dir:
+            return {}
+        os.makedirs(self.cache_dir, exist_ok=True)
+        encontrados: dict[str, list[float]] = {}
+        with _CACHE_LOCK:
+            conexion = sqlite3.connect(self._cache_path(), timeout=30)
+            try:
+                conexion.execute(
+                    "CREATE TABLE IF NOT EXISTS embeddings "
+                    "(key TEXT PRIMARY KEY, dim INTEGER, vector BLOB)"
+                )
+                for clave in claves:
+                    fila = conexion.execute(
+                        "SELECT dim, vector FROM embeddings WHERE key = ?", (clave,)
+                    ).fetchone()
+                    if not fila:
+                        continue
+                    dim, blob = fila
+                    vector = np.frombuffer(blob, dtype=np.float32)
+                    if len(vector) == dim:
+                        encontrados[clave] = vector.tolist()
+            finally:
+                conexion.close()
+        return encontrados
+
+    def _cache_guardar(self, filas: Sequence[tuple[str, np.ndarray]]) -> None:
+        if not self.cache_dir or not filas:
+            return
+        os.makedirs(self.cache_dir, exist_ok=True)
+        with _CACHE_LOCK:
+            conexion = sqlite3.connect(self._cache_path(), timeout=30)
+            try:
+                conexion.execute("PRAGMA journal_mode=WAL")
+                conexion.execute(
+                    "CREATE TABLE IF NOT EXISTS embeddings "
+                    "(key TEXT PRIMARY KEY, dim INTEGER, vector BLOB)"
+                )
+                conexion.executemany(
+                    "INSERT OR REPLACE INTO embeddings (key, dim, vector) VALUES (?, ?, ?)",
+                    [
+                        (
+                            clave,
+                            len(vector),
+                            np.asarray(vector, dtype=np.float32).tobytes(),
+                        )
+                        for clave, vector in filas
+                    ],
+                )
+                conexion.commit()
+            finally:
+                conexion.close()
+
     def _codificar(self, textos: Sequence[str]) -> np.ndarray:
-        modelo = self.inicializar_modelo_embeddings()
-        vectores = modelo.encode(
-            [self._recortar(texto) for texto in textos],
-            batch_size=max(1, EMBEDDING_BATCH),
-            convert_to_numpy=True,
-            show_progress_bar=False,
-        )
-        matriz = np.asarray(vectores, dtype=np.float32)
-        return matriz.reshape(len(textos), -1)
+        recortados = [self._recortar(texto) for texto in textos]
+        claves = [self._cache_key(texto) for texto in recortados]
+        cacheados = self._cache_leer(claves) if self.cache_dir else {}
+
+        faltantes = [
+            indice for indice, clave in enumerate(claves) if clave not in cacheados
+        ]
+        self.cache_hits += len(recortados) - len(faltantes)
+        self.cache_misses += len(faltantes)
+
+        if faltantes:
+            modelo = self.inicializar_modelo_embeddings()
+            vectores = modelo.encode(
+                [recortados[indice] for indice in faltantes],
+                batch_size=max(1, EMBEDDING_BATCH),
+                convert_to_numpy=True,
+                show_progress_bar=False,
+            )
+            matriz = np.asarray(vectores, dtype=np.float32).reshape(len(faltantes), -1)
+            for posicion, indice in enumerate(faltantes):
+                cacheados[claves[indice]] = matriz[posicion].tolist()
+            self._cache_guardar(
+                [
+                    (claves[indice], matriz[posicion])
+                    for posicion, indice in enumerate(faltantes)
+                ]
+            )
+
+        return np.asarray([cacheados[clave] for clave in claves], dtype=np.float32)
 
     def embedding_de_texto(self, texto: str) -> list[float]:
         vector = self._codificar([self._recortar(limpiar_letra(texto) or texto)])[0]
@@ -936,6 +1030,11 @@ class Indexer:
             "embedding_provider": "sentence-transformers",
             "embedding_device": self.embedding_device,
             "embedding_batch_size": EMBEDDING_BATCH,
+            "embedding_cache": {
+                "enabled": bool(self.cache_dir),
+                "hits": self.cache_hits,
+                "misses": self.cache_misses,
+            },
             "state": self.STATES.get(self.state, ""),
         }
 
