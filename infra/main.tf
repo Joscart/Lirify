@@ -273,7 +273,7 @@ resource "google_cloud_run_v2_service" "python" {
         value = var.cf_embed_model
       }
       dynamic "env" {
-        for_each = var.cf_api_token == "" ? [] : [1]
+        for_each = var.cf_api_token == "" ? {} : { enabled = true }
         content {
           name = "CF_API_TOKEN"
           value_source {
