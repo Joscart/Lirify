@@ -259,6 +259,11 @@ jobs:
       TF_VAR_qdrant_url: ${{ secrets.QDRANT_URL }}
       TF_VAR_qdrant_api_key: ${{ secrets.QDRANT_API_KEY }}
       TF_VAR_bot_ingest_api_key: ${{ secrets.BOT_INGEST_API_KEY }}
+      # Optional query embeddings (Qwen3-Embedding-0.6B through Workers AI).
+      # Set CF_ACCOUNT_ID (variable or secret) and the CF_API_TOKEN secret to
+      # make free-text search use the same model that indexed the lyrics.
+      TF_VAR_cf_account_id: ${{ vars.CF_ACCOUNT_ID || secrets.CF_ACCOUNT_ID }}
+      TF_VAR_cf_api_token: ${{ secrets.CF_API_TOKEN }}
     steps:
       - uses: actions/checkout@v4
 

@@ -301,7 +301,11 @@ def search(q: str, limit: int = 20) -> dict[str, Any]:
                         + WEIGHTS["artist"]
                         * _jaccard(consulta_tokens, _tokens(song["artist"]))
                     )
-                    semanticos.append(_summary(song, puntaje))
+                    fila = _summary(song, puntaje)
+                    # Raw Qwen3 cosine (same model/space as the indexed lyrics).
+                    # The course view shows this instead of the blended relevance.
+                    fila["lyrics_similarity"] = round(float(similitud), 6)
+                    semanticos.append(fila)
                 semanticos.sort(key=lambda row: -row["score"])
                 if semanticos:
                     return {

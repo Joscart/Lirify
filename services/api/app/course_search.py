@@ -74,14 +74,25 @@ def build_payload(
     similar: Similar,
     snippet: Snippet,
 ) -> Dict[str, Any]:
-    """Assemble ``{query, scanned, results}`` from enriched search results."""
+    """Assemble ``{query, scanned, results}`` from enriched search results.
+
+    When the backend ranked with embeddings it attaches ``lyrics_similarity``
+    (the raw Qwen3 cosine between the query and the song vector); that is the
+    score we display. Without a query embedder the field is absent and the
+    lexical log-TF cosine is used instead.
+    """
     candidates = []
     for result in (found.get("results") or [])[:CANDIDATE_LIMIT]:
         video_id = result.get("video_id") or ""
         song = lookup(video_id)
         if song is None:
             continue
-        candidates.append((lyrics_similarity(query, song.get("lyrics") or ""), result, song))
+        semantic = result.get("lyrics_similarity")
+        if isinstance(semantic, (int, float)):
+            score = max(0.0, min(1.0, float(semantic)))
+        else:
+            score = lyrics_similarity(query, song.get("lyrics") or "")
+        candidates.append((score, result, song))
 
     # A title-only match has no lyric overlap; keep the backend order so the
     # track is still reachable, but it honestly scores 0 %.

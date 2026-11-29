@@ -67,10 +67,9 @@ variable "enable_domain_mappings" {
 
 variable "python_memory" {
   description = <<-EOT
-    Memory for python-backend. The in-process TF-IDF index needs ~400 MB for
-    ~1700 songs and ~800 MB for ~4000; 1Gi keeps the whole catalogue servable
-    while remaining inside the Cloud Run free GiB-second allowance for
-    scale-to-zero usage.
+    Memory for python-backend. The read-only server keeps the committed songs
+    only (no matrices), so ~4.6k songs fit in 1Gi with plenty of headroom while
+    staying inside the Cloud Run free GiB-second allowance for scale-to-zero.
   EOT
   type        = string
   default     = "1Gi"
@@ -153,6 +152,27 @@ variable "bot_ingest_api_key" {
   sensitive   = true
 }
 
+# --- query embeddings (same Qwen3 model that indexed the lyrics) ------------
+
+variable "cf_account_id" {
+  description = "Cloudflare account id for Workers AI query embeddings. Empty keeps lexical search."
+  type        = string
+  default     = ""
+}
+
+variable "cf_api_token" {
+  description = "Cloudflare API token with Workers AI: Read, used to embed search queries with Qwen3-Embedding-0.6B."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+variable "cf_embed_model" {
+  description = "Workers AI embedding model; must match the indexed vectors (Qwen3-Embedding-0.6B, 1024 dims)."
+  type        = string
+  default     = "@cf/qwen/qwen3-embedding-0.6b"
+}
+
 variable "bot_rate_limit" {
   description = "Bot submissions allowed per window, per API key. 0 or -1 disables the limit (local compose)."
   type        = number
@@ -202,13 +222,13 @@ variable "index_refresh_seconds" {
 
 variable "max_indexed_songs" {
   description = <<-EOT
-    Capacity guard for the in-process TF-IDF index. Default 3000 covers a
-    ~1700-song catalogue with headroom at 1Gi. Set -1 for unlimited — only on a
-    memory-rich local stack. Raising this without raising python_memory will
-    OOM-kill the revision.
+    Capacity guard for the in-process catalogue load. 5000 covers the ~4.6k
+    playlist library. The read-only server keeps no TF-IDF matrices (the cloud
+    no longer builds them), so it needs ~70 KB per song and 1Gi is enough.
+    Set -1 for unlimited.
   EOT
   type        = number
-  default     = 3000
+  default     = 5000
 }
 
 variable "max_job_attempts" {

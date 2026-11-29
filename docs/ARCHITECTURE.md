@@ -103,6 +103,13 @@ the response shape deterministic:
 - up to 3 recommendations per result from `recommend_songs()`, excluding every
   id in the top 10.
 
+When `search()` used embeddings it also returns `lyrics_similarity` (the raw
+Qwen3 cosine between the query and the song vector); the course view shows that
+value. Without a query embedder it computes a lexical log-TF cosine so the
+percentage is still bounded. See
+[`docs/QUERY_EMBEDDINGS.md`](QUERY_EMBEDDINGS.md) for enabling
+`QUERY_EMBED_URL` (local indexer) or Cloudflare Workers AI.
+
 `scanned` is the number of committed songs the replica considered. The local
 indexer still owns the TF-IDF/cosine engine for coursework; the cloud replica
 ranks with the published embeddings, so no matrix is built at serving time.

@@ -17,12 +17,26 @@ locals {
   # Created once by infra/bootstrap so CI can push images before this stack runs.
   artifact_registry = "${var.region}-docker.pkg.dev/${var.project_id}/${var.artifact_repository}"
 
-  secret_ids = {
-    mongodb_uri        = "lirify-mongodb-uri"
-    qdrant_url         = "lirify-qdrant-url"
-    qdrant_api_key     = "lirify-qdrant-api-key"
-    bot_ingest_api_key = "lirify-bot-ingest-api-key"
-  }
+  secret_ids = merge(
+    {
+      mongodb_uri        = "lirify-mongodb-uri"
+      qdrant_url         = "lirify-qdrant-url"
+      qdrant_api_key     = "lirify-qdrant-api-key"
+      bot_ingest_api_key = "lirify-bot-ingest-api-key"
+    },
+    # Optional: only created when query embeddings are enabled.
+    var.cf_api_token == "" ? {} : { cf_api_token = "lirify-cf-api-token" },
+  )
+
+  secret_values = merge(
+    {
+      mongodb_uri        = var.mongodb_uri
+      qdrant_url         = var.qdrant_url
+      qdrant_api_key     = var.qdrant_api_key
+      bot_ingest_api_key = var.bot_ingest_api_key
+    },
+    var.cf_api_token == "" ? {} : { cf_api_token = var.cf_api_token },
+  )
 }
 
 # ---------------------------------------------------------------------------
@@ -82,12 +96,7 @@ resource "google_secret_manager_secret_version" "secrets" {
 
   secret = google_secret_manager_secret.secrets[each.key].id
 
-  secret_data = {
-    mongodb_uri        = var.mongodb_uri
-    qdrant_url         = var.qdrant_url
-    qdrant_api_key     = var.qdrant_api_key
-    bot_ingest_api_key = var.bot_ingest_api_key
-  }[each.key]
+  secret_data = local.secret_values[each.key]
 }
 
 resource "google_secret_manager_secret_iam_member" "python_access" {
@@ -249,6 +258,29 @@ resource "google_cloud_run_v2_service" "python" {
           secret_key_ref {
             secret  = google_secret_manager_secret.secrets["bot_ingest_api_key"].secret_id
             version = "latest"
+          }
+        }
+      }
+      # Query embeddings: the same Qwen3-Embedding-0.6B model that indexed the
+      # lyrics, so free-text search is compared in the same vector space. The
+      # token secret only exists when CF_API_TOKEN is configured.
+      env {
+        name  = "CF_ACCOUNT_ID"
+        value = var.cf_account_id
+      }
+      env {
+        name  = "CF_EMBED_MODEL"
+        value = var.cf_embed_model
+      }
+      dynamic "env" {
+        for_each = var.cf_api_token == "" ? [] : [1]
+        content {
+          name = "CF_API_TOKEN"
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.secrets["cf_api_token"].secret_id
+              version = "latest"
+            }
           }
         }
       }

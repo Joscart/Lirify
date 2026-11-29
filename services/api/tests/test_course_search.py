@@ -124,6 +124,18 @@ class BuildPayloadTests(unittest.TestCase):
             for item in row["recommendations"]:
                 self.assertLessEqual(item["score"], 1.0)
 
+    def test_embedding_cosine_is_used_when_the_backend_provides_it(self):
+        found = {
+            "results": [
+                {**enriched(self.songs["video000002"], 6.0), "lyrics_similarity": 0.42},
+                {**enriched(self.songs["video000001"], 9.0), "lyrics_similarity": 0.71},
+            ]
+        }
+        payload = self.build(found)
+        self.assertEqual([row["id"] for row in payload["results"]], ["video000001", "video000002"])
+        self.assertEqual([row["score"] for row in payload["results"]], [0.71, 0.42])
+        self.assertEqual([row["match"] for row in payload["results"]], [71, 42])
+
     def test_candidate_limit_and_title_only_fallback(self):
         found = {"results": [enriched(self.songs["video000001"], 1.0)] * (course_search.CANDIDATE_LIMIT + 5)}
         self.assertEqual(len(self.build(found)["results"]), course_search.RESULT_LIMIT)

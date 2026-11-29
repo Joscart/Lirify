@@ -594,6 +594,9 @@ def build_router(
         brief = track_brief(song)
         brief["score"] = result.get("score")
         brief["match"] = int(round(min(1.0, max(0.0, float(result.get("score") or 0))) * 100))
+        similarity = result.get("lyrics_similarity")
+        if isinstance(similarity, (int, float)):
+            brief["lyrics_similarity"] = float(similarity)
         return brief
 
     def snippet_for(song: Dict[str, Any], query: str) -> str:
