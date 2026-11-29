@@ -110,18 +110,40 @@ Workers AI serves the same model family (`@cf/qwen/qwen3-embedding-0.6b`,
    cosine matrix. If the size differs, the collection and the model do not
    match — do not continue.
 
-3. **Store the credentials in GitHub** (environment `Lirify` or repository
-   level — the deploy workflow reads both):
+3. **Store the credentials in GitHub.** Both naming conventions work
+   (`CF_*` and `CLOUDFLARE_*`), as a variable or a secret; the deploy workflow
+   forwards them as `TF_VAR_cf_account_id` / `TF_VAR_cf_api_token`.
 
    ```bash
+   # repository level (visible to every environment)
    gh variable set CF_ACCOUNT_ID --body "<account-id>"
    gh secret   set CF_API_TOKEN  --body "<token>"
+
+   # or the CLOUDFLARE_* names used by verify_cloudflare_embed.py
+   gh variable set CLOUDFLARE_ACCOUNT_ID --body "<account-id>"
+   gh secret   set CLOUDFLARE_API_TOKEN  --body "<token>"
    ```
 
-   The deploy workflow passes them as `TF_VAR_cf_account_id` and
-   `TF_VAR_cf_api_token`. Terraform then:
-   - creates the `lirify-cf-api-token` Secret Manager secret (only when the token
-     is non-empty),
+   > **Environment scoping.** Environment secrets/variables are only visible to
+   > jobs that declare that environment. The workflow defaults to `Lirify`; if
+   > you stored the values in an environment with another name (for example
+   > `test`), either set the repository variable
+   > `gh variable set DEPLOY_ENVIRONMENT --body test` or start the workflow with
+   > the `deploy_environment` input:
+   >
+   > ```bash
+   > gh workflow run deploy.yml --ref main -f deploy_environment=test
+   > ```
+   >
+   > Repository-level values are visible regardless of the environment.
+
+   The deploy log now prints `query embeddings: enabled/disabled` (and which
+   environment it used) without revealing any secret value, so a mismatch is
+   obvious.
+
+   Terraform then:
+   - creates the `lirify-cf-api-token` Secret Manager secret (only when both
+     values are present),
    - sets `CF_ACCOUNT_ID`, `CF_EMBED_MODEL` and the `CF_API_TOKEN` secret
      reference on the `python-backend` Cloud Run service.
 
