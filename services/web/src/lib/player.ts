@@ -1,7 +1,7 @@
 import { api } from "./api";
 import { emit } from "./bus";
 import { clamp } from "./format";
-import type { SessionPayload, StreamPayload, Track } from "./types";
+import type { SessionPayload, Track } from "./types";
 
 type Mode = "audio" | "video";
 type Repeat = "off" | "all" | "one";
@@ -43,13 +43,13 @@ declare global {
 function loadYouTubeApi(): Promise<any> {
   if (window.YT?.Player) return Promise.resolve(window.YT);
   if (window.__lirifyYtPromise) return window.__lirifyYtPromise;
-  window.__lirifyYtPromise = new Promise((resolve, reject) => {
+  const script = document.createElement("script");
+  const promise = new Promise<any>((resolve, reject) => {
     const previous = window.onYouTubeIframeAPIReady;
     window.onYouTubeIframeAPIReady = () => {
       previous?.();
       resolve(window.YT);
     };
-    const script = document.createElement("script");
     script.src = "https://www.youtube.com/iframe_api";
     script.async = true;
     script.onerror = () => reject(new Error("The YouTube IFrame API could not be loaded."));
@@ -57,6 +57,12 @@ function loadYouTubeApi(): Promise<any> {
     window.setTimeout(() => {
       if (window.YT?.Player) resolve(window.YT);
     }, 8000);
+  });
+  // A transient failure (offline, blocker) must not poison every later attempt.
+  window.__lirifyYtPromise = promise.catch((error) => {
+    window.__lirifyYtPromise = undefined;
+    script.remove();
+    throw error;
   });
   return window.__lirifyYtPromise;
 }
@@ -121,7 +127,9 @@ class YouTubeBridge {
     await new Promise<void>((resolve) => {
       this.player = new YT.Player(mount, {
         videoId,
-        host: "https://www.youtube-nocookie.com",
+        // www.youtube.com (not youtube-nocookie) so the browser's existing
+        // YouTube/Google session is used: cookies stay client-side.
+        host: "https://www.youtube.com",
         playerVars: {
           autoplay: 1,
           controls: 0,
@@ -160,8 +168,16 @@ class YouTubeBridge {
             else if (event.data === YTState.PAUSED) this.onState?.("paused");
             else if (event.data === YTState.ENDED) this.onState?.("ended");
           },
-          onError: () => {
-            if (token === this.token) this.onError?.("YouTube refused to play this video.");
+          onError: (event: any) => {
+            if (token !== this.token) return;
+            const code = Number(event?.data);
+            const message =
+              code === 2 || code === 100
+                ? "This video is private or unavailable on YouTube."
+                : code === 101 || code === 150
+                  ? "The owner does not allow this video to be embedded. Open it on YouTube."
+                  : "YouTube refused to play this video.";
+            this.onError?.(message);
           },
         },
       });
@@ -268,9 +284,6 @@ export class PlayerEngine {
   private fallbackHost: HTMLElement | null = null;
   private bridge: YouTubeBridge | null = null;
   private bridgeTimer: number | undefined;
-  private streams = new Map<string, { proxy: string; at: number; duration: number }>();
-  private pendingStreams = new Map<string, Promise<StreamPayload>>();
-  private preloader: HTMLAudioElement | null = null;
   private playToken = 0;
   private sessionTimer: number | undefined;
   private sessionInFlight = false;
@@ -329,7 +342,10 @@ export class PlayerEngine {
       if (!this.state.usingIframe) this.state.position = this.audio.currentTime;
     });
     this.audio.addEventListener("ended", () => this.handleEnded());
-    this.audio.addEventListener("error", () => this.handleAudioError());
+
+    // Warm the IFrame API so the first click stays inside the user-gesture
+    // window; all playback is client-side after this.
+    void loadYouTubeApi().catch(() => {});
 
     this.loadLikes();
     this.restore();
@@ -390,7 +406,9 @@ export class PlayerEngine {
   async startVideoBridge(): Promise<void> {
     const track = this.current;
     if (!track || !this.videoHost) return;
-    this.audio.pause();
+    // Destroy the hidden audio bridge first, otherwise it keeps playing under
+    // the theater.
+    this.stopVideoBridge();
     this.state.usingIframe = true;
     this.state.loading = true;
     this.bridge = new YouTubeBridge(this.videoHost);
@@ -410,6 +428,7 @@ export class PlayerEngine {
           },
           onState: (value) => {
             this.state.playing = value === "playing";
+            if (value === "playing") this.state.buffering = false;
             if (value === "ended") this.handleEnded();
             emit("playback", this.state);
           },
@@ -480,55 +499,15 @@ export class PlayerEngine {
     emit("playback", this.state);
     this.persist();
     this.updateMediaSession(track);
-    this.warmNext();
 
-    try {
-      const stream = await this.ensureStream(track);
-      if (token !== this.playToken) return;
-      const url = api.proxy(track.id);
-      this.audio.src = url;
-      this.audio.load();
-      const onMetadata = () => {
-        this.audio.removeEventListener("loadedmetadata", onMetadata);
-        if (token !== this.playToken) return;
-        if (at > 0) {
-          try {
-            this.audio.currentTime = at;
-          } catch {
-            /* metadata not seekable yet */
-          }
-        }
-      };
-      this.audio.addEventListener("loadedmetadata", onMetadata);
-      try {
-        await this.audio.play();
-      } catch (error) {
-        if (token !== this.playToken) return;
-        if ((error as DOMException)?.name === "AbortError") return;
-        this.state.playing = false;
-        this.state.loading = false;
-        this.state.buffering = false;
-        emit("playback", this.state);
-        emit("error", "Autoplay was blocked — press play to start.");
-      }
-      if (token !== this.playToken) return;
-      this.state.loading = false;
-      emit("playback", this.state);
-      this.postSession();
-    } catch (error) {
-      if (token !== this.playToken) return;
-      this.state.loading = false;
-      this.state.buffering = false;
-      this.state.error = error instanceof Error ? error.message : "Stream unavailable.";
-      emit("playback", this.state);
-      emit("error", this.state.error);
-      this.useIframeFallback("Stream unavailable — switching to YouTube playback.");
-    }
-  }
-
-  private handleAudioError(): void {
-    if (!this.state.current || this.state.loading) return;
-    this.useIframeFallback("The audio stream dropped — falling back to YouTube.");
+    // Audio is played by the browser through the YouTube IFrame player: the
+    // visitor's own session (cookies, account, egress) is used, so the backend
+    // never resolves media and never holds a Google session.
+    await this.useIframeFallback();
+    if (token !== this.playToken) return;
+    this.state.loading = false;
+    emit("playback", this.state);
+    this.postSession();
   }
 
   async useIframeFallback(reason?: string): Promise<void> {
@@ -551,12 +530,14 @@ export class PlayerEngine {
           },
           onState: (value) => {
             this.state.playing = value === "playing";
+            if (value === "playing") this.state.buffering = false;
             if (value === "ended") this.handleEnded();
             emit("playback", this.state);
           },
           onError: (message) => {
             this.state.error = message;
             this.state.loading = false;
+            this.state.buffering = false;
             emit("playback", this.state);
             emit("error", message);
           },
@@ -575,101 +556,16 @@ export class PlayerEngine {
         if (duration) this.state.duration = duration;
         emit("playback", this.state);
       }, 300);
-    } catch {
+    } catch (error) {
       this.state.loading = false;
+      this.state.buffering = false;
+      this.state.usingIframe = false;
+      this.state.error =
+        error instanceof Error ? error.message : "YouTube could not start playback.";
+      this.bridge?.destroy();
+      this.bridge = null;
       emit("playback", this.state);
-    }
-  }
-
-  private ensureStream(track: Track): Promise<StreamPayload> {
-    const cached = this.streams.get(track.id);
-    if (cached && Date.now() - cached.at < 80 * 60 * 1000) {
-      this.learnDuration(track, cached.duration);
-      return Promise.resolve({
-        video_id: track.id,
-        kind: "audio",
-        proxy_url: cached.proxy,
-        expires_at: cached.at + 80 * 60 * 1000,
-        duration: cached.duration,
-        resolver: "cache",
-      });
-    }
-    const pending = this.pendingStreams.get(track.id);
-    if (pending) return pending;
-    const promise = api
-      .stream(track.id, true)
-      .then((payload) => {
-        if (payload.available === false || !payload.proxy_url) {
-          this.pendingStreams.delete(track.id);
-          throw new Error(payload.error || "Stream unavailable.");
-        }
-        this.streams.set(track.id, {
-          proxy: payload.proxy_url,
-          at: Date.now(),
-          duration: payload.duration || track.duration,
-        });
-        this.pendingStreams.delete(track.id);
-        this.learnDuration(track, payload.duration);
-        return payload;
-      })
-      .catch((error) => {
-        this.pendingStreams.delete(track.id);
-        throw error;
-      });
-    this.pendingStreams.set(track.id, promise);
-    return promise;
-  }
-
-  private learnDuration(track: Track, duration?: number): void {
-    if (!duration) return;
-    track.duration = duration;
-    track.duration_estimated = false;
-    if (this.state.current?.id === track.id && this.state.mode === "audio") {
-      this.state.duration = duration;
-    }
-    emit("duration", { id: track.id, duration });
-  }
-
-  private warmNext(): void {
-    const next = this.peekNext();
-    if (!next) return;
-    if (this.streams.has(next.id)) {
-      this.preload(next);
-      return;
-    }
-    api
-      .stream(next.id, true)
-      .then((payload) => {
-        if (payload.available === false || !payload.proxy_url) return;
-        this.streams.set(next.id, {
-          proxy: payload.proxy_url,
-          at: Date.now(),
-          duration: payload.duration || next.duration,
-        });
-        this.learnDuration(next, payload.duration);
-        // Only warm the byte cache once a stream is known to resolve, or the
-        // preloader's proxy request turns an unavailable track into a 502 in
-        // the console on every play.
-        this.preload(next);
-      })
-      .catch(() => {});
-  }
-
-  /** Warm the browser's byte cache for the next track without playing it. */
-  private preload(track: Track): void {
-    if (!this.preloader) {
-      this.preloader = new Audio();
-      this.preloader.preload = "auto";
-      this.preloader.volume = 0;
-    }
-    const url = api.proxy(track.id);
-    if (this.preloader.src !== url) {
-      this.preloader.src = url;
-      try {
-        this.preloader.load();
-      } catch {
-        /* noop */
-      }
+      emit("error", this.state.error);
     }
   }
 

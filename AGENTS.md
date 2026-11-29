@@ -102,7 +102,9 @@ Deep dives: `docs/ARCHITECTURE.md`, `docs/DEPLOYMENT.md`,
   `/api/player/import` and `/import/{job_id}` forward over gRPC to the laptop
   `local-indexer` when `LOCAL_INDEXER_TARGET` is set and answer `503` otherwise;
   `/track/{id}/lyrics` enriches plain lyrics with LRCLIB timestamps for playback
-  only (never written back to Atlas).
+  only (never written back to Atlas). `/stream` and `/proxy` still resolve media
+  with yt-dlp for API clients, but the Astro player plays through the YouTube
+  IFrame in the browser and never calls them.
 - `services/go-ui/{main,server,grpcclient,hub}.go` plus `templates/index.html`:
   JSON endpoints and SSE adapted from gRPC. `DASHBOARD_MODE=readonly` hides the
   controls and answers `403` on write routes; `local` adds `/api/publish` and
@@ -113,6 +115,9 @@ Deep dives: `docs/ARCHITECTURE.md`, `docs/DEPLOYMENT.md`,
 - `services/web` is the Astro SSR player with UPSpotify views (course-search
   landing/results, library, import, karaoke lyrics). `src/lib/locale.ts` owns the
   es/en switch; `src/lib/course-view.ts` renders a course result.
+  `src/lib/player.ts` plays through the YouTube IFrame player in the browser
+  (hidden `#yt-audio` for audio, `#yt-stage` in the theater) and never calls the
+  backend's `/stream` or `/proxy`; no Google cookie ever reaches the server.
   `src/lib/grpc.ts` is server-only;
   `src/lib/cloudflare.ts` expands search queries with Workers AI;
   `src/lib/search-ai.ts` sends the raw query when `SEMANTIC_SEARCH=true` and
@@ -203,8 +208,11 @@ Deep dives: `docs/ARCHITECTURE.md`, `docs/DEPLOYMENT.md`,
   `main.py`, `store.py`, `vector.py` and the proto.
 - `GET /song/{id}` and `/songs` expose only committed songs.
 - `yt-dlp` is required at runtime for playlist extraction (local-indexer) and the
-  player stream proxy (python-backend). YouTube bot challenges are an egress
-  problem, not a bug.
+  optional `/api/player/stream|proxy` endpoints (python-backend). The Astro
+  player no longer calls them: playback is the browser's YouTube IFrame, so the
+  visitor's own session is used and no cookie is stored server-side. YouTube bot
+  challenges are an egress problem for API clients and indexing, not for the
+  player.
 - go-webui has no WebSocket: SSE `/api/events` is fed by the gRPC stats watch.
   Update `templates/index.html` and `hub.go` together.
 - Astro is `output: "server"` (node adapter); use `npm run build && npm start`.

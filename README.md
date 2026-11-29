@@ -168,6 +168,14 @@ canciones** queues a public or unlisted playlist.
   result for playback only. The ranking corpus never changes.
 - Topbar offers Español/English (cookie `upspotify-language`, passed to the local
   dashboard) and a dark/light theme that follows the system preference first.
+- Playback is **client-side**: the queue drives the YouTube IFrame Player, so the
+  visitor's own browser session (cookies, account, region) is used. The backend
+  never resolves media, never proxies bytes and never holds a Google session, so
+  YouTube bot checks cannot block the player. `/api/player/stream` and
+  `/api/player/proxy` still exist for API clients but the web UI does not call
+  them. Some uploads disable embedding; those cannot be played in an iframe and
+  the player shows the YouTube error instead (audio-only extraction through the
+  backend is the legacy path, not used by the UI).
 
 The **local** compose overlay sets `LOCAL_INDEXER_TARGET` on the `api` service
 and `SEMANTIC_SEARCH=true` on `web`, so the same player can queue playlists

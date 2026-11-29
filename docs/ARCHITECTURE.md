@@ -16,7 +16,8 @@ CLOUD (read-only, three services)
   browser ──HTTPS───▶│ astro-webui   (Cloud Run)    │
                      │  search → Cloudflare Workers AI (+ gRPC Search)
                      │  radio  → gRPC Recommend (Qdrant embeddings)
-                     │  player → gRPC + /api/player proxy
+                     │  playlist → browser YouTube IFrame (no media proxy)
+                     │  metadata/lyrics → /api/player proxy
                      └───────────────┬──────────────┘
                                      │ gRPC / TLS :443
   browser ──HTTPS───▶┌───────────────▼──────────────┐
@@ -46,7 +47,7 @@ LOCAL (laptop)                       │
 
 | Service | Owns | Never touches |
 | --- | --- | --- |
-| `python-backend` | read-only serving of committed songs + pre-computed vectors; player proxy; revision checks | ingestion, embeddings, matrices, index writes |
+| `python-backend` | read-only serving of committed songs + pre-computed vectors; metadata/lyrics for the player; revision checks | ingestion, embeddings, matrices, index writes, media resolution |
 | `astro-webui` | SSR + player; Cloudflare Workers AI query understanding | Mongo, Qdrant, index state |
 | `go-webui` | read-only dashboard: stats, jobs, tracks, index health | Mongo, Qdrant, local disk, write RPCs |
 | `local-indexer` | scrape → lyrics → `core.py` index → embeddings → Atlas/Qdrant | the browser, HTTP, the cloud API |

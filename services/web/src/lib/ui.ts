@@ -599,8 +599,9 @@ function closeTheater(): void {
   if (player.state.mode === "video") {
     player.closeVideo();
   } else {
+    // Audio now lives in the hidden IFrame bridge; closing the theater overlay
+    // must not stop it.
     setTheaterOpen(false);
-    if (player.state.usingIframe) player.stopVideoBridge();
   }
 }
 

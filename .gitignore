@@ -21,6 +21,11 @@ crash.log
 .env
 .env.local
 
+# --- credentials: never commit browser exports or cookie jars --------------
+cookies.txt
+*cookies*.txt
+secrets/
+
 # --- local model assets (downloaded by scripts/local/fetch_qwen3_embedding.sh)
 models/
 
