@@ -142,6 +142,16 @@ function course_search(query):
     return top10
 ```
 
+## Capped replicas (Cloud Run)
+
+The serving replica keeps at most `MAX_INDEXED_SONGS` rows in `STATE`, while
+Qdrant holds every published vector. A vector can therefore match a song that
+the capped load skipped. `main.hydrate_songs()` fetches those ids from Atlas in
+one `$in` query (bounded cache, 512 rows) and `main.song_meta()` falls back to a
+single fetch, so search, recommendations and the player never drop a legitimate
+result. Locally `MAX_INDEXED_SONGS=-1`, so the whole library is already in
+memory.
+
 ## Where the code lives
 
 | Step | File |

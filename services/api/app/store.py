@@ -156,6 +156,14 @@ class Store:
         """Return committed songs, optionally capped to the newest ``limit`` rows."""
         raise NotImplementedError
 
+    def song_get(self, video_id: str) -> Optional[Dict[str, Any]]:
+        """Return one committed song by video id (on-demand hydration)."""
+        raise NotImplementedError
+
+    def songs_get(self, video_ids: Iterable[str]) -> Dict[str, Dict[str, Any]]:
+        """Return the requested songs in one round trip (bulk hydration)."""
+        raise NotImplementedError
+
     def count_songs(self) -> int:
         raise NotImplementedError
 
@@ -251,6 +259,21 @@ class Store:
 # ---------------------------------------------------------------------------
 # MongoDB Atlas
 # ---------------------------------------------------------------------------
+
+
+def _song_from_doc(doc: Dict[str, Any]) -> Dict[str, Any]:
+    """Atlas document -> the song shape the API keeps in STATE."""
+    return {
+        "video_id": doc.get("videoId", ""),
+        "track": doc.get("title", ""),
+        "title": doc.get("youtubeTitle", "") or doc.get("title", ""),
+        "artist": doc.get("artist", ""),
+        "language": doc.get("language", ""),
+        "languages": list(doc.get("languages") or []),
+        "lyrics": doc.get("lyrics", ""),
+        "backend": doc.get("backend", ""),
+        "duration": doc.get("duration"),
+    }
 
 
 class MongoStore(Store):
@@ -351,20 +374,26 @@ class MongoStore(Store):
         else:
             docs = list(self.db[COLLECTIONS["songs"]].find({}).sort("createdAt", 1))
         for doc in docs:
-            out.append(
-                {
-                    "video_id": doc.get("videoId", ""),
-                    "track": doc.get("title", ""),
-                    "title": doc.get("youtubeTitle", "") or doc.get("title", ""),
-                    "artist": doc.get("artist", ""),
-                    "language": doc.get("language", ""),
-                    "languages": list(doc.get("languages") or []),
-                    "lyrics": doc.get("lyrics", ""),
-                    "backend": doc.get("backend", ""),
-                    "duration": doc.get("duration"),
-                }
-            )
+            out.append(_song_from_doc(doc))
         return out
+
+    def song_get(self, video_id: str) -> Optional[Dict[str, Any]]:
+        """Fetch one song by id: a capped load may not include every vector."""
+        if not video_id:
+            return None
+        doc = self.db[COLLECTIONS["songs"]].find_one({"videoId": video_id})
+        return _song_from_doc(doc) if doc else None
+
+    def songs_get(self, video_ids: Iterable[str]) -> Dict[str, Dict[str, Any]]:
+        wanted = [video_id for video_id in dict.fromkeys(video_ids) if video_id]
+        if not wanted:
+            return {}
+        cursor = self.db[COLLECTIONS["songs"]].find({"videoId": {"$in": wanted}})
+        return {
+            doc.get("videoId", ""): _song_from_doc(doc)
+            for doc in cursor
+            if doc.get("videoId")
+        }
 
     def count_songs(self) -> int:
         return int(self.db[COLLECTIONS["songs"]].count_documents({}))
@@ -741,6 +770,17 @@ class MemoryStore(Store):
         if limit is not None and limit > 0:
             docs = docs[-limit:]
         return docs
+
+    def song_get(self, video_id: str) -> Optional[Dict[str, Any]]:
+        song = self._songs.get(video_id)
+        return dict(song) if song else None
+
+    def songs_get(self, video_ids: Iterable[str]) -> Dict[str, Dict[str, Any]]:
+        return {
+            video_id: dict(self._songs[video_id])
+            for video_id in dict.fromkeys(video_ids)
+            if video_id in self._songs
+        }
 
     def count_songs(self) -> int:
         return len(self._songs)

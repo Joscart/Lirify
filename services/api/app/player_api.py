@@ -564,6 +564,7 @@ def build_router(
     get_state: Callable[[], Dict[str, Any]],
     search_fn: Callable[..., Dict[str, Any]],
     recommend_fn: Callable[..., Dict[str, Any]],
+    get_song: Optional[Callable[[str], Optional[Dict[str, Any]]]] = None,
 ) -> APIRouter:
     router = APIRouter(prefix="/api/player", tags=["player"])
 
@@ -621,6 +622,11 @@ def build_router(
         for song in state().get("songs") or []:
             if song.get("video_id") == video_id:
                 return song
+        # A capped replica does not keep every song in STATE; main.song_meta
+        # hydrates from Atlas (and caches) so search results outside the window
+        # still have lyrics, title and artist.
+        if get_song is not None:
+            return get_song(video_id)
         return None
 
     # -- library ---------------------------------------------------------------

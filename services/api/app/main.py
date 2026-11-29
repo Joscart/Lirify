@@ -12,7 +12,7 @@ import os
 import re
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import Any
 
 import requests
@@ -112,6 +112,72 @@ def _stats_counts(songs: list[dict[str, Any]]) -> dict[str, int]:
     return {"languages": languages, "backends": backends}
 
 
+_EXTRA_SONGS: dict[str, dict[str, Any] | None] = {}
+_EXTRA_SONG_CACHE = 512
+
+
+def _song_like(row: dict[str, Any]) -> dict[str, Any] | None:
+    letra = (row.get("lyrics") or "").strip()
+    if not letra or row.get("backend") == "instrumental":
+        return None
+    return {
+        "video_id": row.get("video_id", ""),
+        "track": row.get("track") or row.get("title", ""),
+        "title": row.get("title", "") or row.get("track", ""),
+        "artist": row.get("artist", ""),
+        "language": row.get("language", ""),
+        "lyrics": row.get("lyrics", ""),
+        "backend": row.get("backend", ""),
+        "duration": row.get("duration"),
+    }
+
+
+def hydrate_songs(video_ids: Iterable[str]) -> None:
+    """Bulk-load rows outside the capped STATE window in one Mongo query."""
+    missing = [
+        video_id
+        for video_id in dict.fromkeys(video_ids or [])
+        if video_id and video_id not in STATE["by_id"] and video_id not in _EXTRA_SONGS
+    ]
+    if not missing:
+        return
+    rows: dict[str, dict[str, Any]] = {}
+    try:
+        rows = STORE.songs_get(missing)
+    except Exception as exc:  # noqa: BLE001 - Atlas boundary
+        print(f"[lirify] bulk hydration failed: {exc}", flush=True)
+    for video_id in missing:
+        row = rows.get(video_id)
+        song = _song_like(row) if row else None
+        if len(_EXTRA_SONGS) >= _EXTRA_SONG_CACHE:
+            _EXTRA_SONGS.clear()
+        _EXTRA_SONGS[video_id] = song
+
+
+def song_meta(video_id: str) -> dict[str, Any] | None:
+    """Return the song, hydrating from Atlas when a capped load skipped it.
+
+    Cloud Run keeps at most ``MAX_INDEXED_SONGS`` rows in STATE, while Qdrant
+    holds every vector. Without this fallback a legitimate result outside the
+    window would be silently dropped from search and recommendations.
+    """
+    song = STATE["by_id"].get(video_id)
+    if song is not None:
+        return song
+    if video_id in _EXTRA_SONGS:
+        return _EXTRA_SONGS[video_id]
+    row = None
+    try:
+        row = STORE.song_get(video_id)
+    except Exception as exc:  # noqa: BLE001 - Atlas boundary
+        print(f"[lirify] could not hydrate {video_id}: {exc}", flush=True)
+    song = _song_like(row) if row else None
+    if len(_EXTRA_SONGS) >= _EXTRA_SONG_CACHE:
+        _EXTRA_SONGS.clear()
+    _EXTRA_SONGS[video_id] = song
+    return song
+
+
 def load_state() -> None:
     """Hydrate metadata from Atlas. No matrices, no embeddings, no writes."""
     global INDEX_LOADED, MONGO_ERROR, STATE_REV, _LOADED_AT
@@ -125,21 +191,9 @@ def load_state() -> None:
 
     songs = []
     for row in stored:
-        letra = (row.get("lyrics") or "").strip()
-        if not letra or row.get("backend") == "instrumental":
-            continue
-        songs.append(
-            {
-                "video_id": row.get("video_id", ""),
-                "track": row.get("track") or row.get("title", ""),
-                "title": row.get("title", "") or row.get("track", ""),
-                "artist": row.get("artist", ""),
-                "language": row.get("language", ""),
-                "lyrics": row.get("lyrics", ""),
-                "backend": row.get("backend", ""),
-                "duration": row.get("duration"),
-            }
-        )
+        song = _song_like(row)
+        if song is not None:
+            songs.append(song)
 
     try:
         DURATIONS.update(
@@ -317,9 +371,16 @@ def search(q: str, limit: int = 20) -> dict[str, Any]:
             # song (fusion by max) so either task can surface the right track.
             best: dict[str, dict[str, Any]] = {}
             consulta_tokens = _tokens(query)
-            for vector in _query_vectors(query):
-                for meta, similitud in VECTORS.search_vector(vector, limite * 4):
-                    song = STATE["by_id"].get(meta.get("video_id", ""))
+            vector_hits = [
+                VECTORS.search_vector(vector, limite * 4)
+                for vector in _query_vectors(query)
+            ]
+            hydrate_songs(
+                meta.get("video_id", "") for hits in vector_hits for meta, _ in hits
+            )
+            for hits in vector_hits:
+                for meta, similitud in hits:
+                    song = song_meta(meta.get("video_id", ""))
                     if song is None:
                         continue
                     # Weighted comparison: lyrics from the Qwen3 vectors in
@@ -379,15 +440,18 @@ def recommend_songs(seed_video_ids: list[str], limit: int = 10) -> dict[str, Any
     """Vector recommendation over the embeddings the local indexer published."""
     ensure_fresh_index()
     limite = max(1, min(int(limit or 10), 50))
+    hydrate_songs(seed_video_ids or [])
     seeds = [
         video_id
         for video_id in dict.fromkeys(seed_video_ids or [])
-        if video_id in STATE["by_id"]
+        if song_meta(video_id) is not None
     ]
     if not seeds:
         return {"seed_video_id": "", "recommendations": [], "engine": "none"}
 
-    semilla = STATE["by_id"][seeds[0]]
+    semilla = song_meta(seeds[0])
+    if semilla is None:
+        return {"seed_video_id": "", "recommendations": [], "engine": "none"}
     if VECTORS.backend == "none":
         return {
             "seed_video_id": seeds[0],
@@ -401,16 +465,19 @@ def recommend_songs(seed_video_ids: list[str], limit: int = 10) -> dict[str, Any
     for posicion, seed in enumerate(seeds[:5]):
         peso = 1.0 / (1 + posicion)
         for candidate_id, similitud in VECTORS.neighbours(seed, limite * 3):
-            if candidate_id in seeds or candidate_id not in STATE["by_id"]:
+            if candidate_id in seeds or song_meta(candidate_id) is None:
                 continue
             totales[candidate_id] = totales.get(candidate_id, 0.0) + peso * float(
                 similitud
             )
 
     ranked = sorted(totales.items(), key=lambda item: -item[1])[:limite]
+    hydrate_songs(candidate_id for candidate_id, _ in ranked)
     recomendaciones = []
     for candidate_id, similitud in ranked:
-        candidato = STATE["by_id"][candidate_id]
+        candidato = song_meta(candidate_id)
+        if candidato is None:
+            continue
         name_jaccard = _jaccard(_tokens(semilla["track"]), _tokens(candidato["track"]))
         artist_jaccard = _jaccard(
             _tokens(semilla["artist"]), _tokens(candidato["artist"])
@@ -438,7 +505,7 @@ def recommend_songs(seed_video_ids: list[str], limit: int = 10) -> dict[str, Any
 def recommend(video_id: str, limit: int = 10, seeds: str = "") -> dict[str, Any]:
     seed_list = [video_id] + [seed.strip() for seed in seeds.split(",") if seed.strip()]
     payload = recommend_songs(seed_list, limit)
-    if not payload["recommendations"] and video_id not in STATE["ids"]:
+    if not payload["recommendations"] and song_meta(video_id) is None:
         raise HTTPException(404, "Unknown video id")
     return {"video_id": video_id, **payload}
 
@@ -636,7 +703,7 @@ async def _shutdown() -> None:
 # Player routes are read-only shapers of STATE.
 from player_api import build_router as _build_player_router
 
-app.include_router(_build_player_router(lambda: STATE, search, recommend))
+app.include_router(_build_player_router(lambda: STATE, search, recommend, song_meta))
 
 
 def refresh_loop(stop: Callable[[], bool]) -> None:
