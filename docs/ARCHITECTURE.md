@@ -91,6 +91,12 @@ Without `QUERY_EMBED_URL`, `Search` falls back to lexical matching over titles,
 artists and lyrics. Without Cloudflare credentials the web route simply skips
 keyword expansion.
 
+Results are ranked with the weighted comparison
+`0.85 · cosine(lyrics) + 0.10 · Jaccard(title) + 0.05 · Jaccard(artist)`; the
+title/artist tokens come from the Atlas rows in `STATE` and the cosine from the
+Qdrant vectors. The formula, a block diagram and pseudocode are documented in
+[`SCORING.md`](SCORING.md).
+
 ### Course search view
 
 `GET /api/player/course-search?q=…` (HTTP, proxied by Astro) exposes the same

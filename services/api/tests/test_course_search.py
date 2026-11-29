@@ -124,17 +124,33 @@ class BuildPayloadTests(unittest.TestCase):
             for item in row["recommendations"]:
                 self.assertLessEqual(item["score"], 1.0)
 
-    def test_embedding_cosine_is_used_when_the_backend_provides_it(self):
+    def test_weighted_backend_score_is_used_when_embeddings_ranked(self):
         found = {
             "results": [
-                {**enriched(self.songs["video000002"], 6.0), "lyrics_similarity": 0.42},
-                {**enriched(self.songs["video000001"], 9.0), "lyrics_similarity": 0.71},
+                {
+                    **enriched(self.songs["video000002"], 0.42),
+                    "lyrics_similarity": 0.44,
+                    "name_similarity": 0.0,
+                    "artist_similarity": 0.4,
+                    "weights": {"name": 0.1, "artist": 0.05, "lyrics": 0.85},
+                },
+                {
+                    **enriched(self.songs["video000001"], 0.71),
+                    "lyrics_similarity": 0.78,
+                    "name_similarity": 0.25,
+                    "artist_similarity": 0.0,
+                    "weights": {"name": 0.1, "artist": 0.05, "lyrics": 0.85},
+                },
             ]
         }
         payload = self.build(found)
         self.assertEqual([row["id"] for row in payload["results"]], ["video000001", "video000002"])
         self.assertEqual([row["score"] for row in payload["results"]], [0.71, 0.42])
         self.assertEqual([row["match"] for row in payload["results"]], [71, 42])
+        # The individual comparisons stay available for the UI tooltip/docs.
+        self.assertEqual(payload["results"][0]["lyrics_similarity"], 0.78)
+        self.assertEqual(payload["results"][0]["name_similarity"], 0.25)
+        self.assertEqual(payload["results"][0]["artist_similarity"], 0.0)
 
     def test_candidate_limit_and_title_only_fallback(self):
         found = {"results": [enriched(self.songs["video000001"], 1.0)] * (course_search.CANDIDATE_LIMIT + 5)}

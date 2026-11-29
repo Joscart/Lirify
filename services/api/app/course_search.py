@@ -76,10 +76,12 @@ def build_payload(
 ) -> Dict[str, Any]:
     """Assemble ``{query, scanned, results}`` from enriched search results.
 
-    When the backend ranked with embeddings it attaches ``lyrics_similarity``
-    (the raw Qwen3 cosine between the query and the song vector); that is the
-    score we display. Without a query embedder the field is absent and the
-    lexical log-TF cosine is used instead.
+    When the backend ranked with embeddings it attaches the individual
+    comparisons: ``lyrics_similarity`` (raw Qwen3 cosine), ``name_similarity``
+    and ``artist_similarity`` (Jaccard over the Atlas title/artist tokens) plus
+    the weighted ``score``. The course view displays that weighted score, which
+    is exactly ``0.85 * lyrics + 0.10 * name + 0.05 * artist``. Without a query
+    embedder the fields are absent and the lexical log-TF cosine is used.
     """
     candidates = []
     for result in (found.get("results") or [])[:CANDIDATE_LIMIT]:
@@ -89,7 +91,7 @@ def build_payload(
             continue
         semantic = result.get("lyrics_similarity")
         if isinstance(semantic, (int, float)):
-            score = max(0.0, min(1.0, float(semantic)))
+            score = max(0.0, min(1.0, float(result.get("score") or semantic)))
         else:
             score = lyrics_similarity(query, song.get("lyrics") or "")
         candidates.append((score, result, song))

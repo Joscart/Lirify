@@ -37,6 +37,30 @@ window.YT = {
 };
 """
 
+# Stub the Web Speech API so dictation is deterministic and offline.
+SPEECH_STUB = """
+class FakeSpeechRecognition {
+  constructor() {
+    this.lang = "";
+    this.continuous = false;
+    this.interimResults = false;
+    window.__speech = this;
+  }
+  start() {
+    this.onstart?.();
+    setTimeout(() => {
+      const result = [{ transcript: "amor" }];
+      result.isFinal = true;
+      this.onresult?.({ resultIndex: 0, results: [result] });
+      this.onend?.();
+    }, 80);
+  }
+  stop() { this.onend?.(); }
+}
+window.SpeechRecognition = FakeSpeechRecognition;
+window.webkitSpeechRecognition = FakeSpeechRecognition;
+"""
+
 
 @contextmanager
 def running(command, cwd, url, env=None):
@@ -63,6 +87,7 @@ def running(command, cwd, url, env=None):
 def check_browser(browser):
     page = browser.new_page(viewport={"width": 1280, "height": 800}, color_scheme="dark")
     page.add_init_script(YT_STUB)
+    page.add_init_script(SPEECH_STUB)
     page.route("https://**/*", lambda route: route.abort())
     page.goto(URL)
     heading = page.get_by_role("heading", name="Encuentra una canción por su letra")
@@ -96,6 +121,8 @@ def check_browser(browser):
             .replace('de similitud', '').replace(',', '.'))"""
     )
     assert 0 < score <= 100, f"similarity out of range: {score}"
+    breakdown = rows.first.locator(".course-score").get_attribute("title") or ""
+    assert "0.85" in breakdown or "0,85" in breakdown, f"missing weights in tooltip: {breakdown}"
     expect(rows.first.locator("details li")).to_have_count(3)
     expect(rows.first.locator("details li .course-score-inline")).to_have_count(3)
     toggle = rows.nth(1).locator("summary")
@@ -163,6 +190,12 @@ def check_browser(browser):
     page.get_by_label("Enlace de la playlist").fill("https://music.youtube.com/playlist?list=PLfixture123456789")
     page.get_by_role("button", name="Importar", exact=True).click()
     expect(page.locator("#import-status")).to_contain_text("En cola")
+    page.goto(URL)
+    # Dictation fills the search box live and submits the transcript. The
+    # landing owns the search box, so its mic is the visible one.
+    page.locator("#course-dictate").click()
+    expect(page.locator("#course-query")).to_have_value("amor")
+    expect(page.get_by_role("heading", name="“amor”")).to_be_visible()
     page.goto(URL)
     page.get_by_role("combobox", name="Idioma").select_option("en")
     expect(page.locator("html")).to_have_attribute("lang", "en")

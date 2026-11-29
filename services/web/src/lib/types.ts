@@ -27,6 +27,11 @@ export interface Track {
   lines?: number;
   match?: number;
   score?: number;
+  /** Weighted comparison components returned by the backend. */
+  lyrics_similarity?: number;
+  name_similarity?: number;
+  artist_similarity?: number;
+  weights?: Record<string, number>;
   snippet?: string;
   youtube_url?: string;
 }

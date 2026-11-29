@@ -1,7 +1,25 @@
+import { emit } from "./bus";
+import { createDictation, dictationLanguage, dictationSupported } from "./dictation";
 import { escapeHtml, highlight } from "./format";
 import { iconMarkup } from "./icons";
 import { text } from "./locale";
 import type { CourseSearchPayload, Track } from "./types";
+
+/** Tooltip with the weighted comparison behind a percentage. */
+function scoreBreakdown(track: Track, prefix?: string): string {
+  if (typeof track.lyrics_similarity !== "number") {
+    return text(
+      "Similitud léxica entre la consulta y la letra",
+      "Lexical similarity between the query and the lyrics",
+    );
+  }
+  const percent = (value?: number) => similarity.format(value || 0);
+  const detail = text(
+    `0,85·letra ${percent(track.lyrics_similarity)} + 0,10·título ${percent(track.name_similarity)} + 0,05·artista ${percent(track.artist_similarity)}`,
+    `0.85·lyrics ${percent(track.lyrics_similarity)} + 0.10·title ${percent(track.name_similarity)} + 0.05·artist ${percent(track.artist_similarity)}`,
+  );
+  return prefix ? `${prefix}: ${detail}` : detail;
+}
 
 const integer = new Intl.NumberFormat(text("es-EC", "en-US"));
 const similarity = new Intl.NumberFormat(text("es-EC", "en-US"), {
@@ -19,6 +37,7 @@ export function courseLanding(search: (query: string) => void): HTMLElement {
     <form class="course-form" role="search">
       <label class="sr-only" for="course-query">${text("Palabra o frase de la canción", "Word or phrase from the song")}</label>
       <input id="course-query" type="search" name="q" maxlength="200" required autocomplete="off" spellcheck="false" enterkeyhint="search" placeholder="${text("Vivo por amarte", "Somewhere in the night")}" />
+      <button type="button" class="btn btn-outline" id="course-dictate" aria-label="${text("Dictar búsqueda", "Dictate search")}" aria-pressed="false" data-tip="${text("Dictar", "Dictate")}" hidden>${iconMarkup("mic", "", 18)}<span class="sr-only">${text("Dictar", "Dictate")}</span></button>
       <button type="submit" class="btn btn-primary">${iconMarkup("search", "", 18)} ${text("Buscar", "Search")}</button>
     </form>
     <div class="course-examples"><span>${text("Prueba con", "Try")}</span>
@@ -40,6 +59,38 @@ export function courseLanding(search: (query: string) => void): HTMLElement {
   });
   for (const button of landing.querySelectorAll<HTMLButtonElement>(".course-examples button")) {
     button.addEventListener("click", () => search(button.value));
+  }
+  const dictate = landing.querySelector<HTMLButtonElement>("#course-dictate");
+  if (dictate) {
+    if (!dictationSupported()) {
+      dictate.hidden = true;
+    } else {
+      dictate.hidden = false;
+      let submitTimer: number | undefined;
+      const controller = createDictation({
+        lang: dictationLanguage(),
+        onText: (value) => {
+          input.value = value;
+        },
+        onState: (listening) => {
+          dictate.classList.toggle("is-listening", listening);
+          dictate.setAttribute("aria-pressed", String(listening));
+        },
+        onFinal: (value) => {
+          window.clearTimeout(submitTimer);
+          submitTimer = window.setTimeout(() => {
+            controller.stop();
+            if (value.trim()) form.requestSubmit();
+            else input.focus();
+          }, 700);
+        },
+        onError: (message) => {
+          dictate.classList.remove("is-listening");
+          emit("toast", message);
+        },
+      });
+      dictate.addEventListener("click", () => controller.toggle());
+    }
   }
   return landing;
 }
@@ -79,7 +130,7 @@ export function courseResults(payload: CourseSearchPayload, renderRow: RenderRow
     article.append(renderRow(track, index, payload.results, "course:results"));
     const meta = document.createElement("div");
     meta.className = "course-match-meta";
-    meta.innerHTML = `<span class="course-score">${similarity.format(track.score)} ${text("de similitud", "similarity")}</span>
+    meta.innerHTML = `<span class="course-score" title="${escapeHtml(scoreBreakdown(track))}">${similarity.format(track.score)} ${text("de similitud", "similarity")}</span>
       ${track.snippet ? `<blockquote class="course-lyric" lang="${track.language === "es" ? "es" : "en"}">“${highlight(track.snippet, payload.query)}”</blockquote>` : ""}`;
     article.append(meta);
     if (track.recommendations.length) {
@@ -98,7 +149,10 @@ export function courseResults(payload: CourseSearchPayload, renderRow: RenderRow
           const chip = document.createElement("span");
           chip.className = "course-score-inline";
           chip.textContent = similarity.format(recommendation.score);
-          chip.title = text("Similitud con la canción principal", "Similarity to the main result");
+          chip.title = scoreBreakdown(
+            recommendation,
+            text("Similitud con la canción principal", "Similarity to the main result"),
+          );
           recMeta.append(chip);
         }
         item.append(recRow);

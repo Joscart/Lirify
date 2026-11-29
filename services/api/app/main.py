@@ -294,17 +294,22 @@ def search(q: str, limit: int = 20) -> dict[str, Any]:
                     song = STATE["by_id"].get(meta.get("video_id", ""))
                     if song is None:
                         continue
+                    # Weighted comparison: lyrics from the Qwen3 vectors in
+                    # Qdrant, names/artists from the Atlas rows hydrated into
+                    # STATE (songs.track/title and songs.artist).
+                    name_jaccard = _jaccard(consulta_tokens, _tokens(song["track"]))
+                    artist_jaccard = _jaccard(consulta_tokens, _tokens(song["artist"]))
                     puntaje = (
-                        WEIGHTS["lyrics"] * float(similitud)
-                        + WEIGHTS["name"]
-                        * _jaccard(consulta_tokens, _tokens(song["track"]))
-                        + WEIGHTS["artist"]
-                        * _jaccard(consulta_tokens, _tokens(song["artist"]))
+                        WEIGHTS["lyrics"]
+                        * float(similitud)
+                        + WEIGHTS["name"] * name_jaccard
+                        + WEIGHTS["artist"] * artist_jaccard
                     )
                     fila = _summary(song, puntaje)
-                    # Raw Qwen3 cosine (same model/space as the indexed lyrics).
-                    # The course view shows this instead of the blended relevance.
                     fila["lyrics_similarity"] = round(float(similitud), 6)
+                    fila["name_similarity"] = round(name_jaccard, 6)
+                    fila["artist_similarity"] = round(artist_jaccard, 6)
+                    fila["weights"] = WEIGHTS
                     semanticos.append(fila)
                 semanticos.sort(key=lambda row: -row["score"])
                 if semanticos:
@@ -376,14 +381,21 @@ def recommend_songs(seed_video_ids: list[str], limit: int = 10) -> dict[str, Any
     recomendaciones = []
     for candidate_id, similitud in ranked:
         candidato = STATE["by_id"][candidate_id]
+        name_jaccard = _jaccard(_tokens(semilla["track"]), _tokens(candidato["track"]))
+        artist_jaccard = _jaccard(
+            _tokens(semilla["artist"]), _tokens(candidato["artist"])
+        )
         puntaje = (
             WEIGHTS["lyrics"] * similitud
-            + WEIGHTS["name"]
-            * _jaccard(_tokens(semilla["track"]), _tokens(candidato["track"]))
-            + WEIGHTS["artist"]
-            * _jaccard(_tokens(semilla["artist"]), _tokens(candidato["artist"]))
+            + WEIGHTS["name"] * name_jaccard
+            + WEIGHTS["artist"] * artist_jaccard
         )
-        recomendaciones.append(_summary(candidato, puntaje))
+        fila = _summary(candidato, puntaje)
+        fila["lyrics_similarity"] = round(float(similitud), 6)
+        fila["name_similarity"] = round(name_jaccard, 6)
+        fila["artist_similarity"] = round(artist_jaccard, 6)
+        fila["weights"] = WEIGHTS
+        recomendaciones.append(fila)
     return {
         "seed_video_id": seeds[0],
         "seed_video_ids": seeds,

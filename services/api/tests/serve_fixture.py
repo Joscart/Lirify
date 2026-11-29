@@ -45,6 +45,17 @@ def _words(value):
     return set(re.findall(r"[^\W\d_]+", (value or "").lower()))
 
 
+def _jaccard(left, right):
+    if not left and not right:
+        return 1.0
+    if not left or not right:
+        return 0.0
+    return len(left & right) / len(left | right)
+
+
+WEIGHTS = {"name": 0.10, "artist": 0.05, "lyrics": 0.85}
+
+
 def search(query, limit=20):
     words = [word for word in _words(query) if len(word) > 2]
     if not words:
@@ -55,12 +66,26 @@ def search(query, limit=20):
         hits = sum(1 for word in words if word in haystack)
         if not hits:
             continue
+        # Mimic the production weighted comparison: the fixture has no vectors,
+        # so the lyrics term is a fixed pseudo-cosine that grows with the hits.
+        lyrics = min(0.95, 0.55 + 0.05 * hits)
+        name_jaccard = _jaccard(set(words), _words(item["track"]))
+        artist_jaccard = _jaccard(set(words), _words(item["artist"]))
         results.append({
             "video_id": item["video_id"],
             "title": item["track"],
             "artist": item["artist"],
             "language": item["language"],
-            "score": hits / len(words),
+            "score": round(
+                WEIGHTS["lyrics"] * lyrics
+                + WEIGHTS["name"] * name_jaccard
+                + WEIGHTS["artist"] * artist_jaccard,
+                6,
+            ),
+            "lyrics_similarity": round(lyrics, 6),
+            "name_similarity": round(name_jaccard, 6),
+            "artist_similarity": round(artist_jaccard, 6),
+            "weights": WEIGHTS,
         })
     results.sort(key=lambda row: -row["score"])
     return {"query": query, "results": results[:limit]}
@@ -78,20 +103,28 @@ def recommend(video_id, limit=10, seeds=""):
         overlap = len(reference & _words(item["lyrics"]))
         candidates.append((overlap, item))
     candidates.sort(key=lambda pair: -pair[0])
-    return {
-        "video_id": video_id,
-        "recommendations": [
-            {
-                "video_id": item["video_id"],
-                "title": item["track"],
-                "artist": item["artist"],
-                "language": item["language"],
-                "score": round(overlap / max(1, len(reference)), 6),
-            }
-            for overlap, item in candidates[:limit]
-        ],
-        "engine": "fixture",
-    }
+    recommendations = []
+    for overlap, item in candidates[:limit]:
+        lyrics = overlap / max(1, len(reference))
+        name_jaccard = _jaccard(_words(seed["track"]), _words(item["track"]))
+        artist_jaccard = _jaccard(_words(seed["artist"]), _words(item["artist"]))
+        recommendations.append({
+            "video_id": item["video_id"],
+            "title": item["track"],
+            "artist": item["artist"],
+            "language": item["language"],
+            "score": round(
+                WEIGHTS["lyrics"] * lyrics
+                + WEIGHTS["name"] * name_jaccard
+                + WEIGHTS["artist"] * artist_jaccard,
+                6,
+            ),
+            "lyrics_similarity": round(lyrics, 6),
+            "name_similarity": round(name_jaccard, 6),
+            "artist_similarity": round(artist_jaccard, 6),
+            "weights": WEIGHTS,
+        })
+    return {"video_id": video_id, "recommendations": recommendations, "engine": "fixture"}
 
 
 # The import form must not need a laptop indexer in CI.

@@ -33,6 +33,9 @@ const text = translator(lang);
       enterkeyhint="search"
     />
     <kbd aria-hidden="true">/</kbd>
+    <button class="icon-btn tiny" id="btn-dictate" type="button" aria-label={text("Dictar búsqueda", "Dictate search")} aria-pressed="false" data-tip={text("Dictar", "Dictate")} hidden>
+      <Icon name="mic" size={15} />
+    </button>
     <button class="icon-btn tiny" id="search-clear" type="button" aria-label={text("Borrar búsqueda", "Clear search")} hidden>
       <Icon name="close" size={15} />
     </button>

@@ -1,0 +1,125 @@
+# Search and recommendation scoring
+
+UPSpotify ranks lyrics-first. A query is embedded with the same model that
+indexed the catalogue, then blended with title/artist overlap taken from
+MongoDB. Every displayed percentage (result and "similar songs") is this
+weighted score, bounded to `[0, 1]`.
+
+## Formula
+
+For a query `q` and a song `s`:
+
+```
+score(q, s) = 0.85 · cos(E(q), E(s))          # lyrics, LLM embedding
+            + 0.10 · J(tokens(q), tokens(title(s)))    # song name
+            + 0.05 · J(tokens(q), tokens(artist(s)))   # artist
+```
+
+| Term | Where it comes from |
+| --- | --- |
+| `E(·)` | `Qwen/Qwen3-Embedding-0.6B`, 1024 dims, L2-normalised. Song vectors are written by `local-indexer` to Qdrant (`lirify_lyrics_qwen3`); the query is embedded by `python-backend` (Workers AI in the cloud, the local indexer locally). |
+| `tokens(x)` | lowercase word tokens (`[^\W\d_]+`); the same tokenizer feeds the Jaccard terms. |
+| `title`, `artist` | MongoDB Atlas `songs.track`/`songs.title` and `songs.artist`, hydrated into `STATE` at boot/reload (`main.load_state`). Qdrant only stores vectors, so the names/artists must come from Atlas. |
+| `J(A, B)` | Jaccard: `|A ∩ B| / |A ∪ B|` (`1.0` if both are empty, `0.0` if only one is). |
+| Weights | `main.WEIGHTS = {"name": 0.10, "artist": 0.05, "lyrics": 0.85}`. They sum to 1, so the score is a percentage. |
+
+Recommendations for a returned song `r` use the same blend against `r` (not the
+query), and exclude the ten results:
+
+```
+score(r, c) = 0.85 · cos(E(r), E(c)) + 0.10 · J(title(r), title(c)) + 0.05 · J(artist(r), artist(c))
+```
+
+## Block diagram
+
+```
+                       ┌──────────────────────────────┐
+  query ──────────────▶│ embed(q)  Qwen3-0.6B (1024d) │
+                       └───────────────┬──────────────┘
+                                       │ E(q)
+                       ┌───────────────▼──────────────┐
+                       │ Qdrant lirify_lyrics_qwen3   │
+                       │ cosine top-K (K = 4 · limit) │
+                       └───────────────┬──────────────┘
+                                       │ (video_id, cos)
+        ┌──────────────────────────────┼──────────────────────────────┐
+        │                              │                              │
+┌───────▼────────┐            ┌────────▼─────────┐          ┌─────────▼────────┐
+│ MongoDB Atlas  │            │ main._jaccard    │          │ weighted score   │
+│ songs.track    │──tokens───▶│ query vs title   │─0.10────▶│ 0.85·cos         │
+│ songs.artist   │──tokens───▶│ query vs artist  │─0.05────▶│ + 0.10·name      │
+└────────────────┘            └──────────────────┘          │ + 0.05·artist    │
+                                                            └─────────┬────────┘
+                                                                      │ sort desc
+                                                       ┌──────────────▼──────────────┐
+                                                       │ top 10 + snippet            │
+                                                       │ recommend(seed) → 3 songs   │
+                                                       │ excluding those top 10      │
+                                                       └─────────────────────────────┘
+```
+
+## Pseudocode
+
+```
+function search(query, limit = 10):
+    q_tokens  = tokens(query)
+    q_vector  = embed(query)                    # Qwen3-Embedding-0.6B
+    candidates = qdrant.search(q_vector, limit * 4)
+
+    results = []
+    for (song, cosine) in candidates:
+        name_j   = jaccard(q_tokens, tokens(song.track))
+        artist_j = jaccard(q_tokens, tokens(song.artist))
+        score    = 0.85 * cosine + 0.10 * name_j + 0.05 * artist_j
+        results.append(song with score, cosine, name_j, artist_j)
+
+    sort results by score descending
+    return results[0:limit]
+
+
+function recommend(seed_video_id, limit = 3):
+    seed = songs[seed_video_id]
+    neighbours = qdrant.neighbours(seed.vector, limit * 3)
+    for candidate in neighbours:
+        score = 0.85 * candidate.cosine
+              + 0.10 * jaccard(tokens(seed.track), tokens(candidate.track))
+              + 0.05 * jaccard(tokens(seed.artist), tokens(candidate.artist))
+    return top `limit` by score
+
+
+function course_search(query):
+    results = search(query, CANDIDATE_LIMIT = 60)
+    top10   = results[0:10]
+    for song in top10:
+        song.snippet = best_line(song.lyrics, query)
+        song.recommendations = recommend(song.id, 13)
+                               .filter(not in top10)
+                               .take(3)
+    return top10
+```
+
+## Where the code lives
+
+| Step | File |
+| --- | --- |
+| Weights + weighted search/recommend | `services/api/app/main.py` (`WEIGHTS`, `search`, `recommend_songs`) |
+| Atlas hydration (titles/artists) | `services/api/app/main.py` (`load_state`), `store.py` |
+| Qdrant cosine | `services/api/app/vector.py` (`search_vector`, `neighbours`) |
+| Top-10 + snippet + 3 recommendations | `services/api/app/course_search.py` |
+| HTTP surface | `services/api/app/player_api.py` (`/api/player/course-search`) |
+| UI (percentage + tooltip breakdown) | `services/web/src/lib/course-view.ts` |
+
+When no query embedder is configured (`QUERY_EMBEDDINGS = false`) search falls
+back to lexical matching over titles, artists and lyrics, and `course_search`
+displays a bounded lexical cosine instead so the percentage is still 0–100 %.
+See [`QUERY_EMBEDDINGS.md`](QUERY_EMBEDDINGS.md) to enable the embedder.
+
+## Project bonuses
+
+- **Literal 5 — spoken lyric fragment.** The search boxes have a microphone
+  button using the browser Web Speech API (`services/web/src/lib/dictation.ts`).
+  The live transcript fills the input and the final transcript runs the same
+  query pipeline; no audio reaches this backend.
+- **Literal 6 — LLM embedding.** The cosine term is a Qwen3-Embedding-0.6B
+  vector comparison (a small LLM embedding model), not TF-IDF, so the LLM bonus
+  applies to both results and recommendations.

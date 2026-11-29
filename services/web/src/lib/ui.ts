@@ -1,4 +1,5 @@
 import { api } from "./api";
+import { createDictation, dictationLanguage, dictationSupported } from "./dictation";
 import { inLanguage, language, text } from "./locale";
 import { emit, on } from "./bus";
 import { clamp, debounce, escapeHtml, fmtTime, seededBars } from "./format";
@@ -501,6 +502,43 @@ function bindSearch(): void {
     input.focus();
     if (lastRouteName === "search") navigate("/search");
   });
+
+  const dictate = $<HTMLButtonElement>("btn-dictate");
+  if (dictate) {
+    if (!dictationSupported()) {
+      dictate.hidden = true;
+    } else {
+      dictate.hidden = false;
+      let submitTimer: number | undefined;
+      const controller = createDictation({
+        lang: dictationLanguage(),
+        onText: (value) => {
+          input.value = value;
+          if (clear) clear.hidden = !value;
+          // Reuse the normal input pipeline: suggestions plus the live search.
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+        },
+        onState: (listening) => {
+          dictate.classList.toggle("is-listening", listening);
+          dictate.setAttribute("aria-pressed", String(listening));
+        },
+        onFinal: (value) => {
+          window.clearTimeout(submitTimer);
+          submitTimer = window.setTimeout(() => {
+            controller.stop();
+            const query = value.trim();
+            if (query) navigate(`/search/${encodeURIComponent(query)}`);
+            else input.focus();
+          }, 700);
+        },
+        onError: (message) => {
+          dictate.classList.remove("is-listening");
+          emit("toast", message);
+        },
+      });
+      dictate.addEventListener("click", () => controller.toggle());
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------

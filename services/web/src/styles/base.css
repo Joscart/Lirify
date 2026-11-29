@@ -221,6 +221,15 @@ ol {
   100% { box-shadow: 0 0 0 14px transparent; }
 }
 
+/* Mic button while dictation is capturing. */
+.icon-btn.is-listening,
+.btn.is-listening {
+  color: var(--accent-contrast);
+  background: var(--accent-strong);
+  border-color: transparent;
+  animation: pulse-ring 1.4s ease-out infinite;
+}
+
 .spinner {
   width: 18px;
   height: 18px;
