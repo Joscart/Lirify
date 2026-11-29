@@ -17,6 +17,10 @@ locals {
   # Created once by infra/bootstrap so CI can push images before this stack runs.
   artifact_registry = "${var.region}-docker.pkg.dev/${var.project_id}/${var.artifact_repository}"
 
+  # Derived from the non-sensitive account id so for_each never sees a
+  # sensitive value; the token validation requires both or neither.
+  cf_embeddings = var.cf_account_id != ""
+
   secret_ids = merge(
     {
       mongodb_uri        = "lirify-mongodb-uri"
@@ -25,7 +29,7 @@ locals {
       bot_ingest_api_key = "lirify-bot-ingest-api-key"
     },
     # Optional: only created when query embeddings are enabled.
-    var.cf_api_token == "" ? {} : { cf_api_token = "lirify-cf-api-token" },
+    local.cf_embeddings ? { cf_api_token = "lirify-cf-api-token" } : {},
   )
 
   secret_values = merge(
@@ -35,7 +39,7 @@ locals {
       qdrant_api_key     = var.qdrant_api_key
       bot_ingest_api_key = var.bot_ingest_api_key
     },
-    var.cf_api_token == "" ? {} : { cf_api_token = var.cf_api_token },
+    local.cf_embeddings ? { cf_api_token = var.cf_api_token } : {},
   )
 }
 
@@ -273,7 +277,7 @@ resource "google_cloud_run_v2_service" "python" {
         value = var.cf_embed_model
       }
       dynamic "env" {
-        for_each = var.cf_api_token == "" ? {} : { enabled = true }
+        for_each = local.cf_embeddings ? toset(["cf_api_token"]) : toset([])
         content {
           name = "CF_API_TOKEN"
           value_source {

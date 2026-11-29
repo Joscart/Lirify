@@ -158,6 +158,11 @@ variable "cf_account_id" {
   description = "Cloudflare account id for Workers AI query embeddings. Empty keeps lexical search."
   type        = string
   default     = ""
+
+  validation {
+    condition     = var.cf_account_id == "" || var.cf_api_token != ""
+    error_message = "Set CF_API_TOKEN when CF_ACCOUNT_ID is configured."
+  }
 }
 
 variable "cf_api_token" {
