@@ -13,6 +13,7 @@ import {
   currentBootstrap,
   findTrack,
   getBootstrap,
+  localizePlaylist,
   navigate,
   parseRoute,
   playPlaylist,
@@ -312,12 +313,13 @@ function fillSidebar(data: Bootstrap): void {
     list.innerHTML = picks
       .map((playlist) => {
         const cover = playlist.covers?.[0] || playlist.cover;
+        const localized = localizePlaylist(playlist);
         return `<li>
           <a class="sidebar-playlist" href="#/playlist/${encodeURIComponent(playlist.id)}" data-sidebar-playlist="${escapeHtml(
             playlist.id,
           )}">
             ${cover ? `<img src="${cover}" alt="" loading="lazy" />` : `<span class="mosaic"></span>`}
-            <span class="meta"><b>${escapeHtml(playlist.title)}</b><span>${playlist.count} ${
+            <span class="meta"><b>${escapeHtml(localized.title)}</b><span>${playlist.count} ${
               playlist.count === 1 ? text("canción", "track") : text("canciones", "tracks")
             }</span></span>
           </a>
@@ -1602,6 +1604,10 @@ function boot(): void {
       if (label) label.textContent = text("Catálogo no disponible", "Catalogue unavailable");
       $("sidebar-playlists")?.replaceChildren();
     });
+
+  window.addEventListener("upspotify:catalogue-updated", () => {
+    getBootstrap(true).then(fillSidebar).catch(() => {});
+  });
 
   window.addEventListener("pagehide", () => player.persistPosition());
   document.addEventListener("visibilitychange", () => {

@@ -42,10 +42,13 @@ class PlayerImportRouteTests(unittest.TestCase):
         queue.assert_not_called()
 
     def test_unconfigured_indexer_answers_503(self):
-        with patch.object(
-            indexer_client,
-            "queue_playlist",
-            side_effect=indexer_client.IndexerUnavailable("LOCAL_INDEXER_TARGET is not configured"),
+        with (
+            patch.dict("os.environ", {"CLOUD_SINGLE_IMPORT": "0"}),
+            patch.object(
+                indexer_client,
+                "queue_playlist",
+                side_effect=indexer_client.IndexerUnavailable("LOCAL_INDEXER_TARGET is not configured"),
+            ),
         ):
             with self.assertRaises(HTTPException) as raised:
                 self.import_playlist(player_api.ImportIn(url="https://youtu.be/video000001"))

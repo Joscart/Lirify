@@ -9,6 +9,7 @@ quota, and optional Cloudflare Turnstile verification.
 from __future__ import annotations
 
 import base64
+from datetime import datetime, timezone
 import os
 import re
 import threading
@@ -35,12 +36,6 @@ MAX_CLOUD_IMPORTS_PER_DAY = max(
     0, int(os.environ.get("MAX_CLOUD_IMPORTS_PER_DAY", "50"))
 )
 TURNSTILE_SECRET = (os.environ.get("TURNSTILE_SECRET_KEY") or "").strip()
-CLOUD_SINGLE_IMPORT = os.environ.get("CLOUD_SINGLE_IMPORT", "0").strip().lower() in {
-    "1",
-    "true",
-    "yes",
-    "on",
-}
 
 _SEMAPHORE = threading.Semaphore(2)
 _LOCK = threading.Lock()
@@ -60,11 +55,6 @@ def parse_youtube_url(raw: str) -> tuple[str, str]:
 
     qs = parse_qs(parsed.query)
     playlist_id = (qs.get("list") or [""])[0]
-    if playlist_id:
-        if not PLAYLIST_ID_RE.fullmatch(playlist_id):
-            raise ValueError("Malformed playlist id")
-        return "playlist", playlist_id
-
     video_id = (qs.get("v") or [""])[0]
     if not video_id and host == "youtu.be":
         video_id = parsed.path.lstrip("/").split("/")[0]
@@ -72,8 +62,17 @@ def parse_youtube_url(raw: str) -> tuple[str, str]:
         parts = [p for p in parsed.path.split("/") if p]
         if len(parts) >= 2:
             video_id = parts[1]
+
+    if parsed.path.rstrip("/") == "/playlist" and playlist_id:
+        if not PLAYLIST_ID_RE.fullmatch(playlist_id):
+            raise ValueError("Malformed playlist id")
+        return "playlist", playlist_id
     if video_id and VIDEO_ID_RE.fullmatch(video_id):
         return "track", video_id
+    if playlist_id:
+        if not PLAYLIST_ID_RE.fullmatch(playlist_id):
+            raise ValueError("Malformed playlist id")
+        return "playlist", playlist_id
 
     raise ValueError("Provide a valid YouTube song or playlist link")
 
@@ -137,14 +136,19 @@ def _parse_title(title: str, author: str) -> tuple[str, str]:
 
 
 def _fetch_noembed(video_id: str) -> tuple[str, str, str]:
-    resp = requests.get(
-        "https://noembed.com/embed",
-        params={"url": f"https://www.youtube.com/watch?v={video_id}"},
-        headers={"User-Agent": UA},
-        timeout=8,
-    )
-    resp.raise_for_status()
-    data = resp.json() or {}
+    try:
+        resp = requests.get(
+            "https://noembed.com/embed",
+            params={"url": f"https://www.youtube.com/watch?v={video_id}"},
+            headers={"User-Agent": UA},
+            timeout=8,
+        )
+        resp.raise_for_status()
+        data = resp.json() or {}
+    except (requests.RequestException, ValueError) as exc:
+        raise ValueError("Could not resolve track metadata from YouTube") from exc
+    if data.get("error"):
+        raise ValueError(str(data.get("error")))
     raw_title = str(data.get("title") or "")
     author = str(data.get("author_name") or "")
     if not raw_title:
@@ -204,9 +208,25 @@ def _fetch_lyrics_http(track: str, artist: str, video_id: str) -> tuple[str, str
 
 
 def enabled() -> bool:
-    cf_id = (os.environ.get("CF_ACCOUNT_ID") or os.environ.get("CLOUDFLARE_ACCOUNT_ID") or "").strip()
-    cf_tok = (os.environ.get("CF_API_TOKEN") or os.environ.get("CLOUDFLARE_API_TOKEN") or "").strip()
-    return CLOUD_SINGLE_IMPORT and bool(cf_id and cf_tok)
+    return os.environ.get("CLOUD_SINGLE_IMPORT", "1").strip().lower() not in {
+        "0",
+        "false",
+        "no",
+        "off",
+    }
+
+
+def _guess_language(text: str) -> str:
+    sample = (text or "").lower()
+    if re.search(r"[áéíóúñü¿¡]", sample):
+        return "es"
+    es_hits = len(re.findall(r"\b(?:que|de|la|el|en|y|por|para|con|te|me|tu|mi|amor|corazón|vida)\b", sample))
+    en_hits = len(re.findall(r"\b(?:the|and|you|that|with|for|this|your|love|heart|night|my)\b", sample))
+    if es_hits > en_hits and es_hits >= 2:
+        return "es"
+    if en_hits > es_hits and en_hits >= 2:
+        return "en"
+    return "unknown"
 
 
 def import_single_track(video_id: str, client_ip: str = "", turnstile_token: str = "") -> dict[str, Any]:
@@ -226,18 +246,21 @@ def import_single_track(video_id: str, client_ip: str = "", turnstile_token: str
             raise LookupError("No lyrics found for this track yet")
 
         plain = TIME_TAG_RE.sub("", lyrics).strip()[:6000]
-        vector = api_main._embed_query_cloudflare(plain or lyrics)
-        if not vector:
+        try:
+            vector = api_main._embed_query_cloudflare(plain or lyrics)
+        except Exception:
+            vector = None
+        if not vector and os.environ.get("REQUIRE_CLOUD_EMBEDDING") == "1":
             raise RuntimeError("Could not compute embedding for lyrics")
 
-        now = time.time()
+        now = datetime.now(timezone.utc)
+        lang = _guess_language(plain or lyrics)
         doc = {
             "videoId": video_id,
             "title": track,
             "youtubeTitle": raw_title,
             "artist": artist,
-            "language": "unknown",
-            "languages": [],
+            "language": lang,
             "lyrics": lyrics,
             "backend": backend or "cloud",
             "schemaVersion": 1,
@@ -264,7 +287,7 @@ def import_single_track(video_id: str, client_ip: str = "", turnstile_token: str
                 upsert=True,
             )
 
-        if api_main.VECTORS.backend == "qdrant":
+        if vector and api_main.VECTORS.backend == "qdrant":
             api_main.VECTORS.upsert_points(
                 [
                     {
@@ -274,7 +297,7 @@ def import_single_track(video_id: str, client_ip: str = "", turnstile_token: str
                             "video_id": video_id,
                             "title": track,
                             "artist": artist,
-                            "language": "unknown",
+                            "language": lang,
                         },
                     }
                 ]
@@ -286,7 +309,7 @@ def import_single_track(video_id: str, client_ip: str = "", turnstile_token: str
             "track": track,
             "title": raw_title,
             "artist": artist,
-            "language": "unknown",
+            "language": lang,
             "lyrics": lyrics,
             "backend": backend or "cloud",
         }

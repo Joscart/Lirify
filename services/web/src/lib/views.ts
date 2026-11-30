@@ -164,7 +164,7 @@ export function trackCard(track: Track, sourceKey: string, options: RenderOption
 
 let currentSearchMode: SearchMode = "auto";
 
-function localizePlaylist(playlist: Playlist): { title: string; subtitle: string; tag: string } {
+export function localizePlaylist(playlist: Playlist): { title: string; subtitle: string; tag: string } {
   const key = playlist.i18n_key || playlist.id;
   if (key === "for-you") {
     return {
@@ -797,7 +797,9 @@ function renderImport(root: HTMLElement, token: number): void {
       }
       if (result.status === "committed" && result.track) {
         show(text("Canción añadida e indexada con éxito.", "Song added and indexed successfully."), result.track);
-        void getBootstrap(true).catch(() => {});
+        void getBootstrap(true)
+          .then(() => window.dispatchEvent(new CustomEvent("upspotify:catalogue-updated")))
+          .catch(() => {});
         submit.disabled = false;
         return;
       }
@@ -810,8 +812,10 @@ function renderImport(root: HTMLElement, token: number): void {
       }
     } catch (error) {
       if (token !== renderToken) return;
-      if (error instanceof ApiError && error.status === 503) {
-        show(text("El servidor en la nube está en modo solo lectura o la indexación local no está conectada.", "The cloud server is in read-only mode or the local indexer is offline.") + ` (${error.message})`);
+      if (error instanceof ApiError && error.status === 404) {
+        show(text("No se encontró la letra de esta canción en los proveedores públicos.", "No lyrics were found for this song in public providers."));
+      } else if (error instanceof ApiError && error.status === 503) {
+        show(text("Las listas completas se procesan en el indexador local; en la web puedes importar enlaces de canciones individuales.", "Full playlists run on the local indexer; on the web you can import individual song links."));
       } else if (error instanceof ApiError && error.status === 429) {
         show(text("Demasiados intentos seguidos. Espera un momento antes de volver a importar.", "Too many import attempts. Wait a moment before retrying."));
       } else {

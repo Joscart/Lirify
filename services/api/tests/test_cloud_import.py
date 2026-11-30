@@ -1,4 +1,5 @@
 import importlib.util
+import os
 import pathlib
 import unittest
 from unittest.mock import patch
@@ -23,6 +24,19 @@ class CloudImportUnitTests(unittest.TestCase):
             cloud_import.parse_youtube_url("https://music.youtube.com/playlist?list=PL1234567890"),
             ("playlist", "PL1234567890"),
         )
+        self.assertEqual(
+            cloud_import.parse_youtube_url(
+                "https://music.youtube.com/watch?v=5wwhkhT_wEs&list=RDAMVMIDpEc3ST-pw"
+            ),
+            ("track", "5wwhkhT_wEs"),
+        )
+
+    def test_enabled_defaults_true_and_respects_flag(self):
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("CLOUD_SINGLE_IMPORT", None)
+            self.assertTrue(cloud_import.enabled())
+        with patch.dict(os.environ, {"CLOUD_SINGLE_IMPORT": "0"}):
+            self.assertFalse(cloud_import.enabled())
 
     def test_parse_youtube_url_rejects_non_youtube(self):
         with self.assertRaises(ValueError):

@@ -20,6 +20,7 @@ services:
       - .env
     environment:
       SERVE_ONLY: "true"
+      CLOUD_SINGLE_IMPORT: ${CLOUD_SINGLE_IMPORT:-true}
       QUERY_EMBED_URL: ${QUERY_EMBED_URL:-}
       LOCAL_INDEXER_TARGET: ${LOCAL_INDEXER_TARGET:-}
     ports:
