@@ -182,18 +182,26 @@ def scrape_cancion(video_id: str, duracion: float = 0.0) -> dict[str, Any] | Non
     }
 
 
-def cargar_playlist(
+def cargar_playlist_por_lotes(
     url: str,
-    limite: int | None = None,
+    limite: int | None,
+    tamano: int,
+    on_lote: Callable[[list[dict[str, Any]]], None],
     progreso: Progreso = None,
-) -> list[dict[str, Any]]:
-    """Resolve a playlist and return every song that has lyrics."""
+) -> int:
+    """Resolve a playlist and hand every ``tamano`` songs to ``on_lote``.
+
+    ``tamano=0`` collects the whole playlist in a single call. The callback runs
+    as songs are scraped, so a large playlist can be indexed and published
+    incrementally instead of losing the work when the job dies at the end.
+    """
     url = validar_url_playlist(url)
     videos = extraer_video_ids(url, limite)
     if progreso:
         progreso("extract", count=len(videos), url=url)
 
-    canciones: list[dict[str, Any]] = []
+    lote: list[dict[str, Any]] = []
+    total = 0
     for indice, (video_id, duracion) in enumerate(videos, start=1):
         if progreso:
             progreso(
@@ -207,8 +215,25 @@ def cargar_playlist(
             if progreso:
                 progreso("skip", video_id=video_id, reason="no lyrics")
             continue
-        canciones.append(cancion)
+        lote.append(cancion)
+        total += 1
+        if tamano and len(lote) >= tamano:
+            on_lote(lote)
+            lote = []
 
+    if lote:
+        on_lote(lote)
     if progreso:
-        progreso("scraped", songs=len(canciones), total=len(videos))
+        progreso("scraped", songs=total, total=len(videos))
+    return total
+
+
+def cargar_playlist(
+    url: str,
+    limite: int | None = None,
+    progreso: Progreso = None,
+) -> list[dict[str, Any]]:
+    """Resolve a playlist and return every song that has lyrics."""
+    canciones: list[dict[str, Any]] = []
+    cargar_playlist_por_lotes(url, limite, 0, canciones.extend, progreso)
     return canciones

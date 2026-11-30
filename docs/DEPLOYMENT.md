@@ -370,8 +370,11 @@ requirements hash, so dependencies install once. The HF model
 (`lirify_embedding_cache`) are also persistent.
 
 The `docker-compose.gpu.yml` overlay is the build alternative; it sets CUDA,
-float16, batch 8 and the device reservation, but requires a working Docker
-builder. `core.py` truncates each text to `EMBEDDING_MAX_CHARS` (6000).
+float16, batch 4, `EMBEDDING_MAX_TOKENS=1024` and the device reservation, but
+requires a working Docker builder. `core.py` pre-truncates each text to
+`EMBEDDING_MAX_CHARS` (6000) and the tokenizer caps it at 1024 tokens; encoding
+runs in chunks with a CUDA-cache flush between them so a 4 GB card can publish
+thousands of songs without OOM.
 
 ### 10.2 Start local-indexer + local-ui
 

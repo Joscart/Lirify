@@ -42,6 +42,9 @@ class Pipeline:
         self.arrancado_en = time.time()
         self.tareas: set[asyncio.Task] = set()
         self.auto_publicar = _bandera("PUBLISH_ON_INDEX", "1")
+        # Publish every N newly committed songs instead of waiting for the whole
+        # playlist. 0 keeps the old all-at-once behaviour.
+        self.publish_batch = max(0, int(os.environ.get("PUBLISH_BATCH_SIZE", "200")))
 
     # ------------------------------------------------------------------
     # Ciclo de vida
@@ -94,43 +97,98 @@ class Pipeline:
         async with self._cola:
             self._actualizar(job, status="indexing", stage="scrape")
             try:
-                canciones = await asyncio.to_thread(
-                    ingest.cargar_playlist,
-                    url,
-                    limite,
-                    lambda etapa, **campos: self._progreso(job, etapa, campos),
-                )
-                if not canciones:
+                if self.auto_publicar and self.publish_batch > 0:
+                    agregados_total = 0
+
+                    def publicar_lote(lote_canciones: list[dict[str, Any]]) -> None:
+                        nonlocal agregados_total
+                        agregados = self._indexar_lote(lote_canciones)
+                        if not agregados:
+                            return
+                        with self._lock:
+                            nuevos = {
+                                self.indexer.ids[id_documento]
+                                for id_documento in agregados
+                            }
+                        lote = [
+                            cancion
+                            for cancion in lote_canciones
+                            if str(cancion.get("video_id") or "") in nuevos
+                        ]
+                        if lote:
+                            self.publicar(solo=lote)
+                        agregados_total += len(agregados)
+                        self._actualizar(
+                            job, added=agregados_total, stage="published"
+                        )
+
+                    total = await asyncio.to_thread(
+                        ingest.cargar_playlist_por_lotes,
+                        url,
+                        limite,
+                        self.publish_batch,
+                        publicar_lote,
+                        lambda etapa, **campos: self._progreso(job, etapa, campos),
+                    )
+                    if total == 0:
+                        self._actualizar(
+                            job,
+                            status="skipped",
+                            stage="scrape",
+                            error="No song with lyrics was found",
+                        )
+                    else:
+                        self._actualizar(
+                            job,
+                            status="committed",
+                            stage="published",
+                            added=agregados_total,
+                            error=(
+                                ""
+                                if agregados_total
+                                else "No new song with lyrics was found"
+                            ),
+                        )
+                else:
+                    canciones = await asyncio.to_thread(
+                        ingest.cargar_playlist,
+                        url,
+                        limite,
+                        lambda etapa, **campos: self._progreso(job, etapa, campos),
+                    )
+                    if not canciones:
+                        self._actualizar(
+                            job,
+                            status="skipped",
+                            stage="scrape",
+                            error="No song with lyrics was found",
+                        )
+                        self._finalizar_job(job)
+                        return
+
+                    self._actualizar(job, status="indexing", stage="index")
+                    agregados = await asyncio.to_thread(self._indexar_lote, canciones)
                     self._actualizar(
                         job,
-                        status="skipped",
-                        stage="scrape",
-                        error="No song with lyrics was found",
+                        status="committed",
+                        stage="index",
+                        added=len(agregados),
                     )
-                    return
 
-                self._actualizar(job, status="indexing", stage="index")
-                agregados = await asyncio.to_thread(self._indexar_lote, canciones)
-                self._actualizar(
-                    job,
-                    status="committed",
-                    stage="index",
-                    added=len(agregados),
-                )
-
-                if self.auto_publicar and agregados:
-                    self._actualizar(job, stage="publish")
-                    with self._lock:
-                        nuevos = {
-                            self.indexer.ids[id_documento] for id_documento in agregados
-                        }
-                    lote = [
-                        cancion
-                        for cancion in canciones
-                        if str(cancion.get("video_id") or "") in nuevos
-                    ]
-                    await asyncio.to_thread(self.publicar, solo=lote)
-                    self._actualizar(job, stage="published")
+                    if self.auto_publicar and agregados:
+                        self._actualizar(job, stage="publish")
+                        with self._lock:
+                            nuevos = {
+                                self.indexer.ids[id_documento]
+                                for id_documento in agregados
+                            }
+                        lote = [
+                            cancion
+                            for cancion in canciones
+                            if str(cancion.get("video_id") or "") in nuevos
+                        ]
+                        await asyncio.to_thread(self.publicar, solo=lote)
+                        self._actualizar(job, stage="published")
             except Exception as exc:  # noqa: BLE001 - job boundary
                 self.ultimo_error = f"{type(exc).__name__}: {exc}"
                 self._actualizar(

@@ -41,8 +41,15 @@ _ETIQUETA_RE = re.compile(r"<[^>]+>")
 CONFIANZA_MINIMA = float(os.environ.get("LANGUAGE_MIN_CONFIDENCE", "0.65"))
 EMBEDDING_DEVICE = (os.environ.get("EMBEDDING_DEVICE") or "auto").strip().lower()
 EMBEDDING_DTYPE = (os.environ.get("EMBEDDING_DTYPE") or "float16").strip().lower()
-EMBEDDING_BATCH = int(os.environ.get("EMBEDDING_BATCH_SIZE", "8"))
+EMBEDDING_BATCH = int(os.environ.get("EMBEDDING_BATCH_SIZE", "4"))
 EMBEDDING_MAX_CHARS = int(os.environ.get("EMBEDDING_MAX_CHARS", "6000"))
+# Hard token cap for the encoder. Characters are not tokens: CJK lyrics hit one
+# token per character, so a 6000-char text can be ~6000 tokens and blow the 4 GB
+# card at batch > 4. 1024 tokens (~750 English words) already covers a full song.
+EMBEDDING_MAX_TOKENS = int(os.environ.get("EMBEDDING_MAX_TOKENS", "1024"))
+# Encode in chunks and release the CUDA cache between them: a single encode()
+# over thousands of songs fragments VRAM until it raises CUDA OOM.
+EMBEDDING_CHUNK = int(os.environ.get("EMBEDDING_CHUNK", "256"))
 EMBEDDING_CACHE_DIR = (os.environ.get("EMBEDDING_CACHE_DIR") or "").strip()
 _CACHE_LOCK = threading.Lock()
 
@@ -172,6 +179,12 @@ class Indexer:
                 except ImportError:
                     pass
             self.modelo_embeddings = SentenceTransformer(self.modelo_id, **opciones)
+            try:
+                self.modelo_embeddings.max_seq_length = max(
+                    1, EMBEDDING_MAX_TOKENS
+                )
+            except (AttributeError, ValueError):
+                pass
             self.embedding_device = dispositivo
             if dispositivo == "cpu":
                 try:
@@ -182,7 +195,8 @@ class Indexer:
                     pass
             print(
                 f"[lirify] embeddings on {dispositivo} "
-                f"(batch={EMBEDDING_BATCH}, dtype={EMBEDDING_DTYPE if dispositivo == 'cuda' else 'float32'})",
+                f"(batch={EMBEDDING_BATCH}, dtype={EMBEDDING_DTYPE if dispositivo == 'cuda' else 'float32'}, "
+                f"max_tokens={EMBEDDING_MAX_TOKENS})",
                 flush=True,
             )
         return self.modelo_embeddings
@@ -739,7 +753,9 @@ class Indexer:
 
     def _cache_key(self, texto: str) -> str:
         return hashlib.sha256(
-            f"{self.modelo_id}\x00{texto}".encode("utf-8", "replace")
+            f"{self.modelo_id}\x00{EMBEDDING_MAX_TOKENS}\x00{texto}".encode(
+                "utf-8", "replace"
+            )
         ).hexdigest()
 
     def _cache_leer(self, claves: Sequence[str]) -> dict[str, list[float]]:
@@ -808,11 +824,8 @@ class Indexer:
 
         if faltantes:
             modelo = self.inicializar_modelo_embeddings()
-            vectores = modelo.encode(
-                [recortados[indice] for indice in faltantes],
-                batch_size=max(1, EMBEDDING_BATCH),
-                convert_to_numpy=True,
-                show_progress_bar=False,
+            vectores = self._codificar_textos(
+                modelo, [recortados[indice] for indice in faltantes]
             )
             matriz = np.asarray(vectores, dtype=np.float32).reshape(len(faltantes), -1)
             for posicion, indice in enumerate(faltantes):
@@ -825,6 +838,54 @@ class Indexer:
             )
 
         return np.asarray([cacheados[clave] for clave in claves], dtype=np.float32)
+
+    def _liberar_cuda(self) -> None:
+        """Drop the caching allocator's free blocks after a chunk.
+
+        Without this, a single ``encode()`` over a whole library keeps growing
+        the reserved arena until the 4 GB card raises CUDA OOM.
+        """
+        if self.embedding_device != "cuda":
+            return
+        try:
+            import torch
+        except ImportError:
+            return
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+
+    def _codificar_textos(self, modelo: Any, textos: Sequence[str]) -> np.ndarray:
+        """Encode in chunks, shrinking the batch if CUDA runs out of memory."""
+        tamano = max(1, EMBEDDING_BATCH)
+        bloque = max(tamano, EMBEDDING_CHUNK)
+        salidas = []
+        for inicio in range(0, len(textos), bloque):
+            trozo = textos[inicio : inicio + bloque]
+            while True:
+                try:
+                    salidas.append(
+                        modelo.encode(
+                            trozo,
+                            batch_size=tamano,
+                            convert_to_numpy=True,
+                            show_progress_bar=False,
+                        )
+                    )
+                    break
+                except RuntimeError as exc:
+                    if "out of memory" not in str(exc).lower() or tamano <= 1:
+                        raise
+                    tamano = max(1, tamano // 2)
+                    print(
+                        f"[lirify] CUDA OOM while embedding; retrying with "
+                        f"batch={tamano}",
+                        flush=True,
+                    )
+                    self._liberar_cuda()
+            self._liberar_cuda()
+        return np.concatenate(
+            [np.asarray(salida) for salida in salidas], axis=0
+        )
 
     def embedding_de_texto(self, texto: str) -> list[float]:
         vector = self._codificar([self._recortar(limpiar_letra(texto) or texto)])[0]

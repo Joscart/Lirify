@@ -151,7 +151,9 @@ Deep dives: `docs/ARCHITECTURE.md`, `docs/DEPLOYMENT.md`,
 - No matrices are published. `index_stats.build` carries counts and embedding
   metadata only.
 - `PUBLISH_ON_INDEX=1` publishes after each committed playlist;
-  `LOCAL_INDEX_DIR` is no longer used (there are no local index files).
+  `PUBLISH_BATCH_SIZE` (default 200) publishes every N newly committed songs
+  **while** a large playlist is still scraping, so a crash never loses hours of
+  work. `LOCAL_INDEX_DIR` is no longer used (there are no local index files).
 - `LOAD_ON_START=1` hydrates the in-memory index from Atlas so restarts keep the
   library and duplicate detection intact.
 - **Never prune from a capped load.** A replica that hydrates a subset must not
@@ -160,7 +162,12 @@ Deep dives: `docs/ARCHITECTURE.md`, `docs/DEPLOYMENT.md`,
   (`INDEX_CHECK_SECONDS`, 10) and via the 60 s poller, then re-read songs.
   `POST /admin/reload` forces it.
 - Embeddings: sentence-transformers `Qwen/Qwen3-Embedding-0.6B`, 1024 dims,
-  collection `lirify_lyrics_qwen3`.
+  collection `lirify_lyrics_qwen3`. On the 4 GB RTX 2050 keep
+  `EMBEDDING_BATCH_SIZE=4` and `EMBEDDING_MAX_TOKENS=1024`: CJK lyrics are ~1
+  token per character, so a 6000-char text at batch 8 OOMs. `core._codificar`
+  chunks the encode, flushes the CUDA cache between chunks and retries with a
+  smaller batch on `out of memory`. Changing the token cap changes the cache key,
+  so the first publish after a change re-embeds the whole library.
 - Similarity weights in the cloud live in `main.WEIGHTS`: name `.10`, artist
   `.05`, lyrics `.85`. Jaccard is **only** title/artist; lyrics is Qdrant
   similarity.

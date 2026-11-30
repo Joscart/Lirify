@@ -111,7 +111,10 @@ docker compose -f docker-compose.yml -f docker-compose.local-indexer.yml \
 
 The indexer reads `MONGODB_URI`, `QDRANT_URL` and `QDRANT_API_KEY` from `.env`,
 hydrates committed songs from Atlas at startup, and publishes after every
-committed playlist (`PUBLISH_ON_INDEX=1`).
+committed playlist (`PUBLISH_ON_INDEX=1`). Large playlists are published every
+`PUBLISH_BATCH_SIZE` songs (default 200) while they are still scraping, so a
+long index run makes progress in Atlas and Qdrant instead of losing everything
+if it dies at the end.
 
 For GPU indexing after configuring nvidia-container-toolkit, use the no-build GPU
 container (recommended: it avoids Docker layer builds entirely):
@@ -125,7 +128,12 @@ network as `lirify-local-indexer`, and stages everything in named volumes:
 Python deps (`lirify_pydeps`), the HF model (`lirify_hf_cache`), NLTK data and
 the SQLite embedding cache (`lirify_embedding_cache`). Restarts reuse them, so
 the model is not downloaded again and unchanged lyrics are not re-embedded.
-`core.py` uses CUDA automatically, float16 and `EMBEDDING_BATCH_SIZE=8`.
+`core.py` uses CUDA automatically, float16, `EMBEDDING_BATCH_SIZE=4` and
+`EMBEDDING_MAX_TOKENS=1024`. The token cap matters on the 4 GB RTX 2050: CJK
+lyrics are roughly one token per character, so a 6000-character text padded
+across a batch of 8 fills the card and raises CUDA OOM. `_codificar` encodes in
+chunks, releases the CUDA cache between them and retries a smaller batch if it
+still runs out of memory.
 
 The `docker-compose.gpu.yml` overlay is the image-build alternative; it needs a
 healthy Docker content store.

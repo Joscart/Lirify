@@ -36,13 +36,16 @@ services:
       EMBEDDING_DIM: "1024"
       QDRANT_COLLECTION: lirify_lyrics_qwen3
       PUBLISH_ON_INDEX: "1"
+      PUBLISH_BATCH_SIZE: ${PUBLISH_BATCH_SIZE:-200}
       LOAD_ON_START: "1"
       ADMIN_PORT: "8080"
       EMBEDDING_DEVICE: ${EMBEDDING_DEVICE:-auto}
-      EMBEDDING_BATCH_SIZE: ${EMBEDDING_BATCH_SIZE:-8}
+      EMBEDDING_BATCH_SIZE: ${EMBEDDING_BATCH_SIZE:-4}
       EMBEDDING_DTYPE: ${EMBEDDING_DTYPE:-float16}
       EMBEDDING_MAX_CHARS: ${EMBEDDING_MAX_CHARS:-6000}
+      EMBEDDING_MAX_TOKENS: ${EMBEDDING_MAX_TOKENS:-1024}
       EMBEDDING_CACHE_DIR: /data/embedding-cache
+      PYTORCH_CUDA_ALLOC_CONF: expandable_segments:True
     volumes:
       - hf_cache:/root/.cache/huggingface
       - embedding_cache:/data/embedding-cache

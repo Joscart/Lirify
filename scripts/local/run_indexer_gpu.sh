@@ -31,17 +31,21 @@ docker run -d --name "$NAME" \
   -e ADMIN_PORT=8080 \
   -e EMBEDDING_DEVICE=cuda \
   -e EMBEDDING_DTYPE=float16 \
-  -e EMBEDDING_BATCH_SIZE="${EMBEDDING_BATCH_SIZE:-8}" \
+  -e EMBEDDING_BATCH_SIZE="${EMBEDDING_BATCH_SIZE:-4}" \
   -e EMBEDDING_MAX_CHARS="${EMBEDDING_MAX_CHARS:-6000}" \
+  -e EMBEDDING_MAX_TOKENS="${EMBEDDING_MAX_TOKENS:-1024}" \
   -e EMBEDDING_CACHE_DIR=/data/embedding-cache \
   -e HF_HOME=/root/.cache/huggingface \
   -e NLTK_DATA=/data/nltk \
   -e LOAD_ON_START="$LOAD_ON_START" \
   -e PUBLISH_ON_INDEX="${PUBLISH_ON_INDEX:-1}" \
+  -e PUBLISH_BATCH_SIZE="${PUBLISH_BATCH_SIZE:-200}" \
+  -e PYTHONPATH=/app:/repo/services/api/app \
+  -e PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
   -p "50052:50051" \
   -p "127.0.0.1:8082:8080" \
   -v "$ROOT/services/local-indexer:/app:ro" \
-  -v "$ROOT/services/api/app/lirifypb:/app/lirifypb:ro" \
+  -v "$ROOT:/repo:ro" \
   -v lirify_hf_cache:/root/.cache/huggingface \
   -v lirify_embedding_cache:/data/embedding-cache \
   -v lirify_pydeps:/opt/venv \
