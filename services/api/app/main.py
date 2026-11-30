@@ -8,13 +8,15 @@ writes index state. Indexing lives in `services/local-indexer`.
 
 from __future__ import annotations
 
+import json
 import math
 import os
 import re
 import threading
 import time
 import unicodedata
-from collections import OrderedDict
+import uuid
+from collections import OrderedDict, defaultdict, deque
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
@@ -98,13 +100,62 @@ _LOADED_AT = 0.0
 _CHECKED_AT = 0.0
 _LOCK = threading.RLock()
 
-app = FastAPI(title="Lirify API", version="2.0.0")
+_CORS_RAW = os.environ.get(
+    "CORS_ORIGINS",
+    "https://lirify.joscart.win,http://localhost:4321,http://127.0.0.1:4321",
+)
+CORS_ORIGINS = [origin.strip() for origin in _CORS_RAW.split(",") if origin.strip()]
+_RATE_BUCKETS: dict[str, deque[float]] = defaultdict(deque)
+_RATE_LOCK = threading.Lock()
+
+app = FastAPI(title="Lirify API", version="2.1.0")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=CORS_ORIGINS or ["http://localhost:4321"],
     allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def _observability_and_rate_limit(request: Request, call_next):
+    request_id = request.headers.get("x-request-id") or uuid.uuid4().hex[:12]
+    started = time.perf_counter()
+    path = request.url.path
+
+    if PUBLIC_RATE_LIMIT > 0 and path in ("/api/player/course-search", "/api/player/import"):
+        client_ip = request.client.host if request.client else "unknown"
+        now = time.monotonic()
+        with _RATE_LOCK:
+            bucket = _RATE_BUCKETS[f"{client_ip}:{path}"]
+            while bucket and now - bucket[0] > 60.0:
+                bucket.popleft()
+            if len(bucket) >= PUBLIC_RATE_LIMIT:
+                return JSONResponse(
+                    {"detail": "Rate limit exceeded; slow down and retry shortly."},
+                    status_code=429,
+                    headers={"X-Request-ID": request_id},
+                )
+            bucket.append(now)
+
+    response = await call_next(request)
+    latency_ms = round((time.perf_counter() - started) * 1000.0, 2)
+    response.headers["X-Request-ID"] = request_id
+    if path not in ("/health", "/readyz"):
+        print(
+            json.dumps(
+                {
+                    "event": "http_request",
+                    "request_id": request_id,
+                    "method": request.method,
+                    "path": path,
+                    "status": response.status_code,
+                    "latency_ms": latency_ms,
+                }
+            ),
+            flush=True,
+        )
+    return response
 
 
 # ---------------------------------------------------------------------------

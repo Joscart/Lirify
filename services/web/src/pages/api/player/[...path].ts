@@ -22,6 +22,40 @@ export const prerender = false;
 const BACKEND = (process.env.PYTHON_BACKEND_URL || "").replace(/\/+$/, "");
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8" };
 
+const ALLOWED_PREFIXES = [
+  "bootstrap",
+  "tracks",
+  "track/",
+  "course-search",
+  "search",
+  "radio/",
+  "artists",
+  "artist/",
+  "playlists",
+  "playlist/",
+  "videos",
+  "import",
+  "transcribe",
+  "session",
+];
+
+function isSafePlayerPath(rawPath: string): boolean {
+  if (!rawPath || rawPath.length > 256) return false;
+  const lowered = rawPath.toLowerCase();
+  if (
+    rawPath.includes("..") ||
+    rawPath.includes("\\") ||
+    lowered.includes("%2e") ||
+    lowered.includes("%2f") ||
+    /[\x00-\x1f\x7f]/.test(rawPath)
+  ) {
+    return false;
+  }
+  return ALLOWED_PREFIXES.some(
+    (prefix) => rawPath === prefix || rawPath.startsWith(prefix),
+  );
+}
+
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: JSON_HEADERS });
 }
@@ -78,6 +112,9 @@ async function proxy(request: Request, url: URL, path: string): Promise<Response
 
 export const ALL: APIRoute = async ({ params, request, url }) => {
   const path = (params.path || "").replace(/^\/+/, "");
+  if (!isSafePlayerPath(path)) {
+    return json({ detail: "Invalid player API path" }, 403);
+  }
 
   // --- gRPC: search -------------------------------------------------------
   if (request.method === "GET" && path === "search") {
