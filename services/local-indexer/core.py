@@ -675,19 +675,25 @@ class Indexer:
         self.invalidar_matrices()
 
     def construir_matriz_incidencia_binaria(self) -> np.ndarray:
-        matriz = np.zeros((len(self.vocabulary), len(self.docs_id)), dtype=int)
-        for i, palabra in enumerate(self.vocabulary):
-            for j, id_documento in enumerate(sorted(self.docs_id)):
-                if id_documento in self.inverted_index[palabra]:
+        vocab = sorted(self.vocabulary)
+        docs = sorted(self.docs_id)
+        matriz = np.zeros((len(vocab), len(docs)), dtype=int)
+        for i, palabra in enumerate(vocab):
+            postings = self.inverted_index[palabra]
+            for j, id_documento in enumerate(docs):
+                if id_documento in postings:
                     matriz[i][j] = 1
         return matriz
 
     def construir_bolsa_de_palabras(self) -> np.ndarray:
-        matriz = np.zeros((len(self.vocabulary), len(self.docs_id)), dtype=int)
-        for i, palabra in enumerate(self.vocabulary):
-            for j, id_documento in enumerate(sorted(self.docs_id)):
-                if id_documento in self.inverted_index[palabra]:
-                    matriz[i][j] = len(self.inverted_index[palabra][id_documento])
+        vocab = sorted(self.vocabulary)
+        docs = sorted(self.docs_id)
+        matriz = np.zeros((len(vocab), len(docs)), dtype=int)
+        for i, palabra in enumerate(vocab):
+            postings = self.inverted_index[palabra]
+            for j, id_documento in enumerate(docs):
+                if id_documento in postings:
+                    matriz[i][j] = len(postings[id_documento])
         return matriz
 
     def construir_matriz_tf(self) -> np.ndarray:

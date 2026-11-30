@@ -427,6 +427,7 @@ def _playlist_catalog(state: Dict[str, Any]) -> List[Dict[str, Any]]:
     catalogs: List[Dict[str, Any]] = [
         {
             "id": "for-you",
+            "i18n_key": "for-you",
             "title": "Made for you",
             "subtitle": "The centre of your indexed library",
             "kind": "playlist",
@@ -435,6 +436,7 @@ def _playlist_catalog(state: Dict[str, Any]) -> List[Dict[str, Any]]:
         },
         {
             "id": "deep-cuts",
+            "i18n_key": "deep-cuts",
             "title": "Deep cuts",
             "subtitle": "Least connected songs in the index",
             "kind": "playlist",
@@ -443,6 +445,7 @@ def _playlist_catalog(state: Dict[str, Any]) -> List[Dict[str, Any]]:
         },
         {
             "id": "fresh",
+            "i18n_key": "fresh",
             "title": "Fresh in the index",
             "subtitle": "The most recently committed tracks",
             "kind": "playlist",
@@ -460,6 +463,9 @@ def _playlist_catalog(state: Dict[str, Any]) -> List[Dict[str, Any]]:
         catalogs.append(
             {
                 "id": f"lang-{slugify(code)}",
+                "i18n_key": "lang",
+                "lang_code": code,
+                "lang_name": language_name(code),
                 "title": f"{language_name(code)} essentials",
                 "subtitle": f"{len(indexes)} indexed {'song' if len(indexes) == 1 else 'songs'}",
                 "kind": "playlist",
@@ -479,6 +485,8 @@ def _playlist_catalog(state: Dict[str, Any]) -> List[Dict[str, Any]]:
         catalogs.append(
             {
                 "id": f"artist-{artist['id']}",
+                "i18n_key": "artist",
+                "artist_name": artist["name"],
                 "title": artist["name"],
                 "subtitle": f"Artist radio · {artist['count']} tracks",
                 "kind": "playlist",
@@ -605,28 +613,57 @@ def build_router(
             brief["exact"] = True
         return brief
 
+    def _fold_words(value: str) -> set[str]:
+        folded = unicodedata.normalize("NFKD", (value or "").casefold())
+        folded = "".join(ch for ch in folded if not unicodedata.combining(ch))
+        return {w for w in re.findall(r"[^\W\d_]+", folded) if len(w) >= 2}
+
     def snippet_for(song: Dict[str, Any], query: str) -> str:
-        words = [w for w in re.split(r"\W+", (query or "").lower()) if len(w) > 2]
-        if not words or not song:
+        if not song:
             return ""
+        q_words = _fold_words(query)
+        lines: List[str] = []
         for line in (song.get("lyrics") or "").replace("\r", "").split("\n"):
             plain = _TIME_TAG.sub("", line).strip()
-            if not plain:
-                continue
-            lowered = plain.lower()
-            if any(word in lowered for word in words):
-                if len(plain) > 160:
-                    plain = plain[:157].rstrip() + "…"
-                return plain
-        return ""
+            if plain and not _META_TAG.match(plain):
+                lines.append(plain)
+        if not lines:
+            return ""
+
+        best_line = ""
+        best_hits = 0
+        if q_words:
+            for plain in lines:
+                line_words = _fold_words(plain)
+                hits = len(q_words & line_words)
+                if not hits:
+                    folded_plain = "".join(
+                        ch
+                        for ch in unicodedata.normalize("NFKD", plain.casefold())
+                        if not unicodedata.combining(ch)
+                    )
+                    hits = sum(1 for w in q_words if w in folded_plain)
+                if hits > best_hits:
+                    best_hits = hits
+                    best_line = plain
+                    if best_hits >= len(q_words):
+                        break
+
+        chosen = best_line if best_hits > 0 else " / ".join(lines[:2])
+        if len(chosen) > 160:
+            chosen = chosen[:157].rstrip() + "…"
+        return chosen
 
     def song_by_id(video_id: str) -> Optional[Dict[str, Any]]:
-        for song in state().get("songs") or []:
+        if not video_id:
+            return None
+        current = state()
+        by_id = current.get("by_id")
+        if isinstance(by_id, dict) and video_id in by_id:
+            return by_id[video_id]
+        for song in current.get("songs") or []:
             if song.get("video_id") == video_id:
                 return song
-        # A capped replica does not keep every song in STATE; main.song_meta
-        # hydrates from Atlas (and caches) so search results outside the window
-        # still have lyrics, title and artist.
         if get_song is not None:
             return get_song(video_id)
         return None

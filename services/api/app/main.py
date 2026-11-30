@@ -469,6 +469,7 @@ def search(q: str, limit: int = 20) -> dict[str, Any]:
             print(f"[lirify] query embedding failed: {exc}", flush=True)
 
     consulta = _tokens(query)
+    frase = query.lower()
     resultados: list[dict[str, Any]] = []
     for song in STATE["songs"]:
         titulo = _tokens(song["track"])
@@ -516,20 +517,27 @@ def recommend_songs(seed_video_ids: list[str], limit: int = 10) -> dict[str, Any
             "weights": WEIGHTS,
         }
 
+    seed_set = set(seeds)
     totales: dict[str, float] = {}
+    peso_total = 0.0
     for posicion, seed in enumerate(seeds[:5]):
         peso = 1.0 / (1 + posicion)
+        peso_total += peso
         for candidate_id, similitud in VECTORS.neighbours(seed, limite * 3):
-            if candidate_id in seeds or song_meta(candidate_id) is None:
+            if candidate_id in seed_set:
                 continue
             totales[candidate_id] = totales.get(candidate_id, 0.0) + peso * float(
                 similitud
             )
 
-    ranked = sorted(totales.items(), key=lambda item: -item[1])[:limite]
-    hydrate_songs(candidate_id for candidate_id, _ in ranked)
+    if peso_total > 0:
+        for candidate_id in list(totales.keys()):
+            totales[candidate_id] = max(0.0, min(1.0, totales[candidate_id] / peso_total))
+
+    pool = sorted(totales.items(), key=lambda item: -item[1])[: limite * 2]
+    hydrate_songs(candidate_id for candidate_id, _ in pool)
     recomendaciones = []
-    for candidate_id, similitud in ranked:
+    for candidate_id, similitud in pool:
         candidato = song_meta(candidate_id)
         if candidato is None:
             continue
@@ -548,6 +556,9 @@ def recommend_songs(seed_video_ids: list[str], limit: int = 10) -> dict[str, Any
         fila["artist_similarity"] = round(artist_jaccard, 6)
         fila["weights"] = WEIGHTS
         recomendaciones.append(fila)
+        if len(recomendaciones) >= limite:
+            break
+    recomendaciones.sort(key=lambda row: -row["score"])
     return {
         "seed_video_id": seeds[0],
         "seed_video_ids": seeds,
