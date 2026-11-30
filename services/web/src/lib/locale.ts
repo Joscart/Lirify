@@ -9,13 +9,35 @@ export function resolveLanguage(url: URL, saved?: string): Language {
 }
 
 export function translator(language: Language) {
-  return (es: string, en: string) => language === "en" ? en : es;
+  return (es: string, en: string) => (language === "en" ? en : es);
 }
 
-export const language: Language =
-  typeof document !== "undefined" && document.documentElement.lang === "en" ? "en" : "es";
+export function getLanguage(): Language {
+  if (typeof document !== "undefined" && document.documentElement.lang === "en") {
+    return "en";
+  }
+  return "es";
+}
 
-export const text = translator(language);
+export function setLanguage(next: Language): Language {
+  const lang: Language = next === "en" ? "en" : "es";
+  if (typeof document !== "undefined") {
+    document.documentElement.lang = lang;
+    document.cookie = `${LANGUAGE_COOKIE}=${lang}; path=/; max-age=31536000; SameSite=Lax`;
+    try {
+      const current = new URL(location.href);
+      if (current.searchParams.has("lang")) {
+        current.searchParams.delete("lang");
+        history.replaceState(null, "", current.href);
+      }
+    } catch {}
+  }
+  return lang;
+}
+
+export function text(es: string, en: string): string {
+  return getLanguage() === "en" ? en : es;
+}
 
 export function inLanguage(url: string, locale: Language): string {
   const target = new URL(url, location.origin);

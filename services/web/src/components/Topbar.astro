@@ -44,10 +44,17 @@ const text = translator(lang);
   </form>
 
   <div class="topbar-actions">
-    <select class="language-select" id="language-select" aria-label={text("Idioma", "Language")}>
-      <option value="es" lang="es" selected={lang === "es"}>Español</option>
-      <option value="en" lang="en" selected={lang === "en"}>English</option>
-    </select>
+    <button
+      class="icon-btn lang-toggle"
+      type="button"
+      id="language-toggle"
+      aria-label={text("Cambiar idioma a inglés", "Switch language to Spanish")}
+      data-tip={text("Idioma: Español", "Language: English")}
+      data-lang={lang}
+    >
+      <Icon name="globe" size={16} />
+      <span class="lang-code" id="language-code">{lang.toUpperCase()}</span>
+    </button>
     <button class="icon-btn theme-toggle" type="button" id="theme-toggle"
       aria-label={text("Modo oscuro", "Dark mode")} aria-pressed="true" title={text("Cambiar tema", "Change theme")}>
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"

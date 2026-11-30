@@ -14,7 +14,7 @@ import QueueDrawer from "./QueueDrawer.astro";
       <span id="lyrics-artist">{text("Elige una canción para ver la letra", "Choose a track to follow along")}</span>
     </div>
     <div class="lyrics-tools">
-      <button class="icon-btn tiny" id="lyrics-expand" aria-label={text("Expandir letra", "Expand lyrics")} data-tip="Expand">
+      <button class="icon-btn tiny" id="lyrics-expand" aria-label={text("Expandir letra", "Expand lyrics")} data-tip={text("Expandir", "Expand")} data-i18n-tip-es="Expandir" data-i18n-tip-en="Expand">
         <Icon name="expand" size={15} />
       </button>
       <button class="icon-btn tiny" id="lyrics-close" aria-label={text("Cerrar panel", "Close panel")}>

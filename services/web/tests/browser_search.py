@@ -185,9 +185,9 @@ def check_browser(browser):
     page.get_by_role("searchbox", name="Filtrar por título o artista").fill("Canción 13")
     expect(page.locator("#library-body .track-row")).to_have_count(1)
     page.goto(URL)
-    page.get_by_role("link", name="Agregar una playlist al catálogo").click()
+    page.get_by_role("link", name="Agregar una canción o playlist al catálogo").click()
     expect(page.get_by_role("heading", name="Agregar canciones")).to_be_visible()
-    page.get_by_label("Enlace de la playlist").fill("https://music.youtube.com/playlist?list=PLfixture123456789")
+    page.get_by_label("Enlace de canción o playlist").fill("https://music.youtube.com/playlist?list=PLfixture123456789")
     page.get_by_role("button", name="Importar", exact=True).click()
     expect(page.locator("#import-status")).to_contain_text("En cola")
     page.goto(URL)
@@ -197,13 +197,13 @@ def check_browser(browser):
     expect(page.locator("#course-query")).to_have_value("amor")
     expect(page.get_by_role("heading", name="“amor”")).to_be_visible()
     page.goto(URL)
-    page.get_by_role("combobox", name="Idioma").select_option("en")
+    page.locator("#language-toggle").click()
     expect(page.locator("html")).to_have_attribute("lang", "en")
     expect(page.get_by_role("heading", name="Find a song by its lyrics")).to_be_visible()
-    expect(page.get_by_role("link", name="Add a playlist to the catalogue")).to_have_attribute(
+    expect(page.get_by_role("link", name="Add a song or playlist to the catalogue")).to_have_attribute(
         "href", "#/import"
     )
-    page.goto(URL)
+    page.reload()
     expect(page.locator("html")).to_have_attribute("lang", "en")
     page.close()
 

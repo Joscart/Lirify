@@ -66,16 +66,25 @@ export const api = {
     ),
   track: (id: string) => request<Track & { lyrics: any }>(`/track/${id}`),
   lyrics: (id: string) => request<LyricsPayload>(`/track/${id}/lyrics`),
-  importPlaylist: (url: string) => request<{ job_id: string }>("/import", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ url }),
-  }),
+  importPlaylist: (url: string) =>
+    request<{ job_id?: string; status?: string; added?: number; track?: Track }>("/import", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url }),
+    }),
   importStatus: (id: string) => request<{ status: string; stage: string; added: number | null; error: string | null }>(`/import/${encodeURIComponent(id)}`),
+  transcribe: (audio: Blob) =>
+    request<{ text: string }>("/transcribe", {
+      method: "POST",
+      headers: { "Content-Type": audio.type || "audio/webm" },
+      body: audio,
+    }),
   search: (query: string, limit = 24) =>
     request<SearchPayload>(`/search?q=${encodeURIComponent(query)}&limit=${limit}`),
-  courseSearch: (query: string) =>
-    request<CourseSearchPayload>(`/course-search?q=${encodeURIComponent(query)}`),
+  courseSearch: (query: string, mode: "auto" | "llm" | "tfidf" = "auto") =>
+    request<CourseSearchPayload>(
+      `/course-search?q=${encodeURIComponent(query)}${mode !== "auto" ? `&mode=${mode}` : ""}`,
+    ),
   radio: (id: string, limit = 16, seeds: string[] = []) =>
     request<{ seed: Track; recommendations: Track[]; engine?: string }>(
       `/radio/${id}?limit=${limit}${seeds.length ? `&seeds=${encodeURIComponent(seeds.join(","))}` : ""}`,

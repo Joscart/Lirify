@@ -115,6 +115,7 @@ export function createDictation(options: DictationOptions): DictationController 
     start() {
       const instance = build();
       if (!instance || listening) return;
+      instance.lang = options.lang || dictationLanguage();
       committed = "";
       try {
         instance.start();

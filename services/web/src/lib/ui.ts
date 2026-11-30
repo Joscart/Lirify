@@ -1,6 +1,6 @@
 import { api } from "./api";
 import { createDictation, dictationLanguage, dictationSupported } from "./dictation";
-import { inLanguage, language, text } from "./locale";
+import { getLanguage, setLanguage, text } from "./locale";
 import { emit, on } from "./bus";
 import { clamp, debounce, escapeHtml, fmtTime, seededBars } from "./format";
 import { iconMarkup } from "./icons";
@@ -1498,7 +1498,7 @@ function bindTheme(): void {
   function applyTheme(theme: "light" | "dark"): void {
     root.dataset.theme = theme;
     button?.setAttribute("aria-pressed", String(theme === "dark"));
-    if (themeColor) themeColor.content = theme === "dark" ? "#171b29" : "#f6f2e9";
+    if (themeColor) themeColor.content = theme === "dark" ? "#0b1220" : "#f7f4ec";
   }
 
   applyTheme(root.dataset.theme === "light" ? "light" : "dark");
@@ -1519,14 +1519,51 @@ function bindTheme(): void {
   });
 }
 
+function applyChromeLocale(): void {
+  const lang = getLanguage();
+  document.title = text(
+    "UPSpotify · Busca canciones por su letra",
+    "UPSpotify · Find songs by lyrics",
+  );
+  for (const el of document.querySelectorAll<HTMLElement>("[data-i18n-es]")) {
+    const val = el.getAttribute(lang === "en" ? "data-i18n-en" : "data-i18n-es");
+    if (val !== null) el.textContent = val;
+  }
+  for (const el of document.querySelectorAll<HTMLElement>("[data-i18n-aria-es]")) {
+    const val = el.getAttribute(lang === "en" ? "data-i18n-aria-en" : "data-i18n-aria-es");
+    if (val !== null) el.setAttribute("aria-label", val);
+  }
+  for (const el of document.querySelectorAll<HTMLElement>("[data-i18n-tip-es]")) {
+    const val = el.getAttribute(lang === "en" ? "data-i18n-tip-en" : "data-i18n-tip-es");
+    if (val !== null) el.setAttribute("data-tip", val);
+  }
+  const toggle = $("language-toggle");
+  const code = $("language-code");
+  if (code) code.textContent = lang.toUpperCase();
+  if (toggle) {
+    toggle.dataset.lang = lang;
+    toggle.setAttribute(
+      "aria-label",
+      text("Cambiar idioma a inglés", "Switch language to Spanish"),
+    );
+    toggle.setAttribute(
+      "data-tip",
+      text("Idioma: Español", "Language: English"),
+    );
+  }
+  renderAllChrome();
+}
+
 function boot(): void {
   bindTheme();
-  for (const id of ["language-select", "language-select-mobile"]) {
-    const locale = $<HTMLSelectElement>(id);
-    locale?.addEventListener("change", () => {
-      location.assign(inLanguage(location.href, locale.value === "en" ? "en" : "es"));
-    });
-  }
+  const langBtn = $("language-toggle");
+  langBtn?.addEventListener("click", () => {
+    const next = getLanguage() === "en" ? "es" : "en";
+    setLanguage(next);
+    applyChromeLocale();
+    getBootstrap().then(fillSidebar).catch(() => {});
+    void renderRoute(currentRoute());
+  });
   const indexer = $<HTMLAnchorElement>("indexer-link");
   if (indexer) indexer.href = "#/library";
   document.body.dataset.lyrics = "closed";

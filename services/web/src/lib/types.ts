@@ -38,6 +38,8 @@ export interface Track {
   youtube_url?: string;
 }
 
+export type SearchMode = "auto" | "llm" | "tfidf";
+
 export interface CourseMatch extends Track {
   score: number;
 }
@@ -50,6 +52,7 @@ export interface CourseResult extends CourseMatch {
 export interface CourseSearchPayload {
   query: string;
   scanned: number;
+  engine?: string;
   results: CourseResult[];
 }
 
@@ -70,6 +73,10 @@ export interface Artist {
 
 export interface Playlist {
   id: string;
+  i18n_key?: string;
+  lang_code?: string;
+  lang_name?: string;
+  artist_name?: string;
   kind: "playlist";
   title: string;
   subtitle: string;
