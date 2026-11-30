@@ -74,16 +74,18 @@ e.g. `"task A|task B"`; an empty value disables the instruction (plain query).
 Changing the instruction changes only the query vectors, so no reindex is
 needed. Each search costs one embedding request per task.
 
-## Exact title fast path
+## Exact title candidates
 
-A song whose normalized title equals the normalized query (case- and
-accent-insensitive, whole title only) is pinned at **100 %** and ranked first.
-This guarantees that typing or dictating a song name returns that song even when
-its lyrics vector happens to be weak; only equality counts, so a query like
-"amor" does not flood the list with every title that contains the word. The
-response marks these rows with `exact: true`; every other row uses the weighted
-formula above. The check runs both over the loaded `STATE` and over the hydrated
-vector candidates, so a song outside a capped load still gets the pin.
+A song whose normalized title equals the query (case- and accent-insensitive,
+whole title only) is **guaranteed to be a candidate**, even when it falls
+outside the vector top-K: its stored embedding is fetched from Qdrant and
+compared with the query vectors. It is **not** pinned at 100 %; it is scored with
+the same formula as everything else, so a 100 % result would still require a
+perfect lyrics cosine *and* a perfect artist match. The row carries
+`exact: true` only for the tooltip.
+
+Example (`hoy`): the song “Hoy” scores `0.85 · 0.6142 + 0.10 · 1.0 + 0.05 · 0 =
+0.6221`, so the UI shows 62,2 % — not 100 %.
 
 ## Block diagram
 
@@ -123,7 +125,8 @@ function search(query, limit = 10):
 
     for song in songs:
         if normalize(song.title) == normalize(query):
-            pin song at 1.0 with exact = true
+            ensure song is a candidate (fetch its vector if outside the top-K)
+            mark it exact = true
 
     results = []
     for (song, cosine) in candidates:

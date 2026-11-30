@@ -259,6 +259,9 @@ class VectorStore:
     ) -> list[tuple[dict[str, Any], float]]:
         return []
 
+    def vector(self, video_id: str) -> list[float] | None:
+        return None
+
 
 class QdrantStore(VectorStore):
     backend = "qdrant"
@@ -465,6 +468,17 @@ class QdrantStore(VectorStore):
             if candidate:
                 out.append((candidate, float(hit.get("score", 0.0))))
         return out[:limit]
+
+    def vector(self, video_id: str) -> list[float] | None:
+        """Stored embedding for one song (used to score exact-title hits)."""
+        if not video_id or not self.ensure():
+            return None
+        payload = self._request("GET", f"/points/{point_id(video_id)}?with_vector=true")
+        result = (payload or {}).get("result") or {}
+        stored = result.get("vector")
+        if isinstance(stored, dict):
+            stored = next(iter(stored.values()), None)
+        return [float(value) for value in stored] if stored else None
 
     def search_vector(
         self, vector: list[float], limit: int = 10

@@ -90,10 +90,7 @@ def build_payload(
         if song is None:
             continue
         semantic = result.get("lyrics_similarity")
-        if result.get("exact"):
-            # Exact normalized title match: pinned at 100 %, ranked first.
-            score = 1.0
-        elif isinstance(semantic, (int, float)):
+        if isinstance(semantic, (int, float)):
             score = max(0.0, min(1.0, float(result.get("score") or semantic)))
         else:
             score = lyrics_similarity(query, song.get("lyrics") or "")

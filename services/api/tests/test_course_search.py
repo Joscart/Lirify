@@ -152,19 +152,29 @@ class BuildPayloadTests(unittest.TestCase):
         self.assertEqual(payload["results"][0]["name_similarity"], 0.25)
         self.assertEqual(payload["results"][0]["artist_similarity"], 0.0)
 
-    def test_exact_title_match_is_pinned_first(self):
+    def test_exact_title_keeps_the_weighted_score(self):
         found = {
             "results": [
+                {
+                    **enriched(self.songs["video000001"], 0.622),
+                    "lyrics_similarity": 0.614,
+                    "name_similarity": 1.0,
+                    "artist_similarity": 0.0,
+                    "exact": True,
+                },
                 {**enriched(self.songs["video000002"], 0.9), "lyrics_similarity": 0.9},
-                {**enriched(self.songs["video000001"], 1.0), "exact": True},
             ]
         }
         payload = self.build(found)
-        self.assertEqual(payload["results"][0]["id"], "video000001")
-        self.assertEqual(payload["results"][0]["score"], 1.0)
-        self.assertEqual(payload["results"][0]["match"], 100)
-        self.assertTrue(payload["results"][0]["exact"])
-        self.assertEqual(payload["results"][1]["score"], 0.9)
+        first = payload["results"][0]
+        self.assertEqual(first["id"], "video000002")
+        self.assertEqual(first["score"], 0.9)
+        exact = payload["results"][1]
+        self.assertEqual(exact["id"], "video000001")
+        self.assertEqual(exact["score"], 0.622)
+        self.assertEqual(exact["match"], 62)
+        self.assertTrue(exact["exact"])
+        self.assertEqual(exact["lyrics_similarity"], 0.614)
 
     def test_candidate_limit_and_title_only_fallback(self):
         found = {"results": [enriched(self.songs["video000001"], 1.0)] * (course_search.CANDIDATE_LIMIT + 5)}

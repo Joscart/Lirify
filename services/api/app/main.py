@@ -8,6 +8,7 @@ writes index state. Indexing lives in `services/local-indexer`.
 
 from __future__ import annotations
 
+import math
 import os
 import re
 import threading
@@ -365,20 +366,31 @@ def _summary(song: dict[str, Any], score: float) -> dict[str, Any]:
     }
 
 
+def _cosine(left: list[float], right: list[float]) -> float:
+    if not left or not right or len(left) != len(right):
+        return 0.0
+    dot = sum(a * b for a, b in zip(left, right))
+    norm_left = math.sqrt(sum(value * value for value in left))
+    norm_right = math.sqrt(sum(value * value for value in right))
+    if not norm_left or not norm_right:
+        return 0.0
+    return max(0.0, min(1.0, dot / (norm_left * norm_right)))
+
+
 def search(q: str, limit: int = 20) -> dict[str, Any]:
-    """Hybrid search: exact title/artist matches first, then lyrics vectors."""
+    """Hybrid search: lyrics vectors plus the weighted title/artist comparison."""
     ensure_fresh_index()
     query = (q or "").strip()
     limite = max(1, min(int(limit or 20), 100))
     if not query:
         return {"query": q, "results": []}
 
-    # An exact title is a perfect title match: pin it at 100 % so it cannot be
-    # buried by a weak lyrics vector. Only normalized equality counts (no
-    # substring flooding); artist matches stay on the 0.05 weight.
+    # Exact normalized titles are guaranteed candidates (they may be outside
+    # the vector top-K), but they still get the same weighted score: the title
+    # term is worth 0.10, so a 100 % score would still require the artist match.
     clave = _norm_phrase(query)
     exactas = [
-        {**_summary(song, 1.0), "exact": True}
+        song
         for song in STATE["songs"]
         if clave and _norm_phrase(song["track"]) == clave
     ]
@@ -389,9 +401,9 @@ def search(q: str, limit: int = 20) -> dict[str, Any]:
             # song (fusion by max) so either task can surface the right track.
             best: dict[str, dict[str, Any]] = {}
             consulta_tokens = _tokens(query)
+            vectors = _query_vectors(query)
             vector_hits = [
-                VECTORS.search_vector(vector, limite * 4)
-                for vector in _query_vectors(query)
+                VECTORS.search_vector(vector, limite * 4) for vector in vectors
             ]
             hydrate_songs(
                 meta.get("video_id", "") for hits in vector_hits for meta, _ in hits
@@ -417,27 +429,40 @@ def search(q: str, limit: int = 20) -> dict[str, Any]:
                     fila["name_similarity"] = round(name_jaccard, 6)
                     fila["artist_similarity"] = round(artist_jaccard, 6)
                     fila["weights"] = WEIGHTS
-                    # The song may be outside the capped STATE window; the
-                    # hydrated row still earns the exact-title pin.
+                    # Marker only: the percentage stays the weighted formula.
                     if clave and _norm_phrase(song["track"]) == clave:
                         fila["exact"] = True
-                        fila["score"] = 1.0
                     current = best.get(song["video_id"])
                     if current is None or fila["score"] > current["score"]:
                         best[song["video_id"]] = fila
+            # Exact titles that did not surface in the vector top-K still get
+            # scored: compare the stored embedding with the query vectors.
+            missing = [song for song in exactas if song["video_id"] not in best]
+            for song in missing:
+                stored = VECTORS.vector(song["video_id"])
+                if not stored or not vectors:
+                    continue
+                similitud = max(_cosine(stored, vector) for vector in vectors)
+                name_jaccard = _jaccard(consulta_tokens, _tokens(song["track"]))
+                artist_jaccard = _jaccard(consulta_tokens, _tokens(song["artist"]))
+                puntaje = (
+                    WEIGHTS["lyrics"] * similitud
+                    + WEIGHTS["name"] * name_jaccard
+                    + WEIGHTS["artist"] * artist_jaccard
+                )
+                fila = _summary(song, puntaje)
+                fila["lyrics_similarity"] = round(similitud, 6)
+                fila["name_similarity"] = round(name_jaccard, 6)
+                fila["artist_similarity"] = round(artist_jaccard, 6)
+                fila["weights"] = WEIGHTS
+                fila["exact"] = True
+                best[song["video_id"]] = fila
             semanticos = sorted(best.values(), key=lambda row: -row["score"])
-            if semanticos or exactas:
-                vistos = {row["video_id"] for row in exactas}
-                resultados = list(exactas)
-                for row in semanticos:
-                    if row["video_id"] in vistos:
-                        continue
-                    vistos.add(row["video_id"])
-                    resultados.append(row)
+            if semanticos:
                 return {
                     "query": query,
-                    "results": resultados[:limite],
-                    "engine": "hybrid" if semanticos else "lexical",
+                    "results": semanticos[:limite],
+                    "engine": "embeddings",
                 }
         except requests.RequestException as exc:
             print(f"[lirify] query embedding failed: {exc}", flush=True)

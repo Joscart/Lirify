@@ -7,21 +7,22 @@ import type { CourseSearchPayload, Track } from "./types";
 
 /** Tooltip with the weighted comparison behind a percentage. */
 function scoreBreakdown(track: Track, prefix?: string): string {
-  if (track.exact) {
-    return text("Coincidencia exacta de título (100 %)", "Exact title match (100 %)");
-  }
+  const label = track.exact
+    ? text("Coincidencia exacta de título", "Exact title match")
+    : prefix;
   if (typeof track.lyrics_similarity !== "number") {
-    return text(
+    const fallback = text(
       "Similitud léxica entre la consulta y la letra",
       "Lexical similarity between the query and the lyrics",
     );
+    return label ? `${label}: ${fallback}` : fallback;
   }
   const percent = (value?: number) => similarity.format(value || 0);
   const detail = text(
     `0,85·letra ${percent(track.lyrics_similarity)} + 0,10·título ${percent(track.name_similarity)} + 0,05·artista ${percent(track.artist_similarity)}`,
     `0.85·lyrics ${percent(track.lyrics_similarity)} + 0.10·title ${percent(track.name_similarity)} + 0.05·artist ${percent(track.artist_similarity)}`,
   );
-  return prefix ? `${prefix}: ${detail}` : detail;
+  return label ? `${label}: ${detail}` : detail;
 }
 
 const integer = new Intl.NumberFormat(text("es-EC", "en-US"));
