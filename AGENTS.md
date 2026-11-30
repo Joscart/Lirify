@@ -30,8 +30,16 @@ its banner before following it.
   Ports: `local-ui` 8090, gRPC 50052→50051, admin HTTP `127.0.0.1:8082`→8080.
 - The indexer image builds from the **repository root** (`docker build -f
   services/local-indexer/Dockerfile .`) because it needs the generated stubs.
-  After Python edits `docker compose up -d` alone reuses the old image: run
-  `docker compose build local-indexer && docker compose up -d local-indexer`.
+  Which update path you need depends on how the container was started:
+  `scripts/local/run_indexer_gpu.sh` bind-mounts `services/local-indexer` at
+  `/app`, so `docker restart lirify-local-indexer` picks up code edits with no
+  rebuild; the compose stack copies the code into the image, so it needs
+  `docker compose build local-indexer && docker compose up -d local-indexer`
+  (`up -d` alone reuses the old image).
+- A restart is not free: with `LOAD_ON_START=1` the process re-hydrates the
+  library from Atlas and stays unresponsive (gRPC and the admin port included)
+  for roughly a minute per 1.3k songs, so check the queue is idle before you
+  bounce it.
 - First indexer start downloads `Qwen/Qwen3-Embedding-0.6B` into the `hf_cache`
   volume.
 - Verify:
