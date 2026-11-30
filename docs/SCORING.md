@@ -82,7 +82,8 @@ This guarantees that typing or dictating a song name returns that song even when
 its lyrics vector happens to be weak; only equality counts, so a query like
 "amor" does not flood the list with every title that contains the word. The
 response marks these rows with `exact: true`; every other row uses the weighted
-formula above.
+formula above. The check runs both over the loaded `STATE` and over the hydrated
+vector candidates, so a song outside a capped load still gets the pin.
 
 ## Block diagram
 

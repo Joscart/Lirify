@@ -417,6 +417,11 @@ def search(q: str, limit: int = 20) -> dict[str, Any]:
                     fila["name_similarity"] = round(name_jaccard, 6)
                     fila["artist_similarity"] = round(artist_jaccard, 6)
                     fila["weights"] = WEIGHTS
+                    # The song may be outside the capped STATE window; the
+                    # hydrated row still earns the exact-title pin.
+                    if clave and _norm_phrase(song["track"]) == clave:
+                        fila["exact"] = True
+                        fila["score"] = 1.0
                     current = best.get(song["video_id"])
                     if current is None or fila["score"] > current["score"]:
                         best[song["video_id"]] = fila
