@@ -24,7 +24,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY Caddyfile /etc/caddy/Caddyfile
 COPY run.sh /run.sh
-RUN chmod +x /run.sh
+RUN sed -i 's/\r$//' /run.sh && chmod +x /run.sh
 
 # No writable data directory: index state lives in MongoDB Atlas and Qdrant.
 COPY app/ /app
