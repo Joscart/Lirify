@@ -885,20 +885,21 @@ def build_router(
         }
 
     @router.get("/course-search")
-    def course_search(q: str = Query("", max_length=200)):
-        """UPSpotify search: ranked lyrics matches with snippets and similar songs.
-
-        Ranking is the same ``search``/``recommend`` pair the player uses, so the
-        cloud replica never builds a matrix. One snapshot of the state is held for
-        the whole response.
-        """
+    def course_search(q: str = Query("", max_length=200), mode: str = "auto"):
+        """UPSpotify search: ranked lyrics matches with snippets and similar songs."""
         query = (q or "").strip()
         current = state()
         songs = _song_list(current)
         if not query:
             return {"query": "", "scanned": len(songs), "results": []}
 
-        core = search_fn(query, CANDIDATE_LIMIT)
+        selected_mode = mode if mode in ("tfidf", "llm", "auto") else "auto"
+        try:
+            core = search_fn(query, CANDIDATE_LIMIT, mode=selected_mode)
+        except TypeError:
+            core = search_fn(query, CANDIDATE_LIMIT)
+        engine_used = core.get("engine") or ("tfidf" if selected_mode == "tfidf" else "lexical")
+
         found = {"results": []}
         for result in core.get("results") or []:
             song = song_by_id(result.get("video_id", ""))
@@ -906,14 +907,18 @@ def build_router(
                 found["results"].append(enrich_result(result, song))
 
         def similar(video_id: str, limit: int) -> List[Dict[str, Any]]:
-            payload = recommend_fn(video_id, max(1, min(limit, 50)))
+            rec_mode = "tfidf" if engine_used == "tfidf" else selected_mode
+            try:
+                payload = recommend_fn(video_id, max(1, min(limit, 50)), mode=rec_mode)
+            except TypeError:
+                payload = recommend_fn(video_id, max(1, min(limit, 50)))
             items = []
             for candidate in payload.get("recommendations") or []:
                 song = song_by_id(candidate.get("video_id", ""))
                 items.append(enrich_result(candidate, song))
             return items
 
-        return build_payload(
+        payload = build_payload(
             query,
             len(songs),
             found,
@@ -921,6 +926,8 @@ def build_router(
             similar=similar,
             snippet=snippet_for,
         )
+        payload["engine"] = engine_used
+        return payload
 
     @router.post("/import", status_code=202)
     def import_playlist(inp: ImportIn):

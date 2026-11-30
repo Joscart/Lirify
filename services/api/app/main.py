@@ -14,7 +14,9 @@ import re
 import threading
 import time
 import unicodedata
+from collections import OrderedDict
 from collections.abc import Callable, Iterable
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import requests
@@ -22,6 +24,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from store import get_store
+from tfidf_engine import TfidfEngine
 from vector import get_vector_store
 
 WEIGHTS = {"name": 0.10, "artist": 0.05, "lyrics": 0.85}
@@ -35,6 +38,10 @@ READ_ONLY_DETAIL = (
 
 STORE = get_store()
 VECTORS = get_vector_store()
+TFIDF = TfidfEngine()
+_QUERY_CACHE: OrderedDict[str, tuple[float, list[list[float]]]] = OrderedDict()
+_QUERY_CACHE_MAX = 256
+_QUERY_CACHE_TTL = float(os.environ.get("QUERY_EMBED_CACHE_TTL", "600"))
 
 MAX_INDEXED_SONGS = int(os.environ.get("MAX_INDEXED_SONGS", "-1"))
 REFRESH_SECONDS = float(os.environ.get("INDEX_REFRESH_SECONDS", "60"))
@@ -225,6 +232,8 @@ def load_state() -> None:
         MONGO_ERROR = ""
         STATE_REV = int(revision)
         _LOADED_AT = time.time()
+    TFIDF.build(songs)
+    _QUERY_CACHE.clear()
     print(
         f"[lirify] serving {len(songs)} committed songs (rev {STATE_REV}, "
         f"vectors={VECTORS.backend})",
@@ -325,28 +334,51 @@ def _embed_query_cloudflare(prefixed: str) -> list[float] | None:
     return [float(value) for value in data[0]]
 
 
-def _query_vectors(texto: str) -> list[list[float]]:
-    """Embed the query once per instruction task.
+def _embed_single_task(texto: str, instruct: str) -> list[float] | None:
+    prefixed = query_text(texto, instruct)
+    vector: list[float] | None = None
+    if QUERY_EMBED_URL:
+        try:
+            vector = _embed_query_local(prefixed)
+        except requests.RequestException as exc:
+            print(f"[lirify] local query embedding failed: {exc}", flush=True)
+    if not vector and CF_ACCOUNT_ID and CF_API_TOKEN:
+        try:
+            vector = _embed_query_cloudflare(prefixed)
+        except (requests.RequestException, RuntimeError, ValueError, KeyError) as exc:
+            print(f"[lirify] Cloudflare query embedding failed: {exc}", flush=True)
+    return vector
 
-    The local indexer is preferred (free, exact checkpoint); Cloudflare Workers
-    AI is the fallback. A failing task is skipped so the other one still works.
-    """
-    vectors: list[list[float]] = []
-    for instruct in QUERY_INSTRUCTS:
-        prefixed = query_text(texto, instruct)
-        vector: list[float] | None = None
-        if QUERY_EMBED_URL:
-            try:
-                vector = _embed_query_local(prefixed)
-            except requests.RequestException as exc:
-                print(f"[lirify] local query embedding failed: {exc}", flush=True)
-        if not vector and CF_ACCOUNT_ID and CF_API_TOKEN:
-            try:
-                vector = _embed_query_cloudflare(prefixed)
-            except (requests.RequestException, RuntimeError, ValueError, KeyError) as exc:
-                print(f"[lirify] Cloudflare query embedding failed: {exc}", flush=True)
-        if vector:
-            vectors.append(vector)
+
+def _query_vectors(texto: str) -> list[list[float]]:
+    """Embed the query once per instruction task (in parallel when multiple)."""
+    if not QUERY_INSTRUCTS:
+        return []
+    if len(QUERY_INSTRUCTS) == 1:
+        vec = _embed_single_task(texto, QUERY_INSTRUCTS[0])
+        return [vec] if vec else []
+    with ThreadPoolExecutor(max_workers=len(QUERY_INSTRUCTS)) as pool:
+        results = list(pool.map(lambda inst: _embed_single_task(texto, inst), QUERY_INSTRUCTS))
+    return [vec for vec in results if vec]
+
+
+def _cached_query_vectors(texto: str) -> list[list[float]]:
+    if _QUERY_CACHE_TTL <= 0:
+        return _query_vectors(texto)
+    key = f"{QUERY_EMBED_URL}|{CF_ACCOUNT_ID}|{QUERY_INSTRUCTS}|{texto}"
+    now = time.monotonic()
+    with _LOCK:
+        cached = _QUERY_CACHE.get(key)
+        if cached and now - cached[0] < _QUERY_CACHE_TTL:
+            _QUERY_CACHE.move_to_end(key)
+            return cached[1]
+    vectors = _query_vectors(texto)
+    if vectors:
+        with _LOCK:
+            _QUERY_CACHE[key] = (now, vectors)
+            _QUERY_CACHE.move_to_end(key)
+            while len(_QUERY_CACHE) > _QUERY_CACHE_MAX:
+                _QUERY_CACHE.popitem(last=False)
     return vectors
 
 
@@ -378,17 +410,19 @@ def _cosine(left: list[float], right: list[float]) -> float:
     return max(0.0, min(1.0, dot / (norm_left * norm_right)))
 
 
-def search(q: str, limit: int = 20) -> dict[str, Any]:
-    """Hybrid search: lyrics vectors plus the weighted title/artist comparison."""
+def search(q: str, limit: int = 20, mode: str = "auto") -> dict[str, Any]:
+    """Hybrid search: Qwen3 embeddings or classical sparse TF-IDF cosine."""
     ensure_fresh_index()
     query = (q or "").strip()
     limite = max(1, min(int(limit or 20), 100))
     if not query:
         return {"query": q, "results": []}
 
-    # Exact normalized titles are guaranteed candidates (they may be outside
-    # the vector top-K), but they still get the same weighted score: the title
-    # term is worth 0.10, so a 100 % score would still require the artist match.
+    if mode == "tfidf":
+        if not TFIDF.songs and STATE["songs"]:
+            TFIDF.build(STATE["songs"])
+        return TFIDF.search(query, limite)
+
     clave = _norm_phrase(query)
     exactas = [
         song
@@ -398,11 +432,9 @@ def search(q: str, limit: int = 20) -> dict[str, Any]:
 
     if QUERY_EMBEDDINGS and VECTORS.backend != "none":
         try:
-            # One vector per instruction task; keep the best weighted score per
-            # song (fusion by max) so either task can surface the right track.
             best: dict[str, dict[str, Any]] = {}
             consulta_tokens = _tokens(query)
-            vectors = _query_vectors(query)
+            vectors = _cached_query_vectors(query)
             vector_hits = [
                 VECTORS.search_vector(vector, limite * 4) for vector in vectors
             ]
@@ -468,6 +500,13 @@ def search(q: str, limit: int = 20) -> dict[str, Any]:
         except requests.RequestException as exc:
             print(f"[lirify] query embedding failed: {exc}", flush=True)
 
+    if not TFIDF.songs and STATE["songs"]:
+        TFIDF.build(STATE["songs"])
+    if TFIDF.songs:
+        tfidf_out = TFIDF.search(query, limite)
+        if tfidf_out.get("results"):
+            return tfidf_out
+
     consulta = _tokens(query)
     frase = query.lower()
     resultados: list[dict[str, Any]] = []
@@ -492,8 +531,8 @@ def search(q: str, limit: int = 20) -> dict[str, Any]:
     return {"query": query, "results": resultados[:limite]}
 
 
-def recommend_songs(seed_video_ids: list[str], limit: int = 10) -> dict[str, Any]:
-    """Vector recommendation over the embeddings the local indexer published."""
+def recommend_songs(seed_video_ids: list[str], limit: int = 10, mode: str = "auto") -> dict[str, Any]:
+    """Vector recommendation over Qdrant embeddings or sparse TF-IDF."""
     ensure_fresh_index()
     limite = max(1, min(int(limit or 10), 50))
     hydrate_songs(seed_video_ids or [])
@@ -505,17 +544,23 @@ def recommend_songs(seed_video_ids: list[str], limit: int = 10) -> dict[str, Any
     if not seeds:
         return {"seed_video_id": "", "recommendations": [], "engine": "none"}
 
+    if mode == "tfidf" or VECTORS.backend == "none":
+        if not TFIDF.songs and STATE["songs"]:
+            TFIDF.build(STATE["songs"])
+        if TFIDF.songs:
+            return TFIDF.recommend(seeds[0], limite)
+        if VECTORS.backend == "none":
+            return {
+                "seed_video_id": seeds[0],
+                "seed_video_ids": seeds,
+                "recommendations": [],
+                "engine": "none",
+                "weights": WEIGHTS,
+            }
+
     semilla = song_meta(seeds[0])
     if semilla is None:
         return {"seed_video_id": "", "recommendations": [], "engine": "none"}
-    if VECTORS.backend == "none":
-        return {
-            "seed_video_id": seeds[0],
-            "seed_video_ids": seeds,
-            "recommendations": [],
-            "engine": "none",
-            "weights": WEIGHTS,
-        }
 
     seed_set = set(seeds)
     totales: dict[str, float] = {}
@@ -568,9 +613,9 @@ def recommend_songs(seed_video_ids: list[str], limit: int = 10) -> dict[str, Any
     }
 
 
-def recommend(video_id: str, limit: int = 10, seeds: str = "") -> dict[str, Any]:
+def recommend(video_id: str, limit: int = 10, seeds: str = "", mode: str = "auto") -> dict[str, Any]:
     seed_list = [video_id] + [seed.strip() for seed in seeds.split(",") if seed.strip()]
-    payload = recommend_songs(seed_list, limit)
+    payload = recommend_songs(seed_list, limit, mode=mode)
     if not payload["recommendations"] and song_meta(video_id) is None:
         raise HTTPException(404, "Unknown video id")
     return {"video_id": video_id, **payload}
@@ -682,13 +727,13 @@ def admin_reload():
 
 
 @app.get("/search")
-def search_route(q: str, limit: int = 20):
-    return search(q, limit)
+def search_route(q: str, limit: int = 20, mode: str = "auto"):
+    return search(q, limit, mode=mode)
 
 
 @app.get("/recommend/{video_id}")
-def recommend_route(video_id: str, limit: int = 10, seeds: str = ""):
-    return recommend(video_id, limit, seeds)
+def recommend_route(video_id: str, limit: int = 10, seeds: str = "", mode: str = "auto"):
+    return recommend(video_id, limit, seeds, mode=mode)
 
 
 @app.get("/song/{video_id}")

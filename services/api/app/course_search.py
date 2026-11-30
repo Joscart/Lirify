@@ -14,6 +14,7 @@ unbounded lexical relevance score, which is what the percentages display.
 import math
 import re
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, Dict, Iterable, List, Optional
 
 RESULT_LIMIT = 10
@@ -106,11 +107,20 @@ def build_payload(
     top = positive[:RESULT_LIMIT]
     top_ids = {result.get("video_id") for _, result, _ in top}
 
+    def _fetch_similar(video_id: str) -> List[Track]:
+        return similar(video_id, CANDIDATE_LIMIT) or []
+
+    if len(top) > 1:
+        with ThreadPoolExecutor(max_workers=min(6, len(top))) as pool:
+            all_similar = list(pool.map(lambda item: _fetch_similar(item[2].get("video_id", "")), top))
+    else:
+        all_similar = [_fetch_similar(item[2].get("video_id", "")) for item in top]
+
     results = []
-    for score, result, song in top:
+    for (score, result, song), candidates_sim in zip(top, all_similar):
         recommendations = []
         seen = set(top_ids)
-        for candidate in similar(song.get("video_id", ""), CANDIDATE_LIMIT) or []:
+        for candidate in candidates_sim:
             video_id = candidate.get("video_id") or ""
             if not video_id or video_id in seen:
                 continue
