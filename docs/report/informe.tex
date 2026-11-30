@@ -93,7 +93,7 @@ La recuperación musical se ha estudiado ampliamente desde el audio \cite{muller
 
 \subsection{Arquitectura general y límite del sistema}\label{sec:contexto}
 
-El sistema consta de dos pilas independientes que comparten un contrato gRPC (\texttt{proto/lirify.proto}) y dos almacenes gestionados: MongoDB Atlas (\texttt{lirify.songs}, \texttt{lirify.index\_stats}) y Qdrant Cloud (\texttt{lirify\_lyrics\_qwen3}, 1024 dimensiones, distancia coseno). La Fig.~\ref{fig:contexto} ilustra esta separación: el entorno local produce documentos y vectores en lotes durables, mientras que los servicios en Google Cloud Run (\texttt{lirify-api}, \texttt{lirify-web} en \url{https://lirify.joscart.win} y \texttt{lirify-index}) atienden búsquedas, recomendaciones y reproducción en el navegador mediante YouTube IFrame.
+El sistema consta de dos pilas independientes que comparten un contrato gRPC (\texttt{proto/lirify.proto}) y dos almacenes gestionados: MongoDB Atlas (\texttt{lirify.songs}, \texttt{lirify.index\_stats}) y Qdrant Cloud (\texttt{lirify\_lyrics\_qwen3}, 1024 dimensiones, distancia coseno). La Fig.~\ref{fig:contexto} ilustra esta separación: el entorno local produce documentos y vectores en lotes durables, mientras que los servicios en Google Cloud Run (\texttt{lirify-api}, \texttt{lirify-web} en \url{https://upspotify-grupo935.joscart.win} y \texttt{lirify-index}) atienden búsquedas, recomendaciones y reproducción en el navegador mediante YouTube IFrame.
 
 \begin{figure}[tb]
 \centering

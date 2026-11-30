@@ -2,7 +2,7 @@
 # Is <domain> actually bound to Cloud Run yet?
 #
 #   ./scripts/check_domains.sh                       # uses .env WEB_DOMAIN / INDEX_DOMAIN
-#   ./scripts/check_domains.sh lirify.joscart.win
+#   ./scripts/check_domains.sh upspotify-grupo935.joscart.win
 #
 # Per host it reports: the DNS answer (via DNS-over-HTTPS, so no `dig` needed),
 # whether the record is still behind Cloudflare's proxy, the TLS certificate
@@ -20,7 +20,7 @@ fi
 
 hosts=("$@")
 if [ ${#hosts[@]} -eq 0 ]; then
-  hosts=("${WEB_DOMAIN:-lirify.joscart.win}" "${INDEX_DOMAIN:-index.joscart.win}")
+  hosts=("${WEB_DOMAIN:-upspotify-grupo935.joscart.win}" "${INDEX_DOMAIN:-index.joscart.win}")
 fi
 
 doh() {

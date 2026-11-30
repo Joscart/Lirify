@@ -59,7 +59,7 @@ func loadConfig() (Config, error) {
 		Port:         env("PORT", "8080"),
 		GRPCTarget:   strings.TrimSpace(os.Getenv("GRPC_TARGET")),
 		BackendURL:   strings.TrimRight(env("PYTHON_BACKEND_URL", ""), "/"),
-		PlayerURL:    env("PUBLIC_PLAYER_URL", "https://lirify.joscart.win"),
+		PlayerURL:    env("PUBLIC_PLAYER_URL", "https://upspotify-grupo935.joscart.win"),
 		AdminURL:     strings.TrimRight(strings.TrimSpace(os.Getenv("ADMIN_API_URL")), "/"),
 		CallTimeout:  20 * time.Second,
 		WatchSeconds: 5,

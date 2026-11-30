@@ -4,19 +4,19 @@
 # certificates terminate TLS for each service. This edge is for running the whole
 # stack on a single host with `docker compose --profile public up -d`.
 #
-#   https://lirify.joscart.win        -> astro-webui (SSR player, proxies /api/player)
-#   https://lirify.joscart.win/api/v1/bot/*  -> python-backend REST (bot ingestion)
-#   https://lirify.joscart.win/api/*         -> python-backend core API (prefix stripped)
+#   https://upspotify-grupo935.joscart.win        -> astro-webui (SSR player, proxies /api/player)
+#   https://upspotify-grupo935.joscart.win/api/v1/bot/*  -> python-backend REST (bot ingestion)
+#   https://upspotify-grupo935.joscart.win/api/*         -> python-backend core API (prefix stripped)
 #   https://index.joscart.win        -> go-webui (playlist indexer dashboard)
 #
 # HTTPS certificates are issued automatically once DNS points here and ports
 # 80/443 are reachable.
 
 {
-	email {$LIRIFY_EMAIL:admin@lirify.joscart.win}
+	email {$LIRIFY_EMAIL:admin@upspotify-grupo935.joscart.win}
 }
 
-{$LIRIFY_DOMAIN:lirify.joscart.win} {
+{$LIRIFY_DOMAIN:upspotify-grupo935.joscart.win} {
 	encode zstd gzip
 
 	route {

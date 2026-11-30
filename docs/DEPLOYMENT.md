@@ -14,12 +14,12 @@ Work top to bottom. Steps 1â€“6 are one-time. Steps 7â€“9 are the firs
 > Atlas/Qdrant. See `docs/ARCHITECTURE.md`.
 
 
-> **Domains.** Both hosts are direct children of the verified apex: `lirify.joscart.win`
-> (player) and `index.joscart.win` (indexer). Do not use `index.lirify.joscart.win`
+> **Domains.** Both hosts are direct children of the verified apex: `upspotify-grupo935.joscart.win`
+> (player) and `index.joscart.win` (indexer). Do not use `index.upspotify-grupo935.joscart.win`
 > (a sub-subdomain): it needs separate validation and has repeatedly failed
 > certificate provisioning, so the mapping was moved to `index.joscart.win`.
 >
-> `lirify.joscart.win` and `index.joscart.win`
+> `upspotify-grupo935.joscart.win` and `index.joscart.win`
 > (indexer) are the defaults in `infra/variables.tf`, `docker-compose.yml` and
 > `.env.example`. If you deploy to different hosts, change the GitHub variables
 > (`WEB_DOMAIN`, `INDEX_DOMAIN`) and the matching `TF_VAR_*` values together â€” a
@@ -304,9 +304,9 @@ Order matters:
 6. **Wait for the certificate**, then check:
 
    ```bash
-   gcloud run domain-mappings describe --domain lirify.joscart.win --region us-central1
+   gcloud run domain-mappings describe --domain upspotify-grupo935.joscart.win --region us-central1
    ./scripts/check_domains.sh          # DNS, cert issuer (must be Google Trust), HTTP 200
-   curl -sI https://lirify.joscart.win | head -3
+   curl -sI https://upspotify-grupo935.joscart.win | head -3
    ```
 
    `CertificateProvisioned` and `Ready` must both be `True`. Issuance usually
@@ -539,7 +539,7 @@ GitHub **repository variables** the deploy workflow needs.
 | `workload_identity_provider` | `projects/474677577871/locations/global/workloadIdentityPools/github-pool/providers/github-provider` | `GCP_WORKLOAD_IDENTITY_PROVIDER` |
 
 Project: `lirify-514907` Â· Project number: `474677577871` Â· Region: `us-central1`
-State prefix: `lirify/state` Â· Domain: `lirify.joscart.win` / `index.joscart.win`
+State prefix: `lirify/state` Â· Domain: `upspotify-grupo935.joscart.win` / `index.joscart.win`
 
 ## Set everything at once
 
@@ -549,7 +549,7 @@ export GCP_REGION=us-central1
 export GCP_WORKLOAD_IDENTITY_PROVIDER=projects/474677577871/locations/global/workloadIdentityPools/github-pool/providers/github-provider
 export GCP_DEPLOY_SERVICE_ACCOUNT=lirify-deployer@lirify-514907.iam.gserviceaccount.com
 export TF_STATE_BUCKET=lirify-514907-lirify-tfstate
-# Domains are defined in infra/variables.tf (lirify.joscart.win / index.joscart.win)
+# Domains are defined in infra/variables.tf (upspotify-grupo935.joscart.win / index.joscart.win)
 # and are deliberately not overridden by CI.
 export ENABLE_DOMAIN_MAPPINGS=false
 

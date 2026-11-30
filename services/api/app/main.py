@@ -102,7 +102,7 @@ _LOCK = threading.RLock()
 
 _CORS_RAW = os.environ.get(
     "CORS_ORIGINS",
-    "https://lirify.joscart.win,http://localhost:4321,http://127.0.0.1:4321",
+    "https://upspotify-grupo935.joscart.win,http://localhost:4321,http://127.0.0.1:4321",
 )
 CORS_ORIGINS = [origin.strip() for origin in _CORS_RAW.split(",") if origin.strip()]
 _RATE_BUCKETS: dict[str, deque[float]] = defaultdict(deque)

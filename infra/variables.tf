@@ -48,7 +48,7 @@ variable "go_image" {
 variable "web_domain" {
   description = "Public host for the Astro player."
   type        = string
-  default     = "lirify.joscart.win"
+  default     = "upspotify-grupo935.joscart.win"
 }
 
 variable "index_domain" {
