@@ -111,7 +111,7 @@ def check_browser(browser):
     query.fill("amor")
     query.press("Enter")
     expect(page.get_by_role("heading", name="“amor”")).to_be_visible()
-    expect(page.get_by_text("10 resultados · 14 canciones en el índice")).to_be_visible()
+    expect(page.get_by_text("10 resultados", exact=True)).to_be_visible()
     rows = page.locator(".course-result-list > li")
     expect(rows).to_have_count(10)
     expect(rows.first.locator("blockquote")).to_contain_text("Mi amor es eterno")

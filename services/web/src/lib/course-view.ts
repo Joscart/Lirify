@@ -25,7 +25,6 @@ function scoreBreakdown(track: Track, prefix?: string): string {
   return label ? `${label}: ${detail}` : detail;
 }
 
-const integer = new Intl.NumberFormat(text("es-EC", "en-US"));
 const similarity = new Intl.NumberFormat(text("es-EC", "en-US"), {
   style: "percent", maximumFractionDigits: 1,
 });
@@ -107,7 +106,7 @@ export function courseResults(payload: CourseSearchPayload, renderRow: RenderRow
   const count = payload.results.length;
   section.innerHTML = `<header class="page-head"><div>
     <h1 id="course-results-title">“${escapeHtml(payload.query)}”</h1>
-    <p>${count} ${count === 1 ? text("resultado", "result") : text("resultados", "results")} · ${integer.format(payload.scanned)} ${text("canciones en el índice", "songs in the index")}</p>
+    <p>${count} ${count === 1 ? text("resultado", "result") : text("resultados", "results")}</p>
   </div></header>`;
   if (!count) {
     const empty = document.createElement("p");
