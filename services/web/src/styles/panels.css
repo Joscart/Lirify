@@ -879,6 +879,17 @@ body[data-mini="on"] .toasts {
   z-index: 60;
 }
 
+.topbar [data-tip]:hover::after {
+  bottom: auto;
+  top: calc(100% + 7px);
+}
+
+.topbar-actions [data-tip]:last-child:hover::after {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+
 /* --- responsive panels ---------------------------------------------------- */
 
 @media (max-width: 1180px) {
