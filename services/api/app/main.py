@@ -36,7 +36,7 @@ READ_ONLY_DETAIL = (
 STORE = get_store()
 VECTORS = get_vector_store()
 
-MAX_INDEXED_SONGS = int(os.environ.get("MAX_INDEXED_SONGS", "3000"))
+MAX_INDEXED_SONGS = int(os.environ.get("MAX_INDEXED_SONGS", "-1"))
 REFRESH_SECONDS = float(os.environ.get("INDEX_REFRESH_SECONDS", "60"))
 FRESHNESS_CHECK_SECONDS = float(os.environ.get("INDEX_CHECK_SECONDS", "10"))
 PUBLIC_RATE_LIMIT = int(os.environ.get("PUBLIC_RATE_LIMIT_PER_MINUTE", "0"))

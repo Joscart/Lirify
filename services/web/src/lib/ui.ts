@@ -966,10 +966,17 @@ function bindContext(): void {
       const playlist: Playlist = payload.playlist;
       if (action === "playlist-play") void playPlaylist(playlist.id);
       else if (action === "playlist-shuffle") {
-        api.playlist(playlist.id, 0, 2000).then((data) => {
-          const queue = [...data.tracks].sort(() => Math.random() - 0.5);
+        void (async () => {
+          const first = await api.playlist(playlist.id, 0, 500);
+          const all = [...first.tracks];
+          while (all.length < first.total) {
+            const page = await api.playlist(playlist.id, all.length, 500);
+            if (!page.tracks.length) break;
+            all.push(...page.tracks);
+          }
+          const queue = all.sort(() => Math.random() - 0.5);
           if (queue[0]) player.playTrack(queue[0], queue);
-        }).catch((error) => addToast(String(error.message || error), "error"));
+        })().catch((error) => addToast(String(error.message || error), "error"));
       } else if (action === "playlist-open") navigate(`/playlist/${playlist.id}`);
       else if (action === "playlist-copy") {
         navigator.clipboard

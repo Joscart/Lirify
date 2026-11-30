@@ -878,7 +878,7 @@ async function renderLibrary(root: HTMLElement, token: number, tab: LibraryTab):
     paint();
     void (async () => {
       let offset = all.length;
-      while (offset < total && offset < 5000) {
+      while (offset < total) {
         try {
           const page = await api.tracks(offset, 300);
           if (token !== renderToken) return;
@@ -1086,8 +1086,15 @@ async function renderPlaylist(root: HTMLElement, token: number, playlistId: stri
 
   const loadAllTracks = async (): Promise<Track[]> => {
     if (tracks.length >= total) return tracks;
-    const full = await api.playlist(playlistId, 0, 2000);
-    return full.tracks;
+    const all: Track[] = [...tracks];
+    let expected = total;
+    while (all.length < expected) {
+      const page = await api.playlist(playlistId, all.length, 500);
+      if (!page.tracks.length) break;
+      all.push(...page.tracks);
+      expected = page.total || expected;
+    }
+    return all;
   };
 
   const wrap = document.createElement("div");
@@ -1459,8 +1466,14 @@ export function syncLikeButtons(trackId: string, liked: boolean): void {
 
 export async function playPlaylist(playlistId: string): Promise<void> {
   try {
-    const data = await api.playlist(playlistId, 0, 2000);
-    if (data.tracks[0]) player.playTrack(data.tracks[0], data.tracks);
+    const first = await api.playlist(playlistId, 0, 500);
+    const tracks: Track[] = [...first.tracks];
+    while (tracks.length < first.total) {
+      const page = await api.playlist(playlistId, tracks.length, 500);
+      if (!page.tracks.length) break;
+      tracks.push(...page.tracks);
+    }
+    if (tracks[0]) player.playTrack(tracks[0], tracks);
   } catch (error) {
     emit("error", String((error as Error).message || error));
   }

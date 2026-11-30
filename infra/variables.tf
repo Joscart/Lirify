@@ -187,7 +187,7 @@ variable "bot_rate_limit" {
 variable "public_rate_limit_per_minute" {
   description = "Requests per minute per client IP across the public REST surface. 0 or -1 disables it (local compose)."
   type        = number
-  default     = 120
+  default     = 0
 }
 
 variable "bot_rate_window_seconds" {
@@ -227,13 +227,13 @@ variable "index_refresh_seconds" {
 
 variable "max_indexed_songs" {
   description = <<-EOT
-    Capacity guard for the in-process catalogue load. 5000 covers the ~4.6k
-    playlist library. The read-only server keeps no TF-IDF matrices (the cloud
-    no longer builds them), so it needs ~70 KB per song and 1Gi is enough.
-    Set -1 for unlimited.
+    Capacity guard for the in-process catalogue load. -1 removes the cap so
+    search sees every committed song; the read-only server keeps no TF-IDF
+    matrices (the cloud no longer builds them), and 1Gi fits tens of thousands
+    of songs. The live service is set to -1.
   EOT
   type        = number
-  default     = 5000
+  default     = -1
 }
 
 variable "max_job_attempts" {

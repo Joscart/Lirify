@@ -1291,12 +1291,23 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
 
   async function loadTracks() {
     if (!$("trackRows")) return null;
-    var response = await fetch(API + "/tracks?limit=500", { headers: { Accept: "application/json" } });
-    if (!response.ok) throw new Error("tracks HTTP " + response.status);
-    var data = await response.json();
-    TRACKS = data.tracks || [];
-    renderTracks(data.total || TRACKS.length);
-    return data;
+    var all = [];
+    var offset = 0;
+    var total = 0;
+    var page;
+    do {
+      var response = await fetch(API + "/tracks?offset=" + offset + "&limit=500", { headers: { Accept: "application/json" } });
+      if (!response.ok) throw new Error("tracks HTTP " + response.status);
+      page = await response.json();
+      var rows = page.tracks || [];
+      all = all.concat(rows);
+      offset += rows.length;
+      total = page.total || all.length;
+      if (!rows.length) break;
+    } while (offset < total);
+    TRACKS = all;
+    renderTracks(total);
+    return { total: total, tracks: all };
   }
 
   function renderTracks(total) {
