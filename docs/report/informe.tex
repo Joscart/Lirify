@@ -1,19 +1,24 @@
+% Formato oficial Springer LNCS (LaTeX2e Proceedings Template, llncs v2.25)
 \documentclass[runningheads]{llncs}
 
 \usepackage[T1]{fontenc}
 \usepackage[utf8]{inputenc}
+\usepackage{amsmath}
+\usepackage{newtxtext}
+\usepackage[varvw]{newtxmath}
 \usepackage[spanish,es-noshorthands,es-tabla]{babel}
 \usepackage{graphicx}
 \usepackage{booktabs}
 \usepackage{tabularx}
 \usepackage{array}
-\usepackage{amsmath}
 \usepackage{algorithm}
 \usepackage{algpseudocode}
-\usepackage{xcolor}
-\usepackage{url}
+\usepackage{color}
+\usepackage{hyperref}
 \usepackage{doi}
 
+\renewcommand\UrlFont{\color{blue}\rmfamily}
+\urlstyle{rm}
 \graphicspath{{figures/}}
 
 \renewcommand{\algorithmicrequire}{\textbf{Entrada:}}
@@ -27,7 +32,7 @@
 \renewcommand{\algorithmicthen}{\textbf{entonces}}
 \renewcommand{\algorithmicelse}{\textbf{si no}}
 \renewcommand{\algorithmicreturn}{\textbf{devolver}}
-\algrenewcommand{\algorithmiccomment}[1]{\hfill\makebox[0pt][r]{\color{gray!70}// #1}}
+\algrenewcommand{\algorithmiccomment}[1]{\hfill\makebox[0pt][r]{\color{gray}// #1}}
 \floatname{algorithm}{Algoritmo}
 
 \addto\captionsspanish{%
@@ -45,10 +50,15 @@
 \renewcommand{\floatpagefraction}{0.8}
 \tolerance=2000
 
-\hypersetup{pdftitle={UPSpotify (Lirify): Búsqueda y recomendación musical multilingüe mediante modelo coseno TF-IDF, embeddings Qwen3 y reconocimiento de voz},
-pdfauthor={José Guallasamin, David Cruz},
-pdfsubject={Recuperación de información musical, TF-IDF, embeddings densos, reconocimiento de voz},
-colorlinks=true,linkcolor=black,citecolor=black,urlcolor=blue!55!black}
+\hypersetup{
+  pdftitle={UPSpotify (Lirify): Búsqueda y recomendación musical multilingüe mediante modelo coseno TF-IDF, embeddings Qwen3 y reconocimiento de voz},
+  pdfauthor={Andrés Sebastián Castro Montenegro, David Alejandro Cruz Palacios, Elvis Paul Garcia Acevedo, Jose Esteban Guallasamin Cevallos, Naim Andre Michelena Andrade},
+  pdfsubject={Recuperación de información musical, TF-IDF, embeddings LLM, reconocimiento de voz},
+  colorlinks=true,
+  linkcolor=black,
+  citecolor=black,
+  urlcolor=blue
+}
 
 \begin{document}
 \sloppy
@@ -57,39 +67,45 @@ colorlinks=true,linkcolor=black,citecolor=black,urlcolor=blue!55!black}
 mediante modelo coseno TF--IDF, \emph{embeddings} Qwen3 y reconocimiento de voz}
 \titlerunning{UPSpotify: Búsqueda y recomendación musical por letras}
 
-% Completar con los demás integrantes del grupo si corresponde
-\author{José Guallasamin \and David Cruz}
-\authorrunning{J. Guallasamin, D. Cruz}
+\author{Andrés Sebastián Castro Montenegro \and
+David Alejandro Cruz Palacios \and
+Elvis Paul Garcia Acevedo \and
+Jose Esteban Guallasamin Cevallos \and
+Naim Andre Michelena Andrade}
+\authorrunning{A. S. Castro Montenegro et al.}
 
-\institute{Carrera de Ciencias de la Computación, Universidad Politécnica Salesiana, Ecuador}
+\institute{Facultad de Ingeniería, Carrera de Ingeniería en Ciencias de la Computación,\\
+Universidad Politécnica Salesiana, Ecuador\\
+\email{\{acastrom4,dcruzp5,egarciaa5,jguallasaminc,nmichelena\}@est.ups.edu.ec}}
 
 \maketitle
 
 \begin{abstract}
-Este trabajo presenta UPSpotify (Lirify), un sistema web inteligente de búsqueda y recomendación de canciones basado en el contenido lírico multilingüe. La arquitectura separa la indexación local acelerada por GPU de un servicio web en la nube de solo lectura desplegado en Google Cloud Run. Para la construcción del catálogo propio se recolectaron pistas mediante \texttt{yt-dlp} y nueve proveedores externos de letras, aplicando limpieza de marcas LRC, detección de idioma por línea, eliminación de palabras vacías en once lenguas y lematización Snowball. El sistema implementa un motor dual de recuperación que combina un modelo vectorial clásico TF--IDF con similitud coseno y una representación densa neuronal mediante Qwen3-Embedding-0.6B de 1024 dimensiones almacenada en Qdrant Cloud y MongoDB Atlas. Ante una consulta textual o dictada por voz (Web Speech API y respaldo Whisper), UPSpotify retorna las diez canciones más similares con un fragmento de letra resaltado y tres recomendaciones disjuntas por cada resultado mediante una métrica ponderada de letra, título y artista. En evaluación sobre hardware de consumo, la codificación en frío de 1\,259 canciones tomó 213,4\,s (5,90 canciones/s) con 1,67\,GiB de VRAM y la ingesta continua publicó 4\,943 canciones en 27 lotes, alcanzando un catálogo superior a 7\,600 pistas. La fusión de instrucciones asimétricas en Qwen3 alcanzó rango@1 en consultas descriptivas y bilingües frente al modelo léxico puro.
+Este trabajo presenta UPSpotify (Lirify), un sistema web inteligente de búsqueda y recomendación de canciones basado en contenido lírico multilingüe. La arquitectura separa la indexación local acelerada por GPU de un servicio web en la nube de solo lectura desplegado en Google Cloud Run. Para construir el catálogo propio se recolectaron pistas mediante \texttt{yt-dlp} y nueve proveedores externos de letras, aplicando limpieza de marcas LRC, detección de idioma por línea, eliminación de palabras vacías en once lenguas y lematización Snowball. El sistema implementa un motor dual de recuperación seleccionable: un modelo vectorial clásico TF--IDF disperso con similitud coseno y una representación semántica neuronal mediante Qwen3-Embedding-0.6B de 1024 dimensiones almacenada en Qdrant Cloud y MongoDB Atlas. Ante una consulta textual o dictada por voz (Web Speech API y respaldo Whisper), UPSpotify retorna las diez canciones más similares con un fragmento de letra resaltado y tres recomendaciones disjuntas por cada resultado mediante una métrica ponderada de letra, título y artista. En evaluación sobre hardware de consumo, la codificación en frío de 1\,259 canciones tomó 213,4\,s (5,90 canciones/s) con 1,67\,GiB de VRAM y la ingesta continua publicó 4\,943 canciones en 27 lotes, alcanzando un catálogo superior a 7\,600 pistas. La fusión de instrucciones asimétricas en Qwen3 alcanzó rango@1 en consultas descriptivas y bilingües frente al modelo léxico puro.
+
 \keywords{recuperación de información \and similitud coseno \and TF--IDF \and \emph{embeddings} LLM \and recomendación musical \and reconocimiento de voz \and Qdrant \and MongoDB Atlas.}
 \end{abstract}
 
 \section{Introducción}
 
-La búsqueda musical convencional depende casi exclusivamente de metadatos estructurados como el título de la pista o el nombre del intérprete. Sin embargo, los usuarios suelen recordar fragmentos de una letra, una emoción o una situación descrita en la canción, muchas veces con errores de transcripción o en otro idioma. UPSpotify (desarrollado sobre el proyecto Lirify) aborda este problema mediante un buscador web desplegado en servidor que responde consultas en lenguaje natural sobre un catálogo propio y multilingüe de letras.
+La búsqueda musical convencional depende casi exclusivamente de metadatos estructurados como el título de la pista o el nombre del intérprete. Sin embargo, los usuarios suelen recordar únicamente fragmentos de una letra, una emoción o una situación descrita en la canción, muchas veces con errores de transcripción o en otro idioma. UPSpotify (implementado sobre la plataforma Lirify) aborda este problema mediante un buscador web alojado en servidor que responde consultas en lenguaje natural sobre un catálogo propio y multilingüe de letras.
 
-El diseño del sistema responde a dos requisitos complementarios. Por un lado, ofrece el modelo vectorial clásico basado en TF--IDF y similitud coseno para devolver las diez canciones más cercanas junto con tres recomendaciones diferentes al \emph{top} 10 por cada resultado. Por otro lado, incorpora un motor semántico basado en \emph{embeddings} densos de un modelo de lenguaje (Qwen3-Embedding-0.6B) y entrada por voz mediante reconocimiento de habla, permitiendo búsquedas por fragmentos hablados o consultas descriptivas.
+El diseño del sistema satisface dos requisitos fundamentales. Por un lado, implementa el modelo vectorial clásico basado en TF--IDF y similitud coseno para devolver el \emph{top} 10 de canciones más cercanas junto con un fragmento textual coincidente y tres recomendaciones estrictamente disjuntas del \emph{top} 10 por cada resultado. Por otro lado, incorpora un motor semántico basado en \emph{embeddings} densos generados por un modelo de lenguaje (Qwen3-Embedding-0.6B) y entrada por voz mediante reconocimiento automático del habla, permitiendo búsquedas por fragmentos dictados o consultas descriptivas.
 
-Para operar sin costes elevados de servidor, el proyecto separa las responsabilidades en dos mitades desacopladas por un contador monótono de revisión (\texttt{index\_stats.revision}). La indexación masiva corre en un portátil con GPU de consumo (4\,GB de VRAM), mientras que la nube sirve la interfaz web Astro, la API FastAPI/gRPC y las consultas vectoriales con latencia baja y alta disponibilidad.
+Para operar sin costes elevados de servidor, la arquitectura separa las responsabilidades en dos mitades desacopladas mediante un contador monótono de revisión (\texttt{index\_stats.revision}). La indexación masiva se ejecuta en un equipo portátil con GPU de consumo (4\,GB de VRAM), mientras que la nube atiende la interfaz web Astro, la API FastAPI/gRPC y las consultas vectoriales con baja latencia y alta disponibilidad.
 
-\section{Trabajo relacionado}\label{sec:relacionado}
+\subsection{Estado del arte}
 
 \paragraph{Recuperación de información clásica.}
-El índice invertido y la ponderación de términos constituyen la base de la recuperación léxica. Salton y Buckley sistematizaron las variantes de ponderación TF--IDF y demostraron la eficacia del producto entre frecuencia del término e inversa de la frecuencia documental \cite{salton1988term}. Manning, Raghavan y Schütze formalizaron el índice invertido con posiciones y el modelo vectorial con similitud coseno \cite{manning2008ir}, y Robertson y Zaragoza consolidaron el marco probabilístico BM25 \cite{robertson2009bm25}. UPSpotify implementa un motor TF--IDF disperso en memoria en la API de consulta para ejecutar el modelo coseno clásico en tiempo real.
+El índice invertido y la ponderación de términos constituyen la base de la recuperación léxica. Salton y Buckley sistematizaron las variantes de ponderación TF--IDF y demostraron la eficacia del producto entre frecuencia del término e inversa de la frecuencia documental \cite{salton1988term}. Manning, Raghavan y Schütze formalizaron el índice invertido y el modelo vectorial con similitud coseno \cite{manning2008ir}, mientras que Robertson y Zaragoza consolidaron el marco probabilístico BM25 \cite{robertson2009bm25}. UPSpotify implementa un motor TF--IDF disperso en memoria dentro de la API de consulta para ejecutar el modelo coseno clásico en tiempo real.
 
 \paragraph{Representaciones densas y búsqueda aproximada.}
-La transición desde la coincidencia exacta de términos hacia la similitud semántica pasó por las representaciones distribucionales \cite{mikolov2013word2vec}, los clasificadores lineales sobre \emph{bag-of-tricks} \cite{joulin2017fasttext} y los transformadores preentrenados \cite{devlin2019bert}. Sentence-BERT \cite{reimers2019sbert} demostró que los codificadores siameses producen vectores comparables con coseno, y la recuperación densa \cite{karpukhin2020dpr} consolidó el esquema vectorial de dos fases. Para escalar a miles de vectores con baja latencia, los grafos jerárquicos navegables de mundo pequeño (HNSW) \cite{malkov2020hnsw} y las bibliotecas optimizadas como FAISS \cite{johnson2019faiss} y las técnicas descritas en \cite{leskovec2020mining} dominan el estado del arte. UPSpotify adopta Qwen3-Embedding-0.6B \cite{qwen2025qwen3} (1024 dimensiones) y delega el índice HNSW en Qdrant Cloud.
+La transición desde la coincidencia exacta de términos hacia la similitud semántica pasó por las representaciones distribucionales \cite{mikolov2013word2vec}, los clasificadores lineales sobre \emph{bag-of-tricks} \cite{joulin2017fasttext} y los transformadores preentrenados \cite{devlin2019bert}. Sentence-BERT \cite{reimers2019sbert} demostró que los codificadores siameses producen vectores comparables mediante coseno, y la recuperación densa \cite{karpukhin2020dpr} consolidó el esquema vectorial de dos fases. Para escalar a miles de vectores con baja latencia, los grafos jerárquicos navegables de mundo pequeño (HNSW) \cite{malkov2020hnsw}, las bibliotecas optimizadas como FAISS \cite{johnson2019faiss} y las técnicas de minería a gran escala \cite{leskovec2020mining} dominan el estado del arte. UPSpotify adopta Qwen3-Embedding-0.6B \cite{qwen2025qwen3} (1024 dimensiones) y delega el índice HNSW en Qdrant Cloud.
 
-\paragraph{Letras y reconocimiento de voz.}
-La recuperación musical se ha estudiado ampliamente desde el audio \cite{muller2015fmp} y desde metadatos \cite{knees2016music}. Las letras aportan señal semántica directa, pero introducen ruido de origen (marcas LRC, traducciones y multilingüismo). Para la consulta por fragmento hablado, los modelos de reconocimiento automático del habla entrenados con supervisión débil a gran escala como Whisper \cite{radford2023whisper} permiten transcribir audio multilingüe con ruido de fondo directamente hacia la consulta textual.
+\paragraph{Letras musicales y reconocimiento de voz.}
+La recuperación musical se ha abordado tradicionalmente desde el análisis de señal de audio \cite{muller2015fmp} y desde metadatos comunitarios \cite{knees2016music}. Las letras aportan señal semántica directa, pero introducen ruido de origen (marcas LRC, caracteres especiales y multilingüismo). Para habilitar consultas a partir de fragmentos hablados o cantados, los modelos de reconocimiento automático del habla entrenados con supervisión débil a gran escala como Whisper \cite{radford2023whisper} permiten transcribir audio multilingüe con ruido de fondo directamente hacia la consulta textual.
 
-\section{Materiales y métodos}\label{sec:metodos}
+\section{Materiales y Métodos}\label{sec:metodos}
 
 \subsection{Arquitectura general y límite del sistema}\label{sec:contexto}
 
@@ -102,9 +118,9 @@ El sistema consta de dos pilas independientes que comparten un contrato gRPC (\t
 \label{fig:contexto}
 \end{figure}
 
-\subsection{Construcción del dataset e indexación por lotes}
+\subsection{Construcción del dataset propio e indexación por lotes}
 
-La ingesta (\texttt{ingest.py}) valida URLs públicas de listas o canciones individuales de YouTube, extrae identificadores con \texttt{yt-dlp} y consulta en cascada una cadena de nueve proveedores de letras (\emph{Boidu, Unison, LyricsPlus, LRCLIB, LRCLIB Search, YouTube Music, Netease, QQ Music} y \emph{Kugou}). Las pistas sin letra o duplicadas se descartan. Cada 200 canciones nuevas (\texttt{PUBLISH\_BATCH\_SIZE=200}), el flujo de la Fig.~\ref{fig:flujo} invoca al motor de indexación (\texttt{core.py}, Fig.~\ref{fig:core}), que limpia marcas LRC, detecta idiomas por línea con \emph{lingua} (confianza $\geq 0,65$), normaliza conservando tildes, elimina palabras vacías de once idiomas, lematiza con Snowball y construye el índice invertido.
+La etapa de ingesta (\texttt{ingest.py}) valida URLs públicas de listas o canciones individuales de YouTube, extrae identificadores con \texttt{yt-dlp} y consulta en cascada nueve proveedores de letras (\emph{Boidu, Unison, LyricsPlus, LRCLIB, LRCLIB Search, YouTube Music, Netease, QQ Music} y \emph{Kugou}). Las pistas sin letra o duplicadas se descartan. Cada 200 canciones nuevas (\texttt{PUBLISH\_BATCH\_SIZE=200}), el flujo de la Fig.~\ref{fig:flujo} invoca al motor de indexación (\texttt{core.py}, Fig.~\ref{fig:core}), que limpia marcas LRC, detecta idiomas por línea con \emph{lingua} (confianza $\geq 0{,}65$), normaliza conservando tildes, elimina palabras vacías de once idiomas, lematiza con Snowball y construye el índice invertido.
 
 \begin{figure}[tb]
 \centering
@@ -127,7 +143,7 @@ La ingesta (\texttt{ingest.py}) valida URLs públicas de listas o canciones indi
 \label{fig:core}
 \end{figure}
 
-Los Algoritmos~\ref{alg:indexar}, \ref{alg:codificar} y \ref{alg:publicar} formalizan la deduplicación por \texttt{video\_id}, la codificación con caché SQLite y reducción dinámica de lote ante falta de memoria CUDA, y la publicación hacia Atlas y Qdrant. En el Algoritmo~\ref{alg:publicar}, \texttt{songs.videoId} se crea como índice único para garantizar idempotencia, mientras que \texttt{songs.language} se crea como índice secundario no único para filtrado por idioma.
+Los Algoritmos~\ref{alg:indexar}, \ref{alg:codificar} y \ref{alg:publicar} formalizan la deduplicación por \texttt{video\_id}, la codificación con caché SQLite y reducción dinámica de lote ante falta de memoria CUDA, y la publicación hacia Atlas y Qdrant. En el Algoritmo~\ref{alg:publicar}, \texttt{songs.videoId} se crea como índice único para garantizar idempotencia, mientras que \texttt{songs.language} actúa como índice secundario para filtrado por idioma.
 
 \begin{algorithm}[htb]
 \caption{\texttt{indexar\_canciones}: deduplicación, alta e invalidación}
@@ -203,16 +219,16 @@ Los Algoritmos~\ref{alg:indexar}, \ref{alg:codificar} y \ref{alg:publicar} forma
 
 En el servicio en la nube (\texttt{services/api}), UPSpotify expone un motor seleccionable por el usuario (\texttt{mode=tfidf|llm}):
 \begin{enumerate}
-\item \textbf{Modelo coseno vectorial TF--IDF (\texttt{tfidf\_engine.py}):} construye un índice invertido disperso en memoria con peso sublineal $\mathrm{tf}_{t,d} = 1 + \log_{10}(f_{t,d})$, $\mathrm{idf}_t = \log_{10}((N+1)/(\mathrm{df}_t+1)) + 1$ y normalización $L_2$.
+\item \textbf{Modelo coseno vectorial TF--IDF (\texttt{tfidf\_engine.py}):} construye un índice invertido disperso en memoria con ponderación sublineal $\mathrm{tf}_{t,d} = 1 + \log_{10}(f_{t,d})$, $\mathrm{idf}_t = \log_{10}((N+1)/(\mathrm{df}_t+1)) + 1$ y normalización $L_2$.
 \item \textbf{Modelo semántico con LLM (Qwen3-Embedding-0.6B):} debido a que Qwen3 es asimétrico e instruido, los documentos se almacenan sin prefijo y cada consulta se codifica en paralelo mediante Cloudflare Workers AI con dos tareas (\emph{fragmento de letra} y \emph{relevancia ordenada}), fusionando por máximo.
 \end{enumerate}
 
 En ambos modos, el puntaje final acotado a $[0,1]$ combina similitud de letra, título y artista mediante:
 \begin{equation}
-\mathrm{score}(q, s) = 0{,}85\,\cos\big(E(q), E(s)\big) + 0{,}10\,J\big(T(q), T(\mathrm{título}_s)\big) + 0{,}05\,J\big(T(q), T(\mathrm{artista}_s)\big),
+\mathrm{score}(q, s) = 0{,}85\,\cos(E(q), E(s)) + 0{,}10\,J(T(q), T(\text{título}_s)) + 0{,}05\,J(T(q), T(\text{artista}_s)),
 \label{eq:scoring}
 \end{equation}
-donde $J(\cdot,\cdot)$ denota la similitud de Jaccard sobre tokens normalizados. El Algoritmo~\ref{alg:busqueda} garantiza que las 3 recomendaciones de cada canción en el \emph{top} 10 sean estrictamente disjuntas del conjunto de resultados principales y muestren siempre un fragmento de letra extraído o de respaldo. Para el reconocimiento de voz, la interfaz web integra Web Speech API con dictado continuo y un endpoint \texttt{POST /api/player/transcribe} respaldado por Whisper (\texttt{@cf/openai/whisper}) para clips de audio. Además, la importación web de canciones individuales cuenta con deduplicación $O(1)$, semáforo de concurrencia, límite de tasa por IP y cuota diaria para prevenir saturación.
+donde $J(\cdot,\cdot)$ denota la similitud de Jaccard sobre tokens normalizados. El Algoritmo~\ref{alg:busqueda} garantiza que las 3 recomendaciones de cada canción en el \emph{top} 10 sean estrictamente disjuntas del conjunto de resultados principales y muestren siempre un fragmento de letra extraído o de respaldo. Para el reconocimiento de voz, la interfaz web integra Web Speech API con dictado continuo y el endpoint \texttt{POST /api/player/transcribe} respaldado por Whisper (\texttt{@cf/openai/whisper}) para clips de audio. Además, la importación web de canciones individuales incorpora deduplicación $O(1)$, semáforo de concurrencia, límite de tasa por IP y cuota diaria para evitar saturación del servidor.
 
 \begin{algorithm}[htb]
 \caption{\texttt{course\_search}: Top 10, fragmentos y 3 recomendaciones disjuntas}
@@ -231,9 +247,9 @@ donde $J(\cdot,\cdot)$ denota la similitud de Jaccard sobre tokens normalizados.
 \end{algorithmic}
 \end{algorithm}
 
-\subsection{Materiales}
+\subsection{Hardware y Software}
 
-La Tabla~\ref{tab:materiales} resume el entorno de hardware local, el despliegue en Google Cloud Run y los hiperparámetros efectivos empleados en las pruebas.
+La Tabla~\ref{tab:materiales} resume el entorno de hardware local, la infraestructura en la nube y los hiperparámetros efectivos empleados en las pruebas.
 
 \begin{table}[t]
 \caption{Materiales y configuración del sistema UPSpotify (Lirify).}
@@ -251,12 +267,12 @@ Embeddings & Qwen3-Embedding-0.6B (1024 dims, coseno), \texttt{float16}, lote 4 
 Nube & Google Cloud Run (\texttt{us-central1}), Astro SSR + FastAPI/gRPC \\
 Inferencia consulta & Cloudflare Workers AI (\texttt{@cf/qwen/qwen3-embedding-0.6b}, Whisper) \\
 Almacenes & MongoDB Atlas M0 (\texttt{lirify.songs}) + Qdrant Cloud (\texttt{lirify\_lyrics\_qwen3}) \\
-Procesamiento texto & Snowball (\texttt{nltk}), \emph{lingua} ($\geq 0,65$), TF--IDF disperso en RAM \\
+Procesamiento texto & Snowball (\texttt{nltk}), \emph{lingua} ($\geq 0{,}65$), TF--IDF disperso en RAM \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-\section{Experimentos y resultados}\label{sec:experimentos}
+\section{Experimentos}\label{sec:experimentos}
 
 \subsection{Rendimiento de indexación y publicación por lotes}
 
@@ -309,17 +325,17 @@ Consulta $\rightarrow$ Canción objetivo & Sin \emph{instruct} & Tarea fragmento
 \end{tabularx}
 \end{table}
 
-En pruebas en vivo sobre el endpoint \texttt{/api/player/course-search} para la consulta \emph{``Vivo por amarte''}, el sistema retornó 10 resultados con 3 recomendaciones cada uno y cero solapamiento con el \emph{top} 10, además de habilitar el cambio instantáneo al motor clásico TF--IDF disperso desde la misma interfaz web UPSpotify.
+En pruebas en vivo sobre el endpoint \texttt{/api/player/course-search} para la consulta \emph{``Vivo por amarte''}, el sistema retornó 10 resultados con 3 recomendaciones cada uno y cero solapamiento con el \emph{top} 10, además de permitir el cambio instantáneo al motor clásico TF--IDF disperso desde la interfaz web UPSpotify y la importación individual de pistas con sincronización LRC.
 
 \subsection{Amenazas a la validez}
 
 Las mediciones de ingesta dependen del enlace de red local y de la disponibilidad temporal de nueve proveedores externos. El consumo de VRAM reportado proviene del muestreo periódico de \texttt{nvidia-smi} y constituye una cota inferior. La evaluación de relevancia en la nube se realizó sobre consultas de prueba representativas; una validación formal con juicios humanos anotados a gran escala queda planteada como trabajo inmediato mediante el script \texttt{eval\_retrieval.py}.
 
-\section{Conclusiones y trabajo futuro}\label{sec:conclusiones}
+\section{Conclusiones y Prospectivas}\label{sec:conclusiones}
 
 UPSpotify (Lirify) demuestra la viabilidad de construir y desplegar un buscador y recomendador musical multilingüe por letras combinando indexación incremental en hardware de consumo, un modelo vectorial clásico TF--IDF disperso, \emph{embeddings} densos Qwen3 en Qdrant Cloud y entrada por voz. La publicación por lotes de 200 pistas y la caché SQLite absorben la latencia de los proveedores externos, mientras que el desacoplamiento por revisión mantiene el servicio web estable, seguro y explicable.
 
-Como líneas de trabajo futuro se propone: (i) ampliar la evaluación cuantitativa con métricas Precision@10, MRR y NDCG@10 sobre un conjunto de consultas anotado por múltiples evaluadores; (ii) incorporar agrupamiento semántico (\emph{clustering}) sobre los vectores Qwen3 para generar listas temáticas automáticas por estado de ánimo; y (iii) sustituir la reconstrucción completa de matrices locales TF--IDF en \texttt{core.py} por actualizaciones incrementales.
+Como prospectivas se propone: (i) ampliar la evaluación cuantitativa con métricas Precision@10, MRR y NDCG@10 sobre un conjunto de consultas anotado por múltiples evaluadores; (ii) incorporar agrupamiento semántico (\emph{clustering}) sobre los vectores Qwen3 para generar listas temáticas automáticas por estado de ánimo; y (iii) sustituir la reconstrucción completa de matrices locales TF--IDF en \texttt{core.py} por actualizaciones incrementales.
 
 \bibliographystyle{splncs04}
 \bibliography{referencias}
