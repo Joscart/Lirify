@@ -73,7 +73,9 @@ services:
         condition: service_completed_successfully
     volumes:
       - ./scripts/migrate_json_to_mongo.py:/scripts/migrate_json_to_mongo.py:ro
-      - ./data/songs.json:/legacy/songs.json:ro
+      # Optional demo catalogue. data/ is not tracked: with no songs.json here
+      # the seed inserts nothing and the stack still starts.
+      - ./data:/legacy:ro
     command: ["python", "/scripts/migrate_json_to_mongo.py", "--data-dir", "/legacy", "--seed-local"]
     restart: "no"
 

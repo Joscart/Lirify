@@ -29,6 +29,9 @@ secrets/
 # --- local model assets (downloaded by scripts/local/fetch_qwen3_embedding.sh)
 models/
 
+# --- legacy scraped corpus: not tracked, not shipped (see AGENTS.md) --------
+data/
+
 # Keep the dependency lock files and generated contracts committed:
 !infra/.terraform.lock.hcl
 !infra/bootstrap/.terraform.lock.hcl
