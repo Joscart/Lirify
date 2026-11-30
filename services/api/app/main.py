@@ -759,9 +759,3 @@ async def _shutdown() -> None:
 from player_api import build_router as _build_player_router
 
 app.include_router(_build_player_router(lambda: STATE, search, recommend, song_meta))
-
-
-def refresh_loop(stop: Callable[[], bool]) -> None:
-    while not stop():
-        time.sleep(max(REFRESH_SECONDS, 5))
-        ensure_fresh_index(force=True)

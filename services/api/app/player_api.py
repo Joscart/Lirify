@@ -1036,164 +1036,20 @@ def build_router(
             ],
         }
 
-    # -- streaming -------------------------------------------------------------
-
-    def _resolve(video_id: str, kind: str) -> Dict[str, Any]:
-        if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id or ""):
-            raise HTTPException(400, "Invalid video id")
-        key = (video_id, kind)
-        cached = STREAM_CACHE.get(key)
-        if cached and cached.get("expires_at", 0) > time.time():
-            return cached
-        with STREAM_LOCKS_GUARD:
-            lock = STREAM_LOCKS.setdefault(key, threading.Lock())
-        with lock:
-            cached = STREAM_CACHE.get(key)
-            if cached and cached.get("expires_at", 0) > time.time():
-                return cached
-            if kind == "video":
-                fmt = "22/18/best[height<=720][ext=mp4]/best"
-            else:
-                fmt = "bestaudio[ext=m4a]/bestaudio"
-            cmd = [
-                YTDLP,
-                "-f",
-                fmt,
-                "-g",
-                "--no-warnings",
-                "--no-cache-dir",
-                "--no-playlist",
-                "--print",
-                "%(duration)s",
-                f"https://www.youtube.com/watch?v={video_id}",
-            ]
-            try:
-                proc = subprocess.run(
-                    cmd, capture_output=True, text=True, timeout=90
-                )
-            except subprocess.TimeoutExpired:
-                raise HTTPException(504, "Media resolver timed out")
-            lines = [line.strip() for line in proc.stdout.splitlines() if line.strip()]
-            url = next(
-                (line for line in reversed(lines) if line.startswith("http")), ""
-            )
-            if proc.returncode != 0 or not url:
-                detail = (proc.stderr or "yt-dlp could not resolve this video")[-400:]
-                raise HTTPException(502, f"Media resolution failed: {detail}")
-            duration = 0.0
-            for line in lines:
-                try:
-                    duration = float(line)
-                    break
-                except ValueError:
-                    continue
-            if duration:
-                DURATIONS[video_id] = duration
-                _save_media_duration(video_id, duration)
-            payload = {
-                "video_id": video_id,
-                "kind": kind,
-                "url": url,
-                "proxy_url": f"/api/player/proxy/{video_id}?kind={kind}",
-                "expires_at": time.time() + STREAM_TTL,
-                "duration": duration,
-                "resolver": "yt-dlp",
-            }
-            STREAM_CACHE[key] = payload
-            return payload
+    # -- streaming (client-side YouTube IFrame; server-side proxy retired) ---
 
     @router.get("/stream/{video_id}")
     def stream(video_id: str, kind: str = "audio", probe: int = 0):
-        try:
-            payload = dict(_resolve(video_id, "video" if kind == "video" else "audio"))
-        except HTTPException as exc:
-            if probe:
-                return {
-                    "video_id": video_id,
-                    "kind": kind,
-                    "available": False,
-                    "error": exc.detail,
-                }
-            raise
-        payload.pop("url", None)  # the browser uses the proxy; URLs stay server-side
-        payload["available"] = True
-        return payload
-
-    def _open_upstream(video_id: str, kind: str, range_header: str, retry: bool = True):
-        payload = _resolve(video_id, kind)
-        headers = {"User-Agent": UA}
-        if range_header:
-            headers["Range"] = range_header
-        response = requests.get(
-            payload["url"],
-            headers=headers,
-            stream=True,
-            timeout=(15, 60),
-            allow_redirects=True,
+        raise HTTPException(
+            410,
+            "Server-side media resolution is retired; playback runs client-side via YouTube IFrame.",
         )
-        if response.status_code in (403, 410) and retry:
-            response.close()
-            STREAM_CACHE.pop((video_id, kind), None)
-            return _open_upstream(video_id, kind, range_header, retry=False)
-        return response
 
     @router.api_route("/proxy/{video_id}", methods=["GET", "HEAD"])
     def proxy(video_id: str, request: Request, kind: str = "audio"):
-        kind = "video" if kind == "video" else "audio"
-        upstream = _open_upstream(video_id, kind, request.headers.get("range", ""))
-        if upstream.status_code >= 400:
-            try:
-                upstream.close()
-            except Exception:
-                pass
-            raise HTTPException(502, f"Upstream media returned {upstream.status_code}")
-
-        passthrough = {}
-        for header in (
-            "content-range",
-            "accept-ranges",
-            "etag",
-            "last-modified",
-        ):
-            value = upstream.headers.get(header)
-            if value:
-                passthrough[header] = value
-        content_length = upstream.headers.get("content-length")
-        if content_length:
-            passthrough["content-length"] = content_length
-
-        media_type = upstream.headers.get(
-            "content-type", "video/mp4" if kind == "video" else "audio/mp4"
-        )
-        passthrough.setdefault("accept-ranges", "bytes")
-        # Byte ranges are stable for a resolved URL, and caching lets the browser
-        # preload the next track for a near-gapless transition. The URL itself is
-        # refreshed server-side long before this window expires.
-        passthrough["cache-control"] = "private, max-age=600"
-
-        if request.method == "HEAD":
-            try:
-                upstream.close()
-            except Exception:
-                pass
-            return JSONResponse({}, status_code=upstream.status_code, headers=passthrough)
-
-        def chunks():
-            try:
-                for chunk in upstream.iter_content(chunk_size=128 * 1024):
-                    if chunk:
-                        yield chunk
-            finally:
-                try:
-                    upstream.close()
-                except Exception:
-                    pass
-
-        return StreamingResponse(
-            chunks(),
-            status_code=upstream.status_code,
-            headers=passthrough,
-            media_type=media_type,
+        raise HTTPException(
+            410,
+            "Server-side media proxy is retired; playback runs client-side via YouTube IFrame.",
         )
 
     # -- playback session (server-tracked clock) --------------------------------
