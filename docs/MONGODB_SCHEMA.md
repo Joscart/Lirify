@@ -142,7 +142,7 @@ transient. An M0 cluster is comfortably large for several thousand tracks.
   "lyrics_tokens": 138294,
   "languages": {"en": 377, "es": 35},
   "detected_languages": {"en": 390, "es": 48, "fr": 6},
-  "backends": {"limusic": 260, "boidu": 152},
+  "backends": {"lrclib": 260, "boidu": 152},
   "embedding_model": "Qwen/Qwen3-Embedding-0.6B",
   "embedding_dim": 1024,
   "embedding_provider": "sentence-transformers"

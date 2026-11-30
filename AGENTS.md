@@ -68,7 +68,7 @@ its banner before following it.
   `buscar()`, `recomendar()`, `estadisticas()`, `publicar()`.
 - `services/local-indexer/ingest.py` is the only scraper (`yt-dlp`, noembed,
   `langdetect` for the primary `language`); `lyrics_sources.py` holds the
-  provider chain (`PROVIDERS`, ten entries, Limusic first). Add or reorder
+  provider chain (`PROVIDERS`, nine entries). Add or reorder
   providers there, not in `ingest.py`. Two detectors coexist: `language` is
   langdetect's whole-song guess, `languages` is `core.detectar_idiomas()`
   (`lingua`, per line), so the two fields can disagree.
@@ -170,9 +170,10 @@ its banner before following it.
 - Embeddings use a persistent SQLite cache (`EMBEDDING_CACHE_DIR`, compose:
   `/data/embedding-cache`) keyed by model + token cap + text hash, so republish
   and reset only encode new or changed lyrics.
-- `data/` is legacy **except `data/songs.json`**, which the `seed-catalogue`
-  service mounts; nothing else reads that directory. Do not reintroduce file I/O
-  in the cloud API. `models/` is gitignored and unused.
+- `data/` is gitignored and **no longer tracked**: nothing in a fresh clone
+  reads it. A local `data/songs.json` still feeds the optional `seed-catalogue`
+  service in the local-db overlay; without it the seed is simply empty. Do not
+  reintroduce file I/O in the cloud API. `models/` is gitignored and unused.
 - `services/api/app/qwen_tokenizer.py` is dead code: not imported anywhere.
 - MongoDB is configured by **connection string only**: `MONGODB_URI` (alias
   `MONGO_URI`) for the API, `MONGO_ROOT_URI` for `db-init`; the database name

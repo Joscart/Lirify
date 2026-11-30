@@ -20,7 +20,10 @@ class CatalogueSeedTests(unittest.TestCase):
         self.assertEqual(update["$setOnInsert"]["createdAt"], 42)
 
     def test_bundled_catalogue_can_be_seeded(self):
-        songs = json.loads((ROOT / "data/songs.json").read_text(encoding="utf-8"))
+        songs_path = ROOT / "data/songs.json"
+        if not songs_path.exists():
+            self.skipTest("no local data/songs.json (data/ is not tracked)")
+        songs = json.loads(songs_path.read_text(encoding="utf-8"))
         updates = [migration.song_update(song, 42, True) for song in songs]
         self.assertTrue(all(updates))
         self.assertEqual(len({doc["$setOnInsert"]["videoId"] for doc in updates}), len(songs))

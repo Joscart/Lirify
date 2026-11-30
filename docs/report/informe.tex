@@ -76,7 +76,7 @@ detección de idioma por línea, tokenización, palabras vacías y lematización
 mantiene un índice invertido con posiciones y matrices TF--IDF en memoria, y
 calcula un vector denso de 1024 dimensiones con Qwen3-Embedding-0.6B sobre una
 GPU de 4\,GB. La ingesta resuelve listas con \texttt{yt-dlp}, pide la letra a
-diez proveedores y descarta lo que no tiene letra o ya estaba indexado. Cada 200
+nueve proveedores y descarta lo que no tiene letra o ya estaba indexado. Cada 200
 canciones nuevas se publica un lote: \emph{upsert} de documentos en MongoDB
 Atlas, \emph{upsert} de vectores en Qdrant Cloud e incremento de un contador de
 revisión que el servicio de consulta sondea para recargar el catálogo sin

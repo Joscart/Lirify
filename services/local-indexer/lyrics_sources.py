@@ -1,8 +1,9 @@
-"""Lyrics providers mirrored from Limusic.
+"""Lyrics providers for the local indexer.
 
-Order matches Limusic's default: Limusic, Boidu, Unison, LyricsPlus, LRCLIB,
-YouTube Music, Netease, QQ Music and Kugou. Every provider is best-effort: a
-failure or a missing song simply falls through to the next source.
+Order (Boidu, Unison, LyricsPlus, LRCLIB, YouTube Music, Netease, QQ Music,
+Kugou) is a hit-rate and latency choice, not a correctness one: every provider
+is best-effort and a failure or a missing song simply falls through to the next
+source. Each service is queried only for the tracks being indexed.
 """
 
 import base64
@@ -13,7 +14,10 @@ from typing import Any, Callable, Optional
 
 import requests
 
-UA = "Lirify v1.0 (https://github.com/SimoHypers/limusic)"
+# Providers ask clients to identify themselves so they know who to contact.
+# Keep this pointed at Lirify: the header travels to every service below, and a
+# shared or borrowed identity gets third parties throttled on our behalf.
+UA = "Lirify v1.0 (https://github.com/Joscart/Lirify)"
 TIMEOUT = 8
 
 
@@ -118,20 +122,6 @@ def lyrics_to_text(raw: Any) -> str:
 
 def _first_line(raw: Any) -> str:
     return lyrics_to_text(raw)
-
-
-def _limusic(track: str, artist: str, video_id: str, **_: Any) -> Optional[str]:
-    if not video_id:
-        return None
-    r = requests.get(
-        f"https://lyrics.limusic.app/v1/lyrics/{video_id}",
-        headers=_headers(),
-        timeout=6,
-    )
-    if r.status_code == 404:
-        return None
-    r.raise_for_status()
-    return json.dumps(r.json().get("lines") or [], ensure_ascii=False)
 
 
 def _boidu(
@@ -405,7 +395,6 @@ def _kugou(
 
 
 PROVIDERS: list[tuple[str, Callable[..., Optional[str]]]] = [
-    ("limusic", _limusic),
     ("boidu", _boidu),
     ("unison", _unison),
     ("lyricsplus", _lyricsplus),
