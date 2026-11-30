@@ -38,6 +38,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
     response = await fetch(url, {
+      cache: "no-store",
       ...init,
       headers: { Accept: "application/json", ...(init?.headers || {}) },
     });
