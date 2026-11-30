@@ -27,6 +27,8 @@ export interface Track {
   lines?: number;
   match?: number;
   score?: number;
+  /** Exact normalized title match (pinned at 100 %). */
+  exact?: boolean;
   /** Weighted comparison components returned by the backend. */
   lyrics_similarity?: number;
   name_similarity?: number;

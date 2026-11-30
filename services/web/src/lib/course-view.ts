@@ -7,6 +7,9 @@ import type { CourseSearchPayload, Track } from "./types";
 
 /** Tooltip with the weighted comparison behind a percentage. */
 function scoreBreakdown(track: Track, prefix?: string): string {
+  if (track.exact) {
+    return text("Coincidencia exacta de título (100 %)", "Exact title match (100 %)");
+  }
   if (typeof track.lyrics_similarity !== "number") {
     return text(
       "Similitud léxica entre la consulta y la letra",

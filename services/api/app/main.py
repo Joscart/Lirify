@@ -12,6 +12,7 @@ import os
 import re
 import threading
 import time
+import unicodedata
 from collections.abc import Callable, Iterable
 from typing import Any
 
@@ -347,6 +348,13 @@ def _query_vectors(texto: str) -> list[list[float]]:
     return vectors
 
 
+def _norm_phrase(value: str) -> str:
+    """Case/accent-insensitive words, for exact title matching."""
+    folded = unicodedata.normalize("NFKD", (value or "").casefold())
+    folded = "".join(char for char in folded if not unicodedata.combining(char))
+    return " ".join(re.findall(r"[^\W\d_]+", folded))
+
+
 def _summary(song: dict[str, Any], score: float) -> dict[str, Any]:
     return {
         "video_id": song["video_id"],
@@ -358,12 +366,22 @@ def _summary(song: dict[str, Any], score: float) -> dict[str, Any]:
 
 
 def search(q: str, limit: int = 20) -> dict[str, Any]:
-    """Lexical search for the player; the web UI ranks with Cloudflare Workers AI."""
+    """Hybrid search: exact title/artist matches first, then lyrics vectors."""
     ensure_fresh_index()
     query = (q or "").strip()
     limite = max(1, min(int(limit or 20), 100))
     if not query:
         return {"query": q, "results": []}
+
+    # An exact title is a perfect title match: pin it at 100 % so it cannot be
+    # buried by a weak lyrics vector. Only normalized equality counts (no
+    # substring flooding); artist matches stay on the 0.05 weight.
+    clave = _norm_phrase(query)
+    exactas = [
+        {**_summary(song, 1.0), "exact": True}
+        for song in STATE["songs"]
+        if clave and _norm_phrase(song["track"]) == clave
+    ]
 
     if QUERY_EMBEDDINGS and VECTORS.backend != "none":
         try:
@@ -403,17 +421,23 @@ def search(q: str, limit: int = 20) -> dict[str, Any]:
                     if current is None or fila["score"] > current["score"]:
                         best[song["video_id"]] = fila
             semanticos = sorted(best.values(), key=lambda row: -row["score"])
-            if semanticos:
+            if semanticos or exactas:
+                vistos = {row["video_id"] for row in exactas}
+                resultados = list(exactas)
+                for row in semanticos:
+                    if row["video_id"] in vistos:
+                        continue
+                    vistos.add(row["video_id"])
+                    resultados.append(row)
                 return {
                     "query": query,
-                    "results": semanticos[:limite],
-                    "engine": "embeddings",
+                    "results": resultados[:limite],
+                    "engine": "hybrid" if semanticos else "lexical",
                 }
         except requests.RequestException as exc:
             print(f"[lirify] query embedding failed: {exc}", flush=True)
 
     consulta = _tokens(query)
-    frase = query.lower()
     resultados: list[dict[str, Any]] = []
     for song in STATE["songs"]:
         titulo = _tokens(song["track"])

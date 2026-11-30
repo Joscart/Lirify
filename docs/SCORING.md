@@ -74,6 +74,16 @@ e.g. `"task A|task B"`; an empty value disables the instruction (plain query).
 Changing the instruction changes only the query vectors, so no reindex is
 needed. Each search costs one embedding request per task.
 
+## Exact title fast path
+
+A song whose normalized title equals the normalized query (case- and
+accent-insensitive, whole title only) is pinned at **100 %** and ranked first.
+This guarantees that typing or dictating a song name returns that song even when
+its lyrics vector happens to be weak; only equality counts, so a query like
+"amor" does not flood the list with every title that contains the word. The
+response marks these rows with `exact: true`; every other row uses the weighted
+formula above.
+
 ## Block diagram
 
 ```
@@ -109,6 +119,10 @@ function search(query, limit = 10):
     q_tokens  = tokens(query)
     q_vector  = embed(query)                    # Qwen3-Embedding-0.6B
     candidates = qdrant.search(q_vector, limit * 4)
+
+    for song in songs:
+        if normalize(song.title) == normalize(query):
+            pin song at 1.0 with exact = true
 
     results = []
     for (song, cosine) in candidates:

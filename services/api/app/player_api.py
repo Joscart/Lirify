@@ -601,6 +601,8 @@ def build_router(
                 brief[key] = float(value)
         if isinstance(result.get("weights"), dict):
             brief["weights"] = result["weights"]
+        if result.get("exact"):
+            brief["exact"] = True
         return brief
 
     def snippet_for(song: Dict[str, Any], query: str) -> str:
