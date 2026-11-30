@@ -70,8 +70,8 @@ import Icon from "./Icon.astro";
       <button class="icon-btn tiny" id="btn-mute" aria-label={text("Silenciar", "Mute")}>
         <Icon name="volume-high" size={17} />
       </button>
-      <div class="volume" id="volume" role="slider" tabindex="0" aria-label={text("Volumen", "Volume")} aria-valuemin="0" aria-valuemax="100" aria-valuenow="80">
-        <div class="volume-rail"><div class="volume-fill" id="volume-fill" style="--v: 80%"></div></div>
+      <div class="volume" id="volume" role="slider" tabindex="0" aria-label={text("Volumen", "Volume")} aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
+        <div class="volume-rail"><div class="volume-fill" id="volume-fill" style="--v: 100%"></div></div>
       </div>
     </div>
     <button class="icon-btn desktop-only" id="btn-video" aria-label={text("Ver el video musical", "Watch the music video")} data-tip="Video">

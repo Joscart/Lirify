@@ -599,11 +599,13 @@ async function renderSearch(root: HTMLElement, token: number, query: string): Pr
     showCourseLanding(root);
     const content = root.querySelector<HTMLElement>("#course-catalogue-content")!;
     try {
-      const data = await getBootstrap(true);
+      // The full bootstrap walks the whole library (artists, playlists); the
+      // landing only needs a few tracks, and /tracks answers immediately.
+      const data = await api.tracks(0, 8);
       if (token !== renderToken) return;
       content.removeAttribute("role");
-      if (data.top_tracks.length) {
-        content.replaceChildren(trackTable(data.top_tracks.slice(0, 8), "course:catalogue", data.top_tracks));
+      if (data.tracks.length) {
+        content.replaceChildren(trackTable(data.tracks, "course:catalogue", data.tracks));
       } else content.textContent = text("Todavía no hay canciones. Agrega una playlist para empezar.", "There are no songs yet. Add a playlist to get started.");
     } catch {
       if (token === renderToken) content.textContent = text("No se pudo cargar el catálogo. Recarga la página.", "Could not load the catalogue. Reload the page.");
@@ -740,10 +742,17 @@ function renderImport(root: HTMLElement, token: number): void {
 
 type LibraryTab = "tracks" | "artists" | "playlists" | "videos";
 
+function libraryCounts(data: Bootstrap): string {
+  return `${fmtCount(data.library.songs)} ${text("canciones", "songs")} · ${fmtCount(data.library.artists)} ${text("artistas", "artists")} · ${fmtCount(data.library.synced)} ${text("con letra sincronizada", "with synced lyrics")}`;
+}
+
 async function renderLibrary(root: HTMLElement, token: number, tab: LibraryTab): Promise<void> {
   skeletonView(root);
-  const data = await getBootstrap(true).catch(() => null);
-  if (!data || token !== renderToken) {
+  // The tracks tab only needs /tracks; the full bootstrap is slow on a large
+  // library, so it is loaded in the background for the header counts.
+  const bootstrapPromise = getBootstrap(true).catch(() => null);
+  const data = tab === "tracks" ? null : await bootstrapPromise;
+  if (tab !== "tracks" && (!data || token !== renderToken)) {
     if (token === renderToken) root.replaceChildren(errorState(text("No se pudo cargar la biblioteca.", "The library could not be loaded.")));
     return;
   }
@@ -752,7 +761,7 @@ async function renderLibrary(root: HTMLElement, token: number, tab: LibraryTab):
   wrap.innerHTML = `
     <div class="page-head">
       <div><h1>${text("Biblioteca", "Everything indexed")}</h1>
-      <p>${fmtCount(data.library.songs)} ${text("canciones", "songs")} · ${fmtCount(data.library.artists)} ${text("artistas", "artists")} · ${fmtCount(data.library.synced)} ${text("con letra sincronizada", "with synced lyrics")}</p></div>
+      <p id="lib-counts">${data ? libraryCounts(data) : text("Cargando catálogo…", "Loading catalogue…")}</p></div>
     </div>
     <div class="library-toolbar">
       <button class="chip ${tab === "tracks" ? "is-active" : ""}" aria-pressed="${tab === "tracks"}" data-library-tab="tracks">${iconMarkup("music", "", 14)} ${text("Canciones", "Tracks")}</button>
@@ -771,26 +780,30 @@ async function renderLibrary(root: HTMLElement, token: number, tab: LibraryTab):
   const controls = wrap.querySelector<HTMLElement>("#lib-controls")!;
 
   if (tab === "tracks") {
+    void bootstrapPromise.then((boot) => {
+      if (!boot || token !== renderToken) return;
+      const counts = wrap.querySelector<HTMLElement>("#lib-counts");
+      if (counts) counts.textContent = libraryCounts(boot);
+    });
+    // Paint the first page at once; the rest streams in while the user browses.
     const all: Track[] = [];
+    let total = 0;
     try {
-      let offset = 0;
-      let total = Infinity;
-      while (offset < total && offset < 5000) {
-        const page = await api.tracks(offset, 300);
-        if (token !== renderToken) return;
-        total = page.total;
-        if (!page.tracks.length) break;
-        all.push(...page.tracks);
-        offset += page.tracks.length;
-      }
+      const first = await api.tracks(0, 300);
+      if (token !== renderToken) return;
+      total = first.total;
+      all.push(...first.tracks);
     } catch (error) {
       body.replaceChildren(errorState(String((error as Error).message || error)));
       return;
     }
-    if (token !== renderToken) return;
     if (!all.length) {
       body.innerHTML = `<p class="course-status">${text("No hay canciones en el catálogo. Agrega una playlist para comenzar.", "The catalogue is empty. Add a playlist to get started.")}</p><a class="btn btn-primary" href="#/import">${text("Agregar canciones", "Add songs")}</a>`;
       return;
+    }
+    const initialCounts = wrap.querySelector<HTMLElement>("#lib-counts");
+    if (initialCounts) {
+      initialCounts.textContent = `${fmtCount(total)} ${text("canciones", "songs")}`;
     }
     const languages = [...new Set(all.map((track) => track.language).filter(Boolean))];
     let language = "";
@@ -863,11 +876,29 @@ async function renderLibrary(root: HTMLElement, token: number, tab: LibraryTab):
       paint();
     });
     paint();
+    void (async () => {
+      let offset = all.length;
+      while (offset < total && offset < 5000) {
+        try {
+          const page = await api.tracks(offset, 300);
+          if (token !== renderToken) return;
+          if (!page.tracks.length) break;
+          all.push(...page.tracks);
+          offset += page.tracks.length;
+          total = page.total;
+          if (offset % 900 === 0 || offset >= total) paint();
+        } catch {
+          break;
+        }
+      }
+      if (token === renderToken) paint();
+    })();
     return;
   }
 
+  const boot = data!;
   if (tab === "artists") {
-    let artists = data.artists;
+    let artists = boot.artists;
     try {
       const payload = await api.artists();
       if (token !== renderToken) return;
@@ -901,10 +932,10 @@ async function renderLibrary(root: HTMLElement, token: number, tab: LibraryTab):
   }
 
   if (tab === "playlists") {
-    controls.innerHTML = `<span class="chip small">${iconMarkup("list", "", 12)} ${data.playlists.length} playlists</span>`;
+    controls.innerHTML = `<span class="chip small">${iconMarkup("list", "", 12)} ${boot.playlists.length} playlists</span>`;
     const grid = document.createElement("div");
     grid.className = "grid-cards";
-    data.playlists.forEach((playlist) => grid.appendChild(playlistCard(playlist)));
+    boot.playlists.forEach((playlist) => grid.appendChild(playlistCard(playlist)));
     body.replaceChildren(grid);
     return;
   }

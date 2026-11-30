@@ -633,9 +633,18 @@ def build_router(
 
     # -- library ---------------------------------------------------------------
 
+    bootstrap_cache: Dict[str, Any] = {"revision": None, "payload": None}
+
     @router.get("/bootstrap")
     def bootstrap():
         current = state()
+        revision = current.get("revision")
+        if (
+            bootstrap_cache["payload"] is not None
+            and revision is not None
+            and revision == bootstrap_cache["revision"]
+        ):
+            return bootstrap_cache["payload"]
         songs = _song_list(current)
         artists = artists_payload(current)
         playlists = _playlist_catalog(current)
@@ -716,7 +725,7 @@ def build_router(
             }
         )
 
-        return {
+        payload = {
             "library": {
                 "songs": len(songs),
                 "artists": len(artists),
@@ -742,6 +751,9 @@ def build_router(
                 "resolver": "yt-dlp",
             },
         }
+        bootstrap_cache["revision"] = revision
+        bootstrap_cache["payload"] = payload
+        return payload
 
     @router.get("/tracks")
     def tracks(offset: int = 0, limit: int = 60, artist: str = "", language: str = ""):

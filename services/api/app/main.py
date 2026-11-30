@@ -219,6 +219,7 @@ def load_state() -> None:
             stats=stats,
             build={},
             matrices={},
+            revision=int(revision),
         )
         INDEX_LOADED = True
         MONGO_ERROR = ""

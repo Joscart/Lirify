@@ -865,6 +865,10 @@
   .track-lang, .track-duration, .track-head .col-lang, .track-head .col-duration { display: none; }
   .track-artist .src, .track-artist .dot { display: none; }
   .track-artist { display: flex; }
+  /* Recommendations are lists, not editors: drop the actions so the similarity
+     chip has room next to the artist on a phone. */
+  .course-recommendations .track-actions { display: none; }
+  .course-recommendations .track-row { grid-template-columns: 44px minmax(0, 1fr); }
 }
 
 .track-row:hover .track-actions,

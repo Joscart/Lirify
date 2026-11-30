@@ -267,7 +267,7 @@ export class PlayerEngine {
     error: null,
     position: 0,
     duration: 0,
-    volume: 0.8,
+    volume: 1,
     muted: false,
     shuffle: false,
     repeat: "off",
@@ -301,9 +301,12 @@ export class PlayerEngine {
     this.audio.preload = "auto";
     this.audio.crossOrigin = "anonymous";
 
-    const storedVolume = Number(localStorage.getItem(VOLUME_KEY));
-    if (Number.isFinite(storedVolume) && storedVolume >= 0) {
-      this.state.volume = clamp(storedVolume, 0, 1);
+    const stored = localStorage.getItem(VOLUME_KEY);
+    if (stored !== null) {
+      const storedVolume = Number(stored);
+      if (Number.isFinite(storedVolume) && storedVolume >= 0) {
+        this.state.volume = clamp(storedVolume, 0, 1);
+      }
     }
     this.audio.volume = this.state.volume;
 

@@ -906,7 +906,7 @@ body[data-mini="on"] .toasts {
 @media (max-width: 900px) {
   .lyrics-panel {
     top: 0;
-    bottom: 0;
+    bottom: var(--player-h);
     width: 100%;
     max-width: none;
     border-left: 0;

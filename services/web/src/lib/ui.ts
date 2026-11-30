@@ -1514,10 +1514,12 @@ function bindTheme(): void {
 
 function boot(): void {
   bindTheme();
-  const locale = $<HTMLSelectElement>("language-select");
-  locale?.addEventListener("change", () => {
-    location.assign(inLanguage(location.href, locale.value === "en" ? "en" : "es"));
-  });
+  for (const id of ["language-select", "language-select-mobile"]) {
+    const locale = $<HTMLSelectElement>(id);
+    locale?.addEventListener("change", () => {
+      location.assign(inLanguage(location.href, locale.value === "en" ? "en" : "es"));
+    });
+  }
   const indexer = $<HTMLAnchorElement>("indexer-link");
   if (indexer) indexer.href = "#/library";
   document.body.dataset.lyrics = "closed";

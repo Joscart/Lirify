@@ -100,7 +100,7 @@
 .library-toolbar #lib-controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 #lib-filter { min-width: 0; max-width: 100%; min-height: 44px; }
 @media (max-width: 620px) {
-  .course-match-meta, .course-recommendations { margin-inline: 4px; }
+  .course-match-meta, .course-recommendations { margin-inline: 12px; }
   .course-catalogue .track-head { display: none; }
   .course-recommendations ul { padding: 0; }
   .course-form { flex-wrap: wrap; }

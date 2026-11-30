@@ -249,6 +249,31 @@
   margin-top: 8px;
 }
 
+.mobile-lang {
+  display: none;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: color-mix(in oklab, var(--bg-0) 45%, transparent);
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+.mobile-lang select {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--bg-1);
+  color: var(--text-1);
+  font-size: 12px;
+}
+
 .index-card {
   position: relative;
   overflow: hidden;
@@ -970,6 +995,10 @@
     max-width: 420px;
   }
 
+  :root {
+    --player-h: 74px;
+  }
+
   .player-bar {
     grid-template-columns: minmax(0, 1fr) auto;
     height: 74px;
@@ -1030,12 +1059,20 @@
     display: none !important;
   }
 
+  .topbar-actions #language-select {
+    display: none;
+  }
+
+  .sidebar-foot .mobile-lang {
+    display: flex;
+  }
+
   .searchbar kbd {
     display: none;
   }
 
   .view {
-    padding-bottom: 76px;
+    padding-bottom: calc(var(--player-h) + 18px);
   }
 
   .player-meta .artist {
