@@ -15,15 +15,14 @@ Materiales de la entrega: diagramas, pseudocódigo y memoria en formato LNCS.
 | `figures/fig03-core-py.drawio` | Bloques internos de `core.py`. |
 | `figures/*.pdf`, `figures/*.png` | Exportaciones vectoriales y raster de los cuatro diagramas. |
 | `code/core_indexing.py` | Extracto **literal** de `services/local-indexer/core.py` con los rangos de línea anotados. |
-| `llncs.cls`, `splncs04.bst` | Clase y estilo LNCS descargados de CTAN (no están instalados en el sistema). |
-| `algorithm.sty`, `algpseudocode.sty`, `algorithmicx.sty`, `algorithmic.sty` | Paquetes de pseudocódigo tomados de CTAN por la misma razón. |
+| `styles/` | Clase LNCS (`llncs.cls`), estilo `splncs04.bst` y paquetes de pseudocódigo. |
 
 ## Cómo recompilar
 
 ```bash
 cd docs/report
-export TEXINPUTS=.:$TEXINPUTS
-export BSTINPUTS=.:$BSTINPUTS
+export TEXINPUTS=.:./styles:$TEXINPUTS
+export BSTINPUTS=.:./styles:$BSTINPUTS
 pdflatex informe.tex
 bibtex   informe
 pdflatex informe.tex

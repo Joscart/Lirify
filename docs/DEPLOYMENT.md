@@ -1,10 +1,10 @@
-# Lirify deployment runbook
+﻿# Lirify deployment runbook
 
 Everything in this file is the **manual** part of the pipeline. Code, Terraform and
 CI are in the repository; the steps below create the accounts and identities that
 CI cannot create for itself.
 
-Work top to bottom. Steps 1–6 are one-time. Steps 7–9 are the first deploy; step
+Work top to bottom. Steps 1â€“6 are one-time. Steps 7â€“9 are the first deploy; step
 10 is the laptop indexing stack.
 
 > **Two independent stacks, one contract.** Cloud Run hosts only the three
@@ -22,7 +22,7 @@ Work top to bottom. Steps 1–6 are one-time. Steps 7–9 are the first deploy; 
 > `lirify.joscart.win` and `index.joscart.win`
 > (indexer) are the defaults in `infra/variables.tf`, `docker-compose.yml` and
 > `.env.example`. If you deploy to different hosts, change the GitHub variables
-> (`WEB_DOMAIN`, `INDEX_DOMAIN`) and the matching `TF_VAR_*` values together — a
+> (`WEB_DOMAIN`, `INDEX_DOMAIN`) and the matching `TF_VAR_*` values together â€” a
 > hostname you cannot verify will block certificate issuance.
 
 ---
@@ -35,7 +35,7 @@ Work top to bottom. Steps 1–6 are one-time. Steps 7–9 are the first deploy; 
 - A MongoDB Atlas account (free M0 cluster).
 - A Qdrant Cloud account (free tier cluster).
 - DNS control for `joscart.win`.
-- Local tools: `gcloud`, `terraform` ≥ 1.6, `docker` (only for local testing).
+- Local tools: `gcloud`, `terraform` â‰¥ 1.6, `docker` (only for local testing).
 
 ---
 
@@ -86,7 +86,7 @@ terraform apply \
   -var github_repository=YOUR_GH_OWNER/lirify
 ```
 
-Record the three outputs — they become GitHub repository variables in step 6:
+Record the three outputs â€” they become GitHub repository variables in step 6:
 
 ```bash
 terraform output state_bucket                  # -> TF_STATE_BUCKET
@@ -101,18 +101,18 @@ holds the only record of these identities.
 
 ## 3. Create the MongoDB Atlas M0 cluster
 
-1. Sign in at <https://cloud.mongodb.com> → **Create** → **M0 Free**.
+1. Sign in at <https://cloud.mongodb.com> â†’ **Create** â†’ **M0 Free**.
 2. Provider/region: **AWS**, a region close to `us-central1` (e.g. `us-east-1`).
    Qdrant and Atlas do not need to match the Cloud Run region, but lower latency
    helps cold starts.
-3. **Database Access** → add a user, e.g. `lirify` with *Read and write to any
+3. **Database Access** â†’ add a user, e.g. `lirify` with *Read and write to any
    database*. Save the password.
-4. **Network Access** → add `0.0.0.0/0`.
+4. **Network Access** â†’ add `0.0.0.0/0`.
 
    Cloud Run egress IPs are not static on the free tier, so an IP allowlist is not
-   practical. The database user password is the security boundary — use a long
+   practical. The database user password is the security boundary â€” use a long
    generated password and keep it only in GitHub Secrets and Atlas.
-5. **Connect → Drivers** → copy the `mongodb+srv://...` string, substitute the
+5. **Connect â†’ Drivers** â†’ copy the `mongodb+srv://...` string, substitute the
    password, and append the database name:
 
    ```
@@ -126,9 +126,9 @@ holds the only record of these identities.
 
 ## 4. Create the Qdrant Cloud cluster
 
-1. Sign in at <https://cloud.qdrant.io> → **Create cluster** → **Free** tier.
+1. Sign in at <https://cloud.qdrant.io> â†’ **Create cluster** â†’ **Free** tier.
 2. Pick a region (any is fine; `eu-central` or `us-east` keeps latency sane).
-3. Copy the **cluster URL** — it looks like
+3. Copy the **cluster URL** â€” it looks like
    `https://xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx.eu-central.aws.cloud.qdrant.io:6333`.
    Keep the `:6333` port: the REST API is what the backend uses.
 4. Create an **API key** for the cluster and copy it.
@@ -153,11 +153,11 @@ This value is the bearer token AI agents use. It is stored in Secret Manager as
 
 ## 6. Configure the GitHub repository
 
-**Settings → Secrets and variables → Actions.**
+**Settings â†’ Secrets and variables â†’ Actions.**
 
 > **Where to store them.** Every job that reads configuration declares
 > `environment: ${{ vars.DEPLOY_ENVIRONMENT || 'Lirify' }}`. That means
-> repository-level and `production`-environment-level values both work — but only
+> repository-level and `production`-environment-level values both work â€” but only
 > the level you chose. The classic symptom of a mismatch is a preflight failure
 > listing **all** variables and secrets as missing. Choose one and stay there:
 > `scripts/setup-github.sh` (repository level) or
@@ -185,7 +185,7 @@ This value is the bearer token AI agents use. It is stored in Secret Manager as
 | `QDRANT_URL` | Qdrant cluster URL from step 4 |
 | `QDRANT_API_KEY` | Qdrant API key from step 4 |
 | `BOT_INGEST_API_KEY` | token from step 5 |
-Optionally create a `production` environment (Settings → Environments) and add
+Optionally create a `production` environment (Settings â†’ Environments) and add
 required reviewers if you want manual approval on deploys.
 
 > The bot key no longer enables indexing on Cloud Run: there is no ingestion
@@ -203,14 +203,14 @@ step 2, constrained to `assertion.repository == "<owner>/<repo>"`.
 ## 7. First deployment
 
 1. Commit and push to `main`. The workflow runs four jobs in order:
-   1. `verify` — regenerates Python/Go/TypeScript stubs and fails on drift, runs
+   1. `verify` â€” regenerates Python/Go/TypeScript stubs and fails on drift, runs
       `py_compile`, `go build`/`go vet` and the Astro SSR build.
-   2. `images` — builds and pushes three images to Artifact Registry.
-   3. `deploy` — `terraform init` (GCS state) → `plan` → `apply`. All three Cloud
+   2. `images` â€” builds and pushes three images to Artifact Registry.
+   3. `deploy` â€” `terraform init` (GCS state) â†’ `plan` â†’ `apply`. All three Cloud
       Run services are created in one apply.
-   4. `smoke` — polls `/health` (python), `/healthz` (web) and `/healthz` (index)
+   4. `smoke` â€” polls `/health` (python), `/healthz` (web) and `/healthz` (index)
       on the `*.run.app` URLs.
-2. Watch it: **Actions → Deploy Lirify to Cloud Run**.
+2. Watch it: **Actions â†’ Deploy Lirify to Cloud Run**.
 3. If `deploy` fails on the first run because the Cloud Run API was just enabled,
    re-run the job once.
 
@@ -265,7 +265,7 @@ owner of the GCP project; without that the Terraform apply fails.
 
 Order matters:
 
-1. **Create the zone.** Cloudflare dashboard → Add site → `joscart.win` → keep the
+1. **Create the zone.** Cloudflare dashboard â†’ Add site â†’ `joscart.win` â†’ keep the
    assigned nameservers. The zone must be active.
 2. **Verify ownership once, in GCP:**
 
@@ -273,10 +273,10 @@ Order matters:
    gcloud domains verify joscart.win
    ```
 
-   It prints a TXT record (`google-site-verification=…`). Add it at Cloudflare as
+   It prints a TXT record (`google-site-verification=â€¦`). Add it at Cloudflare as
    **DNS only** (grey cloud, not proxied). Verifying the apex covers every
    subdomain, so `lirify.` and `index.lirify.` need nothing extra.
-3. **Enable the mappings** — repository/environment variable on `Lirify`:
+3. **Enable the mappings** â€” repository/environment variable on `Lirify`:
 
    ```bash
    gh variable set ENABLE_DOMAIN_MAPPINGS --env Lirify --body true
@@ -286,8 +286,8 @@ Order matters:
    The deploy job now preflights `gcloud domains list-user-verified` and fails
    with the commands above if verification is missing, instead of a generic
    provider error minutes later.
-4. **Read the exact records** from the run's job summary (*Lirify deploy* →
-   `- web DNS: …`, `- index DNS: …`), or locally:
+4. **Read the exact records** from the run's job summary (*Lirify deploy* â†’
+   `- web DNS: â€¦`, `- index DNS: â€¦`), or locally:
 
    ```bash
    cd infra
@@ -310,7 +310,7 @@ Order matters:
    ```
 
    `CertificateProvisioned` and `Ready` must both be `True`. Issuance usually
-   takes 15–60 minutes after DNS resolves.
+   takes 15â€“60 minutes after DNS resolves.
 
 The services keep using their `*.run.app` URLs for server-to-server traffic
 (`PYTHON_BACKEND_URL`, `GRPC_TARGET`); only browsers use the custom domains.
@@ -385,7 +385,7 @@ docker compose -f docker-compose.yml -f docker-compose.local-indexer.yml \
 
 | Service | Port | Notes |
 | --- | --- | --- |
-| `local-indexer` | `50052` → container `50051` | gRPC only; ingestion + `core.py` + Atlas/Qdrant writes |
+| `local-indexer` | `50052` â†’ container `50051` | gRPC only; ingestion + `core.py` + Atlas/Qdrant writes |
 | `local-ui` | `8090` | `DASHBOARD_MODE=local`, the same dashboard plus controls |
 
 `local-indexer` reads `MONGODB_URI` / `QDRANT_URL` / `QDRANT_API_KEY` from `.env`
@@ -422,7 +422,7 @@ scripts/local/verify_cloudflare_embed.py "amor de verano" "winter love"
 ### 10.3 Index and publish
 
 1. Open <http://localhost:8090>.
-2. Paste a playlist URL → **Index now** (or queue several).
+2. Paste a playlist URL â†’ **Index now** (or queue several).
 3. Progress appears in **Live events**; a commit writes songs to Atlas, LLM
    embeddings to Qdrant and bumps `index_stats.revision`.
 4. **Publish to cloud** re-runs the same write for the whole in-memory index.
@@ -480,12 +480,12 @@ docker compose -f docker-compose.yml -f docker-compose.local-indexer.yml \
 | Task | How |
 | --- | --- |
 | Deploy a serving change | Push to `main`. |
-| Re-deploy the same commit | Actions → Deploy → Run workflow. |
+| Re-deploy the same commit | Actions â†’ Deploy â†’ Run workflow. |
 | Rotate the bot key | Update the `BOT_INGEST_API_KEY` secret, re-run the workflow (Terraform writes a new secret version and rolls the revision). |
 | Rotate the Atlas password | Update `MONGODB_URI`, re-run. |
-| Index a playlist | Local stack → `http://localhost:8090` → **Index now**. |
-| Publish/backfill the cloud | Local dashboard → **Publish to cloud**, then `POST /admin/reload`. |
-| Inspect job history | Local dashboard → Queue, or the cloud dashboard (read-only). |
+| Index a playlist | Local stack â†’ `http://localhost:8090` â†’ **Index now**. |
+| Publish/backfill the cloud | Local dashboard â†’ **Publish to cloud**, then `POST /admin/reload`. |
+| Inspect job history | Local dashboard â†’ Queue, or the cloud dashboard (read-only). |
 | Change capacity | `MAX_INDEXED_SONGS` defaults to 3000 with `python_memory = 1Gi` (~400 MB at 1700 songs). Raise both together; `-1` = unlimited on the laptop. |
 | Change embedding model/collection | New `QDRANT_COLLECTION` + `QDRANT_VECTOR_SIZE` everywhere, then publish. Never reuse a collection with a different dimension. |
 | Roll back | Re-run the workflow for the previous commit, or `gcloud run services update-traffic lirify-api --to-revisions=<rev>=100`. |
@@ -518,8 +518,59 @@ versions. Cloud Run `max_instances = 1` prevents runaway scaling.
 | `UNIMPLEMENTED` on `IndexPlaylist` | Serving replica has indexing disabled | Expected: call `local-indexer:50051` instead. |
 | `503` / empty vectors after switching models | 1024-dim collection not published yet | Run **Publish to cloud**; use a new `QDRANT_COLLECTION`, never the 256-dim one. |
 | Index job fails with `bot_check` | YouTube anti-bot challenge on the laptop egress | Retry later, or pass cookies to yt-dlp via a custom image. |
-| Index job fails: `Index capacity guard` | `Index capacity guard` | The service serves the newest `MAX_INDEXED_SONGS` (default 3000); raise the limit **and** memory, or prune. Measured: 1000 songs ≈ 227 MB RSS, 1661 ≈ 401 MB. |
+| Index job fails: `Index capacity guard` | `Index capacity guard` | The service serves the newest `MAX_INDEXED_SONGS` (default 3000); raise the limit **and** memory, or prune. Measured: 1000 songs â‰ˆ 227 MB RSS, 1661 â‰ˆ 401 MB. |
 | Certificate stays `Provisioning` | DNS missing/typo'd (check the double-i host) | Fix DNS; re-check `gcloud run domain-mappings describe`. |
 | Atlas `bad auth : Authentication failed` | `authSource` points at the app database, but Atlas users live in `admin` | Append `?authSource=admin` to `MONGODB_URI` (and `MONGO_ROOT_URI`). |
-| Atlas connection timeouts | Network Access missing `0.0.0.0/0` | Add it in Atlas → Network Access. |
+| Atlas connection timeouts | Network Access missing `0.0.0.0/0` | Add it in Atlas â†’ Network Access. |
 | `db-init` logs `cannot create user ... continuing` | Atlas manages users in its console | Expected; create/rotate the DB user in Atlas, keep `MONGODB_URI` in sync. |
+
+---
+
+# Bootstrap outputs â€” `lirify-514907`
+
+Recorded from `terraform apply` in `infra/bootstrap/`. These four values are the
+GitHub **repository variables** the deploy workflow needs.
+
+| Terraform output | Value | GitHub variable |
+| --- | --- | --- |
+| `artifact_registry` | `us-central1-docker.pkg.dev/lirify-514907/lirify` | (implicit: derived from `GCP_PROJECT_ID` + `GCP_REGION`, used by the workflow) |
+| `deploy_service_account` | `lirify-deployer@lirify-514907.iam.gserviceaccount.com` | `GCP_DEPLOY_SERVICE_ACCOUNT` |
+| `state_bucket` | `lirify-514907-lirify-tfstate` | `TF_STATE_BUCKET` |
+| `workload_identity_provider` | `projects/474677577871/locations/global/workloadIdentityPools/github-pool/providers/github-provider` | `GCP_WORKLOAD_IDENTITY_PROVIDER` |
+
+Project: `lirify-514907` Â· Project number: `474677577871` Â· Region: `us-central1`
+State prefix: `lirify/state` Â· Domain: `lirify.joscart.win` / `index.joscart.win`
+
+## Set everything at once
+
+```bash
+export GCP_PROJECT_ID=lirify-514907
+export GCP_REGION=us-central1
+export GCP_WORKLOAD_IDENTITY_PROVIDER=projects/474677577871/locations/global/workloadIdentityPools/github-pool/providers/github-provider
+export GCP_DEPLOY_SERVICE_ACCOUNT=lirify-deployer@lirify-514907.iam.gserviceaccount.com
+export TF_STATE_BUCKET=lirify-514907-lirify-tfstate
+# Domains are defined in infra/variables.tf (lirify.joscart.win / index.joscart.win)
+# and are deliberately not overridden by CI.
+export ENABLE_DOMAIN_MAPPINGS=false
+
+./scripts/setup-github.sh            # variables + secret presence check
+```
+
+Secrets (`MONGODB_URI`, `QDRANT_URL`, `QDRANT_API_KEY`, `BOT_INGEST_API_KEY`) are
+never stored in this file. Add them with `gh secret set` or let
+`scripts/setup-github.sh` read them from your environment.
+
+## Why the first pipeline run can fail
+
+`terraform apply` needs real values for those four secrets, and Cloud Run needs
+the Artifact Registry repository to exist **before** images are pushed. The repo
+now exists (this bootstrap ran), so the remaining failure modes are:
+
+| Failure | Meaning | Fix |
+| --- | --- | --- |
+| `images` job: `denied: Permission "artifactregistry.repositories.uploadArtifacts"` | WIF/auth or missing role | Re-apply `infra/bootstrap` (it grants `roles/artifactregistry.writer`). |
+| `deploy` job: `Error: No value for required variable "mongodb_uri"` | Secret not set in GitHub | `gh secret set MONGODB_URI` |
+| `deploy` job: `Error acquiring the state lock` / `bucket ... does not exist` | `TF_STATE_BUCKET` wrong or bucket in another project | Check the repository variable against this file. |
+| `deploy` job: `PERMISSION_DENIED` enabling an API | API just enabled | Re-run the job (Terraform is idempotent). |
+| `smoke` job: 503 on `/healthz` | Cold start / secrets not injected yet | Re-run; check `gcloud run services describe lirify-api`. |
+

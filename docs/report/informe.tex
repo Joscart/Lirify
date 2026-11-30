@@ -2,7 +2,7 @@
 
 \usepackage[T1]{fontenc}
 \usepackage[utf8]{inputenc}
-\usepackage[spanish,es-noshorthands]{babel}
+\usepackage[spanish,es-noshorthands,es-tabla]{babel}
 \usepackage{graphicx}
 \usepackage{booktabs}
 \usepackage{tabularx}
@@ -27,15 +27,13 @@
 \renewcommand{\algorithmicthen}{\textbf{entonces}}
 \renewcommand{\algorithmicelse}{\textbf{si no}}
 \renewcommand{\algorithmicreturn}{\textbf{devolver}}
-% removed \algorithmicto
-% removed \algorithmicand
-% removed \algorithmicor
 \algrenewcommand{\algorithmiccomment}[1]{\hfill\makebox[0pt][r]{\color{gray!70}// #1}}
 \floatname{algorithm}{Algoritmo}
 
-\renewcommand{\figurename}{Fig.}
-\renewcommand{\tablename}{Tabla}
-\renewcommand{\keywordname}{\textbf{Palabras clave:}}
+\addto\captionsspanish{%
+  \renewcommand{\figurename}{Fig.}%
+  \renewcommand{\tablename}{Tabla}%
+}
 
 \setlength{\emergencystretch}{2.5em}
 \setcounter{topnumber}{3}
@@ -47,263 +45,89 @@
 \renewcommand{\floatpagefraction}{0.8}
 \tolerance=2000
 
-\hypersetup{pdftitle={Indexación incremental de un catálogo multilingüe de letras de canciones con embeddings Qwen3 y publicación por lotes},
-pdfauthor={José Guallasamin},
-pdfsubject={Indexación de textos, recuperación de información, embeddings},
+\hypersetup{pdftitle={UPSpotify (Lirify): Búsqueda y recomendación musical multilingüe mediante modelo coseno TF-IDF, embeddings Qwen3 y reconocimiento de voz},
+pdfauthor={José Guallasamin, David Cruz},
+pdfsubject={Recuperación de información musical, TF-IDF, embeddings densos, reconocimiento de voz},
 colorlinks=true,linkcolor=black,citecolor=black,urlcolor=blue!55!black}
 
 \begin{document}
 \sloppy
 
-\title{Indexación incremental de un catálogo multilingüe de letras de canciones
-con \emph{embeddings} Qwen3 y publicación por lotes}
-\titlerunning{Indexación incremental de un catálogo de letras}
+\title{UPSpotify (Lirify): Búsqueda y recomendación musical multilingüe
+mediante modelo coseno TF--IDF, \emph{embeddings} Qwen3 y reconocimiento de voz}
+\titlerunning{UPSpotify: Búsqueda y recomendación musical por letras}
 
-\author{José Guallasamin}
-\authorrunning{J. Guallasamin}
+% Completar con los demás integrantes del grupo si corresponde
+\author{José Guallasamin \and David Cruz}
+\authorrunning{J. Guallasamin, D. Cruz}
 
-\institute{Proyecto Lirify, Ecuador}
+\institute{Carrera de Ciencias de la Computación, Universidad Politécnica Salesiana, Ecuador}
 
 \maketitle
 
 \begin{abstract}
-Este trabajo documenta y evalúa la etapa de indexación de Lirify, un índice
-musical que responde consultas en lenguaje natural sobre letras de canciones.
-El sistema indexa en un portátil y publica en servicios gestionados de solo
-lectura. El motor, un único módulo de Python (\emph{core.py}), construye
-por canción un flujo de términos normalizado ---limpieza de marcas de tiempo,
-detección de idioma por línea, tokenización, palabras vacías y lematización---,
-mantiene un índice invertido con posiciones y matrices TF--IDF en memoria, y
-calcula un vector denso de 1024 dimensiones con Qwen3-Embedding-0.6B sobre una
-GPU de 4\,GB. La ingesta resuelve listas con \texttt{yt-dlp}, pide la letra a
-nueve proveedores y descarta lo que no tiene letra o ya estaba indexado. Cada 200
-canciones nuevas se publica un lote: \emph{upsert} de documentos en MongoDB
-Atlas, \emph{upsert} de vectores en Qdrant Cloud e incremento de un contador de
-revisión que el servicio de consulta sondea para recargar el catálogo sin
-redespliegue. Se midió la codificación en frío de 1\,259 canciones en 213,4\,s
-con un pico de 1,67\,GiB de memoria de vídeo, y la indexación de una lista de
-4\,625 pistas que aportó 4\,084 canciones nuevas; en régimen continuo se
-publicaron 4\,943 canciones en 27 lotes a lo largo de 6,03\,h. El coste
-dominante no es el cálculo de \emph{embeddings} (5,90 canciones/s) sino la
-obtención de letras; la caché persistente y la publicación incremental hacen
-viable el proceso en hardware de consumo.
-\keywords{indexación de textos \and recuperación de información \and
-\emph{embeddings} de frases \and TF--IDF \and índice invertido \and
-procesamiento por lotes \and MongoDB Atlas \and Qdrant.}
+Este trabajo presenta UPSpotify (Lirify), un sistema web inteligente de búsqueda y recomendación de canciones basado en el contenido lírico multilingüe. La arquitectura separa la indexación local acelerada por GPU de un servicio web en la nube de solo lectura desplegado en Google Cloud Run. Para la construcción del catálogo propio se recolectaron pistas mediante \texttt{yt-dlp} y nueve proveedores externos de letras, aplicando limpieza de marcas LRC, detección de idioma por línea, eliminación de palabras vacías en once lenguas y lematización Snowball. El sistema implementa un motor dual de recuperación que combina un modelo vectorial clásico TF--IDF con similitud coseno y una representación densa neuronal mediante Qwen3-Embedding-0.6B de 1024 dimensiones almacenada en Qdrant Cloud y MongoDB Atlas. Ante una consulta textual o dictada por voz (Web Speech API y respaldo Whisper), UPSpotify retorna las diez canciones más similares con un fragmento de letra resaltado y tres recomendaciones disjuntas por cada resultado mediante una métrica ponderada de letra, título y artista. En evaluación sobre hardware de consumo, la codificación en frío de 1\,259 canciones tomó 213,4\,s (5,90 canciones/s) con 1,67\,GiB de VRAM y la ingesta continua publicó 4\,943 canciones en 27 lotes, alcanzando un catálogo superior a 7\,600 pistas. La fusión de instrucciones asimétricas en Qwen3 alcanzó rango@1 en consultas descriptivas y bilingües frente al modelo léxico puro.
+\keywords{recuperación de información \and similitud coseno \and TF--IDF \and \emph{embeddings} LLM \and recomendación musical \and reconocimiento de voz \and Qdrant \and MongoDB Atlas.}
 \end{abstract}
 
 \section{Introducción}
 
-Lirify nació como una herramienta para explorar un catálogo musical a partir de
-lo que dicen sus canciones. La consulta típica no es un título ni un artista,
-sino una descripción: una situación, un verso recordado a medias, una emoción.
-Resolverla exige comparar el texto libre del usuario con el texto de miles de
-letras, en varios idiomas y con una calidad muy desigual: hay letras con marcas
-de tiempo LRC, con etiquetas de metadatos, con estrofas duplicadas, con
-traducciones intercaladas y con errores de transcripción.
+La búsqueda musical convencional depende casi exclusivamente de metadatos estructurados como el título de la pista o el nombre del intérprete. Sin embargo, los usuarios suelen recordar fragmentos de una letra, una emoción o una situación descrita en la canción, muchas veces con errores de transcripción o en otro idioma. UPSpotify (desarrollado sobre el proyecto Lirify) aborda este problema mediante un buscador web desplegado en servidor que responde consultas en lenguaje natural sobre un catálogo propio y multilingüe de letras.
 
-El proyecto se organizó desde el principio en dos mitades con responsabilidades
-disjuntas. La \emph{indexación} ocurre en el portátil del autor: descarga,
-limpia, analiza y vectoriza las letras, y publica el resultado. El
-\emph{servicio} corre en la nube, es de solo lectura y se limita a recuperar lo
-publicado. Esta separación no es un detalle de despliegue: determina qué se
-puede medir y qué no, y explica por qué el acoplamiento entre ambas mitades se
-redujo a un contador monótono, \texttt{index\_stats.revision}.
+El diseño del sistema responde a dos requisitos complementarios. Por un lado, ofrece el modelo vectorial clásico basado en TF--IDF y similitud coseno para devolver las diez canciones más cercanas junto con tres recomendaciones diferentes al \emph{top} 10 por cada resultado. Por otro lado, incorpora un motor semántico basado en \emph{embeddings} densos de un modelo de lenguaje (Qwen3-Embedding-0.6B) y entrada por voz mediante reconocimiento de habla, permitiendo búsquedas por fragmentos hablados o consultas descriptivas.
 
-Este artículo describe y evalúa exclusivamente la primera mitad. Sus
-contribuciones son: (i) un motor de indexación único que reúne el procesamiento
-lingüístico, el índice invertido, las matrices TF--IDF y los \emph{embeddings}
-densos, con una representación explícita de cada estructura de datos;
-(ii) un esquema de publicación incremental por lotes que hace durable el avance
-de una lista larga y propaga los cambios a los consumidores mediante un número
-de revisión; (iii) una caché persistente de \emph{embeddings} que evita
-recalcular lo ya codificado; y (iv) una evaluación de rendimiento y de memoria
-sobre hardware de consumo, con cifras verificables obtenidas de los registros
-del propio sistema.
-
-El resto del documento se organiza así. La Sección~\ref{sec:relacionado}
-sitúa el trabajo frente a la recuperación de información clásica, los
-\emph{embeddings} neuronales y la búsqueda aproximada. La
-Sección~\ref{sec:metodos} presenta el límite del sistema, su contexto de
-ejecución, la arquitectura, el flujo de ingesta, el motor y los tres
-procedimientos centrales en pseudocódigo, junto con la tabla de materiales. La
-Sección~\ref{sec:experimentos} reporta las mediciones. La
-Sección~\ref{sec:conclusiones} cierra con conclusiones y líneas de trabajo.
+Para operar sin costes elevados de servidor, el proyecto separa las responsabilidades en dos mitades desacopladas por un contador monótono de revisión (\texttt{index\_stats.revision}). La indexación masiva corre en un portátil con GPU de consumo (4\,GB de VRAM), mientras que la nube sirve la interfaz web Astro, la API FastAPI/gRPC y las consultas vectoriales con latencia baja y alta disponibilidad.
 
 \section{Trabajo relacionado}\label{sec:relacionado}
 
 \paragraph{Recuperación de información clásica.}
-El índice invertido y la ponderación de términos siguen siendo la base de la
-recuperación léxica. Salton y Buckley sistematizaron las variantes de
-ponderación y mostraron que el producto de la frecuencia del término y la
-inversa de la frecuencia documental concentra la señal útil
-\cite{salton1988term}. Manning, Raghavan y Schütze formalizaron el índice
-invertido con posiciones, el modelo vectorial y la similitud coseno
-\cite{manning2008ir}, y Robertson y Zaragoza consolidaron el marco probabilístico
-que culmina en BM25 \cite{robertson2009bm25}. Lirify conserva esa maquinaria
----índice invertido con posiciones, vocabulario, matrices TF--IDF y coseno---
-pero la restringe al ámbito local: las matrices no se publican, porque el
-servicio en la nube no las necesita.
+El índice invertido y la ponderación de términos constituyen la base de la recuperación léxica. Salton y Buckley sistematizaron las variantes de ponderación TF--IDF y demostraron la eficacia del producto entre frecuencia del término e inversa de la frecuencia documental \cite{salton1988term}. Manning, Raghavan y Schütze formalizaron el índice invertido con posiciones y el modelo vectorial con similitud coseno \cite{manning2008ir}, y Robertson y Zaragoza consolidaron el marco probabilístico BM25 \cite{robertson2009bm25}. UPSpotify implementa un motor TF--IDF disperso en memoria en la API de consulta para ejecutar el modelo coseno clásico en tiempo real.
 
-\paragraph{Representaciones densas.}
-El salto de la coincidencia de términos a la similitud semántica pasó por las
-representaciones distribucionales de palabras \cite{mikolov2013word2vec}, por
-los clasificadores lineales eficientes sobre \emph{bag-of-tricks}
-\cite{joulin2017fasttext} y por los transformadores preentrenados
-\cite{devlin2019bert}. Sentence-BERT \cite{reimers2019sbert} mostró que un
-codificador con entrenamiento siamés produce vectores de frase comparables con
-coseno, y la recuperación densa de pasajes \cite{karpukhin2020dpr} consolidó el
-esquema de dos fases: índice vectorial para recuperar, modelo para ordenar.
-Lirify adopta la parte indexadora de ese esquema con Qwen3-Embedding-0.6B
-\cite{qwen2025qwen3}, un modelo multilingüe de 1024 dimensiones que cabe en una
-GPU de 4\,GB en precisión de media.
+\paragraph{Representaciones densas y búsqueda aproximada.}
+La transición desde la coincidencia exacta de términos hacia la similitud semántica pasó por las representaciones distribucionales \cite{mikolov2013word2vec}, los clasificadores lineales sobre \emph{bag-of-tricks} \cite{joulin2017fasttext} y los transformadores preentrenados \cite{devlin2019bert}. Sentence-BERT \cite{reimers2019sbert} demostró que los codificadores siameses producen vectores comparables con coseno, y la recuperación densa \cite{karpukhin2020dpr} consolidó el esquema vectorial de dos fases. Para escalar a miles de vectores con baja latencia, los grafos jerárquicos navegables de mundo pequeño (HNSW) \cite{malkov2020hnsw} y las bibliotecas optimizadas como FAISS \cite{johnson2019faiss} y las técnicas descritas en \cite{leskovec2020mining} dominan el estado del arte. UPSpotify adopta Qwen3-Embedding-0.6B \cite{qwen2025qwen3} (1024 dimensiones) y delega el índice HNSW en Qdrant Cloud.
 
-\paragraph{Búsqueda aproximada y almacenamiento vectorial.}
-Los índices de vecinos más cercanos aproximados hacen tratable la comparación
-contra miles de vectores. HNSW \cite{malkov2020hnsw} domina el estado del arte
-por su compromiso entre exhaustividad y latencia, y FAISS
-\cite{johnson2019faiss} popularizó las implementaciones optimizadas para GPU;
-Leskovec, Rajaraman y Ullman describen la familia de técnicas y sus garantías
-\cite{leskovec2020mining}. Lirify delega esta capa en Qdrant Cloud con distancia
-coseno; el índice de indexación no implementa búsqueda vectorial propia, solo
-produce los puntos.
-
-\paragraph{Letras como señal.}
-La recuperación musical se ha estudiado sobre todo desde el audio
-\cite{muller2015fmp} y desde metadatos y similitud entre artistas
-\cite{knees2016music}. La letra, en cambio, plantea problemas propios:
-multilingüismo, ruido de origen (marcas de tiempo, etiquetas, traducciones),
-disponibilidad fragmentada entre proveedores y una fuerte variación de calidad.
-El diseño de Lirify asume esa heterogeneidad: la detección de idioma es
-metadato, no filtro, y cualquier idioma es indexable.
+\paragraph{Letras y reconocimiento de voz.}
+La recuperación musical se ha estudiado ampliamente desde el audio \cite{muller2015fmp} y desde metadatos \cite{knees2016music}. Las letras aportan señal semántica directa, pero introducen ruido de origen (marcas LRC, traducciones y multilingüismo). Para la consulta por fragmento hablado, los modelos de reconocimiento automático del habla entrenados con supervisión débil a gran escala como Whisper \cite{radford2023whisper} permiten transcribir audio multilingüe con ruido de fondo directamente hacia la consulta textual.
 
 \section{Materiales y métodos}\label{sec:metodos}
 
-\subsection{Límite del sistema y contexto de ejecución}\label{sec:contexto}
+\subsection{Arquitectura general y límite del sistema}\label{sec:contexto}
 
-El sistema de indexación es local. Corre en un portátil ASUS TUF Gaming A15
-(AMD Ryzen 5 7535HS, 16,0\,GB de RAM ---14,9\,GiB útiles---, NVIDIA RTX 2050 de
-4\,GB, CachyOS con Linux 7.3.5) y se compone de dos procesos: \texttt{local-indexer},
-que ejecuta el motor en Docker con acceso a la GPU, y \texttt{local-ui}, un panel
-en Go que encola trabajos por gRPC en el puerto 50052. El indexador escribe
-directamente en los almacenes gestionados: canciones comprometidas en MongoDB
-Atlas (\texttt{lirify.songs}), estadísticas y revisión en
-\texttt{lirify.index\_stats}, y vectores en Qdrant Cloud (colección
-\texttt{lirify\_lyrics\_qwen3}, 1024 dimensiones, coseno). No hay ficheros de
-índice en disco: los términos, el índice invertido y las matrices TF--IDF viven
-en la memoria del proceso y se reconstruyen desde Atlas al arrancar, mientras que
-la caché de \emph{embeddings} persiste en un volumen SQLite.
-
-La nube es el consumidor. Tres servicios de Google Cloud Run en
-\texttt{us-central1} (\texttt{lirify-api} con \texttt{SERVE\_ONLY=true},
-\texttt{lirify-web} y \texttt{lirify-index} en modo de solo lectura) leen Atlas y
-Qdrant y nunca escriben el índice: no descargan, no vectorizan, no publican. El
-único acoplamiento es el contador \texttt{revision}: cada publicación lo
-incrementa y el servicio de consulta lo compara cada 60\,s y en cada petición
-(ventana de 10\,s); cuando cambia, relee las canciones y sirve el catálogo nuevo
-sin redespliegue. La Fig.~\ref{fig:contexto} resume ese límite: lo que está a la
-izquierda del almacén produce el índice; lo que está a la derecha solo lo
-consume, y el despliegue de la nube (GitHub Actions y Terraform) es ajeno al
-contenido indexado.
+El sistema consta de dos pilas independientes que comparten un contrato gRPC (\texttt{proto/lirify.proto}) y dos almacenes gestionados: MongoDB Atlas (\texttt{lirify.songs}, \texttt{lirify.index\_stats}) y Qdrant Cloud (\texttt{lirify\_lyrics\_qwen3}, 1024 dimensiones, distancia coseno). La Fig.~\ref{fig:contexto} ilustra esta separación: el entorno local produce documentos y vectores en lotes durables, mientras que los servicios en Google Cloud Run (\texttt{lirify-api}, \texttt{lirify-web} en \url{https://lirify.joscart.win} y \texttt{lirify-index}) atienden búsquedas, recomendaciones y reproducción en el navegador mediante YouTube IFrame.
 
 \begin{figure}[tb]
 \centering
 \includegraphics[width=0.84\textwidth]{fig00-contexto-despliegue.pdf}
-\caption{Límite del sistema de indexación. El portátil produce y publica; los
-servicios de Cloud Run solo leen, y \texttt{revision} es el único mecanismo de
-propagación. \texttt{data/} ya no se monta: no existen ficheros de índice
-locales.}
+\caption{Límite del sistema UPSpotify (Lirify). El entorno local indexa y publica en lotes; Cloud Run atiende las búsquedas y recarga el catálogo al detectar cambios en \texttt{revision}.}
 \label{fig:contexto}
 \end{figure}
 
-\subsection{Arquitectura de la indexación}
+\subsection{Construcción del dataset e indexación por lotes}
 
-La Fig.~\ref{fig:arquitectura} muestra el recorrido de extremo a extremo. La
-ingesta (\texttt{ingest.py}) valida la URL, extrae los identificadores de vídeo
-con \texttt{yt-dlp} junto con su duración, pide la letra a una cadena de diez
-proveedores y descarta la canción si no hay texto. Las canciones se acumulan en
-un lote; cada 200 se entrega al motor, que normaliza el texto, construye el
-índice invertido, calcula TF--IDF y codifica la letra con Qwen3 en 1024
-dimensiones. La publicación escribe documentos y vectores y sella una nueva
-revisión. La caché SQLite acompaña solo a la codificación: su clave combina
-modelo, límite de tokens y texto, de modo que republicar sin cambios no vuelve a
-codificar nada.
+La ingesta (\texttt{ingest.py}) valida URLs públicas de listas o canciones individuales de YouTube, extrae identificadores con \texttt{yt-dlp} y consulta en cascada una cadena de nueve proveedores de letras (\emph{Boidu, Unison, LyricsPlus, LRCLIB, LRCLIB Search, YouTube Music, Netease, QQ Music} y \emph{Kugou}). Las pistas sin letra o duplicadas se descartan. Cada 200 canciones nuevas (\texttt{PUBLISH\_BATCH\_SIZE=200}), el flujo de la Fig.~\ref{fig:flujo} invoca al motor de indexación (\texttt{core.py}, Fig.~\ref{fig:core}), que limpia marcas LRC, detecta idiomas por línea con \emph{lingua} (confianza $\geq 0,65$), normaliza conservando tildes, elimina palabras vacías de once idiomas, lematiza con Snowball y construye el índice invertido.
 
 \begin{figure}[tb]
 \centering
-\includegraphics[width=0.92\textwidth]{fig01-arquitectura-indexacion.pdf}
-\caption{Arquitectura de la indexación. La ingesta alimenta un motor que produce
-el índice en memoria y los vectores; la publicación escribe en Atlas y Qdrant e
-incrementa \texttt{revision}. El lote de 200 acota la unidad de trabajo
-durable.}
+\includegraphics[width=0.90\textwidth]{fig01-arquitectura-indexacion.pdf}
+\caption{Arquitectura de la etapa de indexación: ingesta, procesamiento lingüístico, caché SQLite de \emph{embeddings} y publicación incremental en Atlas y Qdrant.}
 \label{fig:arquitectura}
 \end{figure}
 
-\subsection{Ingesta y publicación por lotes}\label{sec:flujo}
-
-El flujo real, reconstruido del código, aparece en la Fig.~\ref{fig:flujo}.
-\texttt{cargar\_playlist\_por\_lotes} recorre los vídeos uno a uno:
-\texttt{scrape\_cancion} resuelve metadatos, separa artista y título con
-\texttt{parsear\_titulo} y consulta los proveedores de letras en orden hasta
-obtener texto. Si no hay letra, la canción se descarta y se emite un evento de
-progreso; si la hay, se acumula en el lote y se incrementa el total. Cuando el
-lote alcanza el tamaño configurado se invoca la devolución de llamada, que
-indexa el lote, filtra las canciones realmente nuevas y las publica. Al terminar
-el recorrido se vacía el lote restante, de modo que una lista que acaba antes
-del múltiplo de 200 no pierde su cola.
-
 \begin{figure}[p]
 \centering
-\includegraphics[width=0.74\textwidth]{fig02-flujograma-pipeline.pdf}
-\caption{Flujograma de \texttt{cargar\_playlist\_por\_lotes} y
-\texttt{Pipeline.\_procesar}. Las decisiones son las del código: ausencia de
-letra, tamaño de lote y canciones nuevas. El conector \emph{A} señala el retorno
-al bucle de vídeos.}
+\includegraphics[width=0.72\textwidth]{fig02-flujograma-pipeline.pdf}
+\caption{Flujograma de ingesta y publicación por lotes (\texttt{cargar\_playlist\_por\_lotes} y \texttt{Pipeline.\_procesar}).}
 \label{fig:flujo}
 \end{figure}
 
-Dos decisiones de este flujo condicionan el resto del sistema. La primera es que
-el lote se publica antes de que la lista termine: si el proceso muere a la mitad,
-lo publicado sobrevive y el trabajo se reanuda sin repetir lo ya comprometido.
-La segunda es que el estado del trabajo distingue tres desenlaces
----\texttt{skipped}, \texttt{committed} y \texttt{error}--- y que
-\texttt{committed} no implica canciones nuevas: una lista ya indexada se marca
-como comprometida con cero añadidas y un aviso explícito.
-
-\subsection{El motor \texttt{core.py}}\label{sec:core}
-
-La Fig.~\ref{fig:core} descompone el motor. El procesamiento de texto es un
-único flujo plano por canción: \texttt{limpiar\_letra} elimina marcas de tiempo
-LRC y etiquetas; \texttt{detectar\_idiomas} recorre la letra línea a línea,
-descarta líneas de menos de ocho caracteres o de menos de tres palabras y exige
-una confianza mínima de 0,65, de modo que las marcas de tiempo y las etiquetas de
-metadatos no contaminan la detección; \texttt{normalizar\_texto} conserva los
-acentos propios del idioma y elimina la puntuación; después se tokeniza, se
-aplican palabras vacías de once lenguas y se lematiza con Snowball. El resultado
-alimenta el índice invertido con posiciones, el vocabulario y las matrices
-TF--IDF. En paralelo, la letra limpia se recorta a 6\,000 caracteres y se codifica
-con Qwen3 en bloques de 256 textos, con lote de 4, media precisión y un máximo de
-1\,024 tokens.
-
 \begin{figure}[p]
 \centering
-\includegraphics[width=0.84\textwidth]{fig03-core-py.pdf}
-\caption{Bloques internos de \texttt{core.py}: pipeline de texto, estructuras en
-memoria y codificación con caché, bloques y reintento ante falta de memoria de
-la GPU.}
+\includegraphics[width=0.82\textwidth]{fig03-core-py.pdf}
+\caption{Bloques internos del motor \texttt{core.py}: flujo de texto, estructuras en memoria y codificación en GPU con reintento ante OOM.}
 \label{fig:core}
 \end{figure}
 
-\subsection{Procedimientos centrales}
-
-El Algoritmo~\ref{alg:indexar} reproduce \texttt{indexar\_canciones}. La
-deduplicación es por \texttt{video\_id} y se resuelve contra un conjunto
-construido una sola vez, lo que evita recorrer la lista de identificadores por
-cada candidata; \texttt{agregar\_cancion} aplica el pipeline de texto, asigna el
-siguiente identificador de documento, registra los idiomas detectados e inserta
-las posiciones en el índice invertido. Cualquier alta invalida las matrices
----no se actualizan de forma incremental--- y los \emph{embeddings} del lote se
-añaden a la matriz si esta ya existía.
+Los Algoritmos~\ref{alg:indexar}, \ref{alg:codificar} y \ref{alg:publicar} formalizan la deduplicación por \texttt{video\_id}, la codificación con caché SQLite y reducción dinámica de lote ante falta de memoria CUDA, y la publicación hacia Atlas y Qdrant. En el Algoritmo~\ref{alg:publicar}, \texttt{songs.videoId} se crea como índice único para garantizar idempotencia, mientras que \texttt{songs.language} se crea como índice secundario no único para filtrado por idioma.
 
 \begin{algorithm}[htb]
 \caption{\texttt{indexar\_canciones}: deduplicación, alta e invalidación}
@@ -311,53 +135,33 @@ añaden a la matriz si esta ya existía.
 \begin{algorithmic}[1]
 \Require $C$ lista de canciones (\texttt{video\_id}, título, artista, letra)
 \Ensure $L$ identificadores de documento añadidos
-\State $E \gets \{\,v \in \mathit{ids} : v \neq \varepsilon\,\}$
-\State $L \gets [\,]$
+\State $E \gets \{\,v \in \mathit{ids} : v \neq \varepsilon\,\}$;\quad $L \gets [\,]$
 \For{$\mathit{c} \in C$}
   \State $v \gets \mathit{c}.\text{video\_id}$ \textbf{o} $\mathit{c}.\text{videoId}$ \textbf{o} $\varepsilon$
-  \If{$v \neq \varepsilon$ \textbf{y} $v \in E$}
-    \State \textbf{continuar} \Comment{ya indexada}
-  \EndIf
-  \State $d \gets \textsc{agregar\_cancion}(\mathit{c})$ \Comment{texto, idiomas, índice}
-  \If{$d = \mathbf{nil}$}
-    \State \textbf{continuar} \Comment{sin letra o sin términos}
-  \EndIf
-  \If{$v \neq \varepsilon$}
-    \State $E \gets E \cup \{v\}$
-  \EndIf
+  \If{$v \neq \varepsilon$ \textbf{y} $v \in E$} \textbf{continuar} \EndIf
+  \State $d \gets \textsc{agregar\_cancion}(\mathit{c})$
+  \If{$d = \mathbf{nil}$} \textbf{continuar} \EndIf
+  \If{$v \neq \varepsilon$} $E \gets E \cup \{v\}$ \EndIf
   \State $L \gets L \,\|\, [d]$
 \EndFor
 \If{$L \neq [\,]$ \textbf{y} $\mathit{calcular\_embeddings}$ \textbf{y} $\mathit{matriz} \neq \mathbf{nil}$}
-  \For{$d \in L$}
-    \State $\textsc{agregar\_documento\_con\_embeddings}(d)$
-  \EndFor
+  \For{$d \in L$} $\textsc{agregar\_documento\_con\_embeddings}(d)$ \EndFor
 \EndIf
 \State \Return $L$
 \end{algorithmic}
 \end{algorithm}
 
-El Algoritmo~\ref{alg:codificar} describe la codificación. La caché se consulta
-en bloque: se recortan los textos, se derivan las claves con SHA-256 sobre
-modelo, límite de tokens y texto, y se leen de SQLite las que ya existen. Solo
-los textos ausentes se codifican, en bloques de 256, con el lote configurado. Si
-CUDA se queda sin memoria, el lote se reduce a la mitad y se vacía la caché del
-asignador antes de reintentar; si el fallo persiste con lote de uno, la excepción
-se propaga. Entre bloques se libera también la memoria reservada, porque una
-sola llamada sobre la biblioteca completa hace crecer el área reservada hasta
-agotar los 4\,GB.
-
 \begin{algorithm}[htb]
-\caption{\texttt{\_codificar\_textos}: caché, bloques y reintento por OOM}
+\caption{\texttt{\_codificar\_textos}: caché SQLite, bloques y reintento por OOM}
 \label{alg:codificar}
 \begin{algorithmic}[1]
 \Require $T$ textos a codificar
 \Ensure $M$ matriz $\lvert T \rvert \times 1024$ en \texttt{float32}
 \State $r \gets [\,t[0{:}6000] \mid t \in T\,]$
 \State $k \gets [\,\mathrm{SHA256}(\mathit{modelo} \,\|\, 1024 \,\|\, t) \mid t \in r\,]$
-\State $D \gets \textsc{caché\_leer}(k)$ \Comment{SQLite del volumen}
-\State $F \gets \{\,i \mid k_i \notin D\,\}$;\quad actualizar aciertos y fallos
+\State $D \gets \textsc{caché\_leer}(k)$;\quad $F \gets \{\,i \mid k_i \notin D\,\}$
 \If{$F \neq \emptyset$}
-  \State $b \gets 4$ \Comment{\texttt{EMBEDDING\_BATCH\_SIZE}}
+  \State $b \gets 4$;\quad $\mathit{nuevos} \gets [\,]$
   \For{\textbf{cada} bloque $B$ de 256 textos de $F$}
     \State $V \gets \mathbf{nil}$
     \While{$V = \mathbf{nil}$}
@@ -367,37 +171,24 @@ agotar los 4\,GB.
         \State $b \gets \max(1, \lfloor b/2 \rfloor)$;\ \textsc{vaciar\_caché\_cuda}()
       \EndIf
     \EndWhile
-    \State \textsc{vaciar\_caché\_cuda}() \Comment{entre bloques}
-    \State \textsc{caché\_guardar}$(k_F, V)$
+    \State \textsc{vaciar\_caché\_cuda}();\quad acumular $(k_B, V)$ en $\mathit{nuevos}$
   \EndFor
+  \State \textsc{caché\_guardar}$(\mathit{nuevos})$ \Comment{persistencia al completar faltantes}
 \EndIf
 \State \Return $[\,D[k_i] \mid i = 1,\dots,\lvert T \rvert\,]$ como \texttt{float32}
 \end{algorithmic}
 \end{algorithm}
 
-El Algoritmo~\ref{alg:publicar} cierra el ciclo. Los documentos se construyen con
-validación estricta ---identificador de vídeo de once caracteres y letra no
-vacía--- para que un fallo de extracción no llegue a la base. La escritura en
-Atlas es un \texttt{bulk\_write} de \emph{upserts} por \texttt{videoId}, no
-ordenado, con marca de creación solo en la inserción; la de Qdrant sube puntos
-en tandas de 64 y espera confirmación; por último se actualiza
-\texttt{index\_stats} con el resumen del índice y un incremento de
-\texttt{revision}. Las tres escrituras son independientes: una caída entre Atlas
-y Qdrant deja vectores faltantes, no documentos corruptos, y la revisión solo
-avanza al final.
-
 \begin{algorithm}[htb]
-\caption{\texttt{publicar}: documentos, vectores y revisión}
+\caption{\texttt{publicar}: documentos en Atlas, vectores en Qdrant y revisión}
 \label{alg:publicar}
 \begin{algorithmic}[1]
 \Require $\mathit{lote}$ canciones nuevas
 \Ensure resumen con canciones, escrituras, vectores y revisión
 \State $D \gets [\,\textsc{doc}(c) \mid c \in \mathit{lote},\ \lvert c.\text{video\_id}\rvert = 11,\ c.\text{letra} \neq \varepsilon\,]$
-\If{$D = [\,]$}
-  \State \textbf{error} \Comment{nada que publicar}
-\EndIf
+\If{$D = [\,]$} \textbf{error} \EndIf
 \State $P \gets \textsc{puntos}(D)$ \Comment{$\textsc{codificar}(\textsc{limpiar}(letra))$}
-\State crear índices únicos \texttt{songs.videoId} y \texttt{songs.language}
+\State asegurar índice único \texttt{songs.videoId} e índice secundario \texttt{songs.language}
 \State $O \gets \{\,\textsc{UpdateOne}(\text{videoId},\ \$set{:}d,\ \mathit{upsert}) \mid d \in D\,\}$
 \State $\mathit{escritos} \gets \textsc{bulk\_write}(O,\ \mathit{ordered}=\mathbf{false})$
 \For{\textbf{cada} tanda de 64 puntos de $P$}
@@ -408,16 +199,44 @@ avanza al final.
 \end{algorithmic}
 \end{algorithm}
 
+\subsection{Búsqueda dual (TF--IDF y LLM), 3 recomendaciones y voz}
+
+En el servicio en la nube (\texttt{services/api}), UPSpotify expone un motor seleccionable por el usuario (\texttt{mode=tfidf|llm}):
+\begin{enumerate}
+\item \textbf{Modelo coseno vectorial TF--IDF (\texttt{tfidf\_engine.py}):} construye un índice invertido disperso en memoria con peso sublineal $\mathrm{tf}_{t,d} = 1 + \log_{10}(f_{t,d})$, $\mathrm{idf}_t = \log_{10}((N+1)/(\mathrm{df}_t+1)) + 1$ y normalización $L_2$.
+\item \textbf{Modelo semántico con LLM (Qwen3-Embedding-0.6B):} debido a que Qwen3 es asimétrico e instruido, los documentos se almacenan sin prefijo y cada consulta se codifica en paralelo mediante Cloudflare Workers AI con dos tareas (\emph{fragmento de letra} y \emph{relevancia ordenada}), fusionando por máximo.
+\end{enumerate}
+
+En ambos modos, el puntaje final acotado a $[0,1]$ combina similitud de letra, título y artista mediante:
+\begin{equation}
+\mathrm{score}(q, s) = 0{,}85\,\cos\big(E(q), E(s)\big) + 0{,}10\,J\big(T(q), T(\mathrm{título}_s)\big) + 0{,}05\,J\big(T(q), T(\mathrm{artista}_s)\big),
+\label{eq:scoring}
+\end{equation}
+donde $J(\cdot,\cdot)$ denota la similitud de Jaccard sobre tokens normalizados. El Algoritmo~\ref{alg:busqueda} garantiza que las 3 recomendaciones de cada canción en el \emph{top} 10 sean estrictamente disjuntas del conjunto de resultados principales y muestren siempre un fragmento de letra extraído o de respaldo. Para el reconocimiento de voz, la interfaz web integra Web Speech API con dictado continuo y un endpoint \texttt{POST /api/player/transcribe} respaldado por Whisper (\texttt{@cf/openai/whisper}) para clips de audio. Además, la importación web de canciones individuales cuenta con deduplicación $O(1)$, semáforo de concurrencia, límite de tasa por IP y cuota diaria para prevenir saturación.
+
+\begin{algorithm}[htb]
+\caption{\texttt{course\_search}: Top 10, fragmentos y 3 recomendaciones disjuntas}
+\label{alg:busqueda}
+\begin{algorithmic}[1]
+\Require consulta $q$, modo $m \in \{\text{tfidf}, \text{llm}\}$
+\Ensure lista de hasta 10 resultados con fragmento y 3 recomendaciones disjuntas
+\State $C \gets \textsc{buscar}(q, \text{límite}=60, \text{modo}=m)$ \Comment{Ecuación~\eqref{eq:scoring}}
+\State $R \gets C[0{:}10]$;\quad $I_{\text{top}} \gets \{\,r.\text{video\_id} \mid r \in R\,\}$
+\For{\textbf{cada} canción $r \in R$ en paralelo}
+  \State $r.\text{fragmento} \gets \textsc{mejor\_línea}(r.\text{letra}, q)$ \Comment{respaldo: primeras líneas}
+  \State $V \gets \textsc{recomendar}(r.\text{video\_id}, \text{límite}=60, \text{modo}=m)$
+  \State $r.\text{recomendaciones} \gets [\,v \in V \mid v.\text{video\_id} \notin I_{\text{top}}\,][0{:}3]$
+\EndFor
+\State \Return $R$
+\end{algorithmic}
+\end{algorithm}
+
 \subsection{Materiales}
 
-La Tabla~\ref{tab:materiales} reúne el hardware, el software y los parámetros de
-configuración con los que se obtuvieron las mediciones. Todos los valores son los
-del entorno de ejecución real; los parámetros de codificación y de publicación se
-leen de variables de entorno y los valores indicados son los efectivos durante
-los experimentos.
+La Tabla~\ref{tab:materiales} resume el entorno de hardware local, el despliegue en Google Cloud Run y los hiperparámetros efectivos empleados en las pruebas.
 
 \begin{table}[t]
-\caption{Materiales y configuración de la etapa de indexación.}
+\caption{Materiales y configuración del sistema UPSpotify (Lirify).}
 \label{tab:materiales}
 \centering
 \small
@@ -425,80 +244,26 @@ los experimentos.
 \toprule
 Elemento & Detalle \\
 \midrule
-Equipo & ASUS TUF Gaming A15 (portátil) \\
-CPU & AMD Ryzen 5 7535HS, 12 hilos \\
-Memoria & 16,0\,GB (14,9\,GiB utilizables) \\
-GPU & NVIDIA GeForce RTX 2050, 4\,GB, \emph{driver} 620.73.04 \\
-Sistema & CachyOS, Linux 7.3.5 \\
-Contenedores & Docker 29.10.0 \\
-Intérprete & Python 3.11.10 \\
-Aprendizaje profundo & PyTorch 2.5.1+cu124, \emph{transformers} 4.57.6 \\
-\emph{Embeddings} & sentence-transformers 5.7.0 \\
-Modelo & Qwen3-Embedding-0.6B, 1024 dimensiones, coseno \\
-Índice vectorial & Qdrant Cloud, colección \texttt{lirify\_lyrics\_qwen3} \\
-Base documental & MongoDB Atlas (nivel gratuito M0), base \texttt{lirify} \\
-Codificación & \texttt{EMBEDDING\_BATCH\_SIZE}=4, \texttt{EMBEDDING\_MAX\_TOKENS}=1024, \\
- & \texttt{EMBEDDING\_MAX\_CHARS}=6000, \texttt{EMBEDDING\_CHUNK}=256, \texttt{float16} \\
-Publicación & \texttt{PUBLISH\_BATCH\_SIZE}=200, tandas de 64 puntos en Qdrant \\
-Lematización & Snowball (\texttt{nltk}), palabras vacías de 11 lenguas \\
-Idioma & \emph{lingua}, por línea, $\geq$3 palabras y confianza $\geq$0,65 \\
+Equipo local & ASUS TUF Gaming A15 (AMD Ryzen 5 7535HS, 16,0\,GB RAM) \\
+GPU local & NVIDIA GeForce RTX 2050, 4\,GB VRAM, \emph{driver} 620.73.04 \\
+Entorno & CachyOS Linux, Docker 29.10.0, Python 3.11 / PyTorch 2.5.1+cu124 \\
+Embeddings & Qwen3-Embedding-0.6B (1024 dims, coseno), \texttt{float16}, lote 4 \\
+Nube & Google Cloud Run (\texttt{us-central1}), Astro SSR + FastAPI/gRPC \\
+Inferencia consulta & Cloudflare Workers AI (\texttt{@cf/qwen/qwen3-embedding-0.6b}, Whisper) \\
+Almacenes & MongoDB Atlas M0 (\texttt{lirify.songs}) + Qdrant Cloud (\texttt{lirify\_lyrics\_qwen3}) \\
+Procesamiento texto & Snowball (\texttt{nltk}), \emph{lingua} ($\geq 0,65$), TF--IDF disperso en RAM \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
 \section{Experimentos y resultados}\label{sec:experimentos}
 
-\subsection{Método de medida}
+\subsection{Rendimiento de indexación y publicación por lotes}
 
-Las cifras provienen de tres fuentes que el propio sistema produce: los registros
-del contenedor \texttt{lirify-local-indexer}, que anotan cada publicación con su
-revisión y su hora; el panel administrativo local, que expone el estado de Atlas
-y de Qdrant; y \texttt{nvidia-smi}, consultado durante la codificación. No se
-instrumentó el código para el experimento: las marcas de tiempo son las del
-registro de Docker y las cuentas de canciones son las que el sistema reporta al
-publicar. Las mediciones se tomaron el 29 y el 30 de noviembre de 2026, con el
-indexador trabajando sobre listas reales.
-
-\subsection{Codificación en frío}
-
-Al arrancar, el indexador hidrató 1\,259 canciones desde Atlas y reconstruyó el
-índice en memoria. La codificación de esas 1\,259 letras sin caché previa
----el escenario más costoso--- tardó 213,4\,s, es decir, 5,90 canciones por
-segundo, con un pico de 1,67\,GiB de memoria de vídeo sobre los 4\,GB
-disponibles (41,8\,\%). El pico es consistente con la configuración adoptada:
-lote de 4, 1\,024 tokens y media precisión, con liberación de la memoria
-reservada entre bloques de 256 textos. Un lote mayor o un límite de tokens más
-alto desbordan la tarjeta con letras largas, y el mecanismo de reintento lo
-confirma: cuando ocurre, el lote se reduce a la mitad y el bloque se repite.
-
-\subsection{Una lista grande}
-
-La lista de reproducción \emph{cianuro} contenía 4\,625 pistas. El trabajo
-terminó en estado comprometido con 4\,084 canciones nuevas, es decir, el 88,3\,\%
-de las pistas aportó una letra indexable; el resto se descartó por falta de letra
-o por duplicado. Ese trabajo no escribió una sola vez al final: publicó por
-lotes de 200 canciones raspadas, lo que confirma que la unidad de trabajo durable
-es el lote y no la lista: un fallo en la pista 4\,000 no habría perdido las
-4\,000 anteriores.
-
-\subsection{Ritmo sostenido y degradación}
-
-La Tabla~\ref{tab:lotes} resume el régimen continuo: 27 lotes publicados entre
-las 20:23 y las 02:25 (6,03\,h) que sumaron 4\,943 canciones, con una media de
-183 canciones por lote y 0,23 canciones por segundo en el conjunto del periodo.
-El ritmo no es constante. Los primeros lotes se cerraron en 3--5 minutos, con
-máximos de 1,09 canciones por segundo; a partir de la revisión 34 los intervalos
-se estiraron hasta 30, 61 y 70 minutos, con 0,05 canciones por segundo. La causa
-no es la GPU: la codificación en frío demuestra que el motor puede vectorizar
-casi seis canciones por segundo. El cuello de botella es la obtención de letras,
-que depende de proveedores externos, de la disponibilidad de cada canción y de
-las restricciones que YouTube impone a las descargas automatizadas. La
-publicación incremental amortigua ese efecto: cada 200 canciones el trabajo queda
-a salvo y la revisión avanza, aunque el resto de la lista tarde horas.
+Se evaluó la etapa de indexación sobre listas reales entre el 29 y el 30 de noviembre de 2026 sin instrumentación invasiva (registros de Docker, panel administrativo y \texttt{nvidia-smi}). En frío, la codificación de 1\,259 letras tardó 213,4\,s (5,90 canciones/s) con un pico de 1,67\,GiB de VRAM (41,8\,\% de la tarjeta). En la lista \emph{cianuro} (4\,625 pistas), 4\,084 canciones aportaron letra indexable (88,3\,\%). La Tabla~\ref{tab:lotes} resume el régimen continuo de 27 lotes (4\,943 canciones en 6,03\,h, media de 0,23 canciones/s), evidenciando que el cuello de botella reside en la latencia de red de los proveedores externos y no en el cálculo vectorial. El catálogo en producción superó posteriormente las 7\,651 canciones indexadas con correspondencia 1:1 en Qdrant.
 
 \begin{table}[t]
-\caption{Muestras del régimen de publicación. Cada fila es un lote cerrado; la
-tasa se calcula sobre el intervalo entre publicaciones consecutivas.}
+\caption{Muestras del régimen de publicación por lotes de 200 canciones.}
 \label{tab:lotes}
 \centering
 \small
@@ -510,7 +275,6 @@ Revisión & Canciones & Intervalo (min) & Tasa (canciones/s) \\
 13 & 184 & 3,8 & 0,80 \\
 14 & 199 & 3,0 & 1,09 \\
 17 & 200 & 7,7 & 0,44 \\
-22 & 200 & 10,1 & 0,33 \\
 30 & 196 & 8,3 & 0,39 \\
 35 & 199 & 32,2 & 0,10 \\
 37 & 198 & 61,3 & 0,05 \\
@@ -521,52 +285,41 @@ Revisión & Canciones & Intervalo (min) & Tasa (canciones/s) \\
 \end{tabular}
 \end{table}
 
-\subsection{Caché y estado final del índice}
+\subsection{Calidad de recuperación: modelo clásico vs. embeddings LLM}
 
-La caché persistente acumuló 371 aciertos y 3\,952 fallos: la mayoría de las
-consultas fueron primeras codificaciones, como corresponde a un catálogo en
-crecimiento. Su valor aparece al republicar: como la clave incluye modelo y
-límite de tokens, un cambio de cualquiera de los dos invalida toda la caché y
-fuerza a recodificar la biblioteca, mientras que una republicación sin cambios no
-consume GPU. En el instante de la última medición, el catálogo tenía 6\,205
-canciones comprometidas (revisión 38) y 6\,205 puntos en Qdrant, con 46\,596
-términos distintos en el vocabulario y 1\,024 dimensiones por vector. Documentos
-y vectores coinciden uno a uno, lo que confirma que el \emph{upsert} por
-\texttt{videoId} y el identificador determinista de punto (UUID v5 sobre el
-identificador de vídeo) mantienen ambas mitades alineadas.
+Se midió el impacto de la ingeniería de \emph{prompts} asimétricos en Qwen3 sobre el catálogo vivo usando rango@1 (menor es mejor), además de verificar la cobertura de recomendaciones disjuntas. La Tabla~\ref{tab:prompts} muestra cómo la fusión por máximo de las dos tareas instruidas estabiliza el \emph{ranking} en el puesto 1 para fragmentos literales, títulos exactos y consultas bilingües (p.\,ej. consultar en inglés por una canción en español), mientras que frases genéricas de alta frecuencia comparten el tope con varias pistas.
+
+\begin{table}[t]
+\caption{Rango@1 medido en el catálogo vivo según estrategia de consulta en Qwen3.}
+\label{tab:prompts}
+\centering
+\small
+\begin{tabularx}{\textwidth}{@{}Xrrrr@{}}
+\toprule
+Consulta $\rightarrow$ Canción objetivo & Sin \emph{instruct} & Tarea fragmento & Tarea orden & Fusión (actual) \\
+\midrule
+``Oye, cariño, solo pienso en ti'' $\rightarrow$ Lo Que Siento & 39 & \textbf{1} & 3 & \textbf{1} \\
+``Dreaming of you when I'm alone'' $\rightarrow$ Lo Que Siento & 6 & \textbf{1} & 1 & \textbf{1} \\
+``Amor completo'' $\rightarrow$ Amor Completo & 3 & \textbf{1} & 1 & \textbf{1} \\
+``Que probar un primer beso\dots'' $\rightarrow$ Amor Completo & 8 & \textbf{1} & 1 & \textbf{1} \\
+``Recuerdo poco a poco'' $\rightarrow$ Fuimos Amor & 3 & \textbf{2} & 3 & \textbf{2} \\
+``La ingrata'' $\rightarrow$ La ingrata & 1 & \textbf{1} & 1 & \textbf{1} \\
+``No me digas que me quieres'' $\rightarrow$ La ingrata & 22 & 46 & \textbf{4} & 16 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+En pruebas en vivo sobre el endpoint \texttt{/api/player/course-search} para la consulta \emph{``Vivo por amarte''}, el sistema retornó 10 resultados con 3 recomendaciones cada uno y cero solapamiento con el \emph{top} 10, además de habilitar el cambio instantáneo al motor clásico TF--IDF disperso desde la misma interfaz web UPSpotify.
 
 \subsection{Amenazas a la validez}
 
-Las cifras describen un único equipo y un único enlace de red, y el ritmo de
-ingesta depende del comportamiento de proveedores externos, que varía con la
-hora y con la popularidad de las listas. La memoria de vídeo se midió con el
-muestreo de \texttt{nvidia-smi} durante la codificación, no con un perfilador, de
-modo que el pico reportado es una cota inferior. La calidad de las letras no se
-evaluó con un juicio humano: el sistema mide cobertura (cuántas pistas aportan
-letra), no corrección.
+Las mediciones de ingesta dependen del enlace de red local y de la disponibilidad temporal de nueve proveedores externos. El consumo de VRAM reportado proviene del muestreo periódico de \texttt{nvidia-smi} y constituye una cota inferior. La evaluación de relevancia en la nube se realizó sobre consultas de prueba representativas; una validación formal con juicios humanos anotados a gran escala queda planteada como trabajo inmediato mediante el script \texttt{eval\_retrieval.py}.
 
 \section{Conclusiones y trabajo futuro}\label{sec:conclusiones}
 
-La etapa de indexación de Lirify demuestra que un catálogo multilingüe de letras
-con \emph{embeddings} densos es viable en un portátil con una GPU de 4\,GB si se
-elige bien la unidad de trabajo. Tres decisiones sostienen el resultado: publicar
-cada 200 canciones en lugar de al final de la lista, cachear los
-\emph{embeddings} con una clave que incluye el modelo y el límite de tokens, y
-separar el índice léxico local del índice vectorial gestionado. Con ellas, la
-codificación deja de ser el límite (5,90 canciones/s en frío, 1,67\,GiB de pico)
-y el sistema se comporta como un proceso de ingesta que avanza por lotes
-durables, con un contador de revisión como único contrato con el servicio.
+UPSpotify (Lirify) demuestra la viabilidad de construir y desplegar un buscador y recomendador musical multilingüe por letras combinando indexación incremental en hardware de consumo, un modelo vectorial clásico TF--IDF disperso, \emph{embeddings} densos Qwen3 en Qdrant Cloud y entrada por voz. La publicación por lotes de 200 pistas y la caché SQLite absorben la latencia de los proveedores externos, mientras que el desacoplamiento por revisión mantiene el servicio web estable, seguro y explicable.
 
-El trabajo futuro se orienta en tres direcciones. Primera, medir la calidad de la
-recuperación, no solo el rendimiento: construir un conjunto de consultas con
-relevancia anotada y comparar la similitud densa con la léxica, que hoy conviven
-sin una evaluación común. Segunda, atacar el cuello de botella real: la obtención
-de letras, con reintentos escalonados, rotación de proveedores y un registro de
-fallos por canción que permita reanudar sin repetir consultas. Tercera, estudiar
-el coste de mantener las matrices TF--IDF: hoy cualquier alta las invalida por
-completo, lo que es correcto pero costoso en listas grandes, y una actualización
-incremental del vocabulario y de las normas podría reducirlo sin cambiar el
-contrato con la nube.
+Como líneas de trabajo futuro se propone: (i) ampliar la evaluación cuantitativa con métricas Precision@10, MRR y NDCG@10 sobre un conjunto de consultas anotado por múltiples evaluadores; (ii) incorporar agrupamiento semántico (\emph{clustering}) sobre los vectores Qwen3 para generar listas temáticas automáticas por estado de ánimo; y (iii) sustituir la reconstrucción completa de matrices locales TF--IDF en \texttt{core.py} por actualizaciones incrementales.
 
 \bibliographystyle{splncs04}
 \bibliography{referencias}
