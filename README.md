@@ -7,11 +7,12 @@ A lyrics-first music search and recommendation web application. Public YouTube p
 | **Cloud serving** | `astro-webui`, `go-webui`, `python-backend` | Serve committed songs, sparse TF-IDF search, Qwen3 semantic search, safe single-track cloud import, and Whisper transcription. |
 | **Local indexing** | `local-indexer` + `local-ui` | `core.py` pipeline: scrape → terms → Qwen3-Embedding-0.6B (GPU/CPU) → MongoDB Atlas + Qdrant Cloud. |
 
+- **Academic Report (Springer LNCS):** [`informe/informe.pdf`](informe/informe.pdf) ([`informe/informe.tex`](informe/informe.tex))
 - **Architecture, Scoring, Query Embeddings & Schema:** [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
 - **Deployment & Bootstrap:** [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)
+- **Domain Migration Guide:** [`docs/DOMAIN_MIGRATION.md`](docs/DOMAIN_MIGRATION.md)
 - **Design System:** [`DESIGN.md`](DESIGN.md)
 - **Changelog:** [`CHANGELOG.md`](CHANGELOG.md)
-- **Academic Report (Springer LNCS):** [`docs/report/informe.tex`](docs/report/informe.tex)
 
 ## Repository Layout
 
@@ -22,6 +23,7 @@ Lirify/
 ├── DESIGN.md                 # UPSpotify "Salesian Night & Vinyl Gold" tokens & rules
 ├── Makefile                  # Short commands: make up, make test, make build-web
 ├── docker-compose.yml        # Unified Compose with profiles: local-db, indexer, gpu, public
+├── informe/                  # Springer LNCS report (informe.pdf, informe.tex, referencias.bib, figures/)
 ├── proto/lirify.proto        # Single gRPC contract (Python / Go / TypeScript)
 ├── services/
 │   ├── api/                  # FastAPI + gRPC serving (tfidf_engine.py, main.py, cloud_import.py)
@@ -33,7 +35,7 @@ Lirify/
 └── docs/
     ├── ARCHITECTURE.md
     ├── DEPLOYMENT.md
-    └── report/               # informe.tex, informe.pdf, referencias.bib, figures/, styles/
+    └── DOMAIN_MIGRATION.md
 ```
 
 ## Quick Start (3 Steps)

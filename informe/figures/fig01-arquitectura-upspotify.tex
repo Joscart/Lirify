@@ -1,0 +1,67 @@
+\documentclass[tikz,border=6pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{newtxtext}
+\usepackage[varvw]{newtxmath}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,shapes.geometric}
+
+\definecolor{upsnavy}{HTML}{0F294A}
+\definecolor{upsblue}{HTML}{1D4ED8}
+\definecolor{upsgold}{HTML}{B45309}
+\definecolor{upsemerald}{HTML}{047857}
+\definecolor{upsslate}{HTML}{475569}
+\definecolor{bgsoft}{HTML}{F8FAFC}
+\definecolor{bgblue}{HTML}{EFF6FF}
+\definecolor{bggold}{HTML}{FFFBEB}
+\definecolor{bggreen}{HTML}{ECFDF5}
+
+\begin{document}
+\begin{tikzpicture}[
+  font=\sffamily\footnotesize,
+  box/.style={draw=#1, thick, rounded corners=4pt, fill=white, align=center, inner sep=6pt, minimum width=3.1cm, minimum height=1.05cm},
+  db/.style={cylinder, shape border rotate=90, draw=#1, thick, aspect=0.22, fill=white, align=center, inner sep=5pt, minimum width=3.1cm, minimum height=1.15cm},
+  zone/.style={draw=#1!65, dashed, rounded corners=6pt, fill=#1!5, inner sep=10pt},
+  arr/.style={-{Stealth[length=5pt]}, thick, color=upsslate},
+  darr/.style={-{Stealth[length=5pt]}, thick, dashed, color=upsgold}
+]
+
+% --- Zona 1: Estacion Local GPU ---
+\node[box=upsblue] (localui) {\textbf{Panel local}\\\scriptsize Go · \texttt{:8090}};
+\node[box=upsblue, below=0.55cm of localui] (indexer) {\textbf{Indexador local}\\\scriptsize \texttt{core.py} · RTX 2050 CUDA};
+\node[box=upsslate, below=0.55cm of indexer] (sqlite) {\textbf{Caché SQLite + TF--IDF}\\\scriptsize Lotes de 200 · \texttt{fp16}};
+
+% --- Zona 2: Almacenes Gestionados ---
+\node[db=upsgold, right=2.1cm of localui] (atlas) {\textbf{MongoDB Atlas}\\\scriptsize \texttt{upspotify.songs}\\{\tiny título · artista · letra}};
+\node[db=upsgold, below=0.5cm of atlas] (stats) {\textbf{Control de versión}\\\scriptsize \texttt{index\_stats.revision}};
+\node[db=upsgold, below=0.5cm of stats] (qdrant) {\textbf{Qdrant Cloud}\\\scriptsize \texttt{upspotify\_lyrics\_qwen3}\\{\tiny 1024 dims · coseno HNSW}};
+
+% --- Zona 3: Google Cloud Run ---
+\node[box=upsemerald, right=2.1cm of atlas] (api) {\textbf{API Central}\\\scriptsize FastAPI + gRPC (\texttt{SERVE\_ONLY})};
+\node[box=upsemerald, below=0.55cm of api] (web) {\textbf{Interfaz Web UPSpotify}\\\scriptsize Astro SSR · \texttt{upspotify-grupo935.joscart.win}};
+\node[box=upsemerald, below=0.55cm of web] (cf) {\textbf{Cloudflare Workers AI}\\\scriptsize Qwen3-0.6B + Whisper};
+
+% --- Fondos de zonas ---
+\begin{scope}[on background layer]
+  \node[zone=upsblue, fit=(localui)(indexer)(sqlite), label={[font=\bfseries\scriptsize,text=upsnavy]above:Estación de indexación local (GPU)}] (z1) {};
+  \node[zone=upsgold, fit=(atlas)(stats)(qdrant), label={[font=\bfseries\scriptsize,text=upsgold]above:Almacenes gestionados en la nube}] (z2) {};
+  \node[zone=upsemerald, fit=(api)(web)(cf), label={[font=\bfseries\scriptsize,text=upsemerald]above:Servicio público (Google Cloud Run)}] (z3) {};
+\end{scope}
+
+% --- Conexiones ---
+\draw[arr] (localui) -- node[right,font=\tiny]{gRPC} (indexer);
+\draw[arr, <->] (indexer) -- (sqlite);
+
+\draw[arr] (indexer.east) -- ++(0.65,0) |- node[pos=0.25,above,font=\tiny]{upsert} (atlas.west);
+\draw[arr] (indexer.east) -- ++(0.65,0) |- node[pos=0.75,above,font=\tiny]{\texttt{rev+1}} (stats.west);
+\draw[arr] (indexer.east) -- ++(0.65,0) |- node[pos=0.25,below,font=\tiny]{1024d} (qdrant.west);
+
+\draw[darr] (atlas.east) -- ++(0.65,0) |- node[pos=0.75,above,font=\tiny]{hidrata} (api.west);
+\draw[darr] (stats.east) -- ++(0.65,0) |- node[pos=0.25,above,font=\tiny]{sondeo} (api.west);
+\draw[darr] (qdrant.east) -- ++(0.65,0) |- node[pos=0.25,below,font=\tiny]{k-NN} (api.west);
+
+\draw[arr, <->] (api) -- node[right,font=\tiny]{gRPC / REST} (web);
+\draw[arr, <->] (web) -- node[right,font=\tiny]{consulta / voz} (cf);
+
+\end{tikzpicture}
+\end{document}

@@ -42,7 +42,7 @@ Verifica que todos los puntos donde aparece el dominio web apunten al nuevo host
 | `services/go-ui/grpcclient.go` | Valor por defecto de `PUBLIC_PLAYER_URL` |
 | `services/go-ui/templates/index.html` | Enlace `<link rel="canonical">` y variable `PLAYER_URL` |
 | `scripts/check_domains.sh` | Valor por defecto de `WEB_DOMAIN` |
-| `docs/DEPLOYMENT.md` y `docs/report/informe.tex` | Referencias documentales al dominio web |
+| `docs/DEPLOYMENT.md` y `informe/informe.tex` | Referencias documentales al dominio web |
 
 > [!TIP]
 > Puedes comprobar que no quedó ninguna referencia antigua ejecutando desde la raíz del repo:
