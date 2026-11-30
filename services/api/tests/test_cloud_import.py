@@ -1,0 +1,81 @@
+import importlib.util
+import pathlib
+import unittest
+from unittest.mock import patch
+
+from fastapi import HTTPException
+
+import cloud_import
+import player_api
+
+
+class CloudImportUnitTests(unittest.TestCase):
+    def test_parse_youtube_url_accepts_tracks_and_playlists(self):
+        self.assertEqual(
+            cloud_import.parse_youtube_url("https://www.youtube.com/watch?v=dQw4w9WgXcQ"),
+            ("track", "dQw4w9WgXcQ"),
+        )
+        self.assertEqual(
+            cloud_import.parse_youtube_url("https://youtu.be/dQw4w9WgXcQ"),
+            ("track", "dQw4w9WgXcQ"),
+        )
+        self.assertEqual(
+            cloud_import.parse_youtube_url("https://music.youtube.com/playlist?list=PL1234567890"),
+            ("playlist", "PL1234567890"),
+        )
+
+    def test_parse_youtube_url_rejects_non_youtube(self):
+        with self.assertRaises(ValueError):
+            cloud_import.parse_youtube_url("https://evil.example.com/watch?v=dQw4w9WgXcQ")
+
+    def test_dedup_returns_existing_track_without_dialling_indexer(self):
+        song = {
+            "video_id": "dQw4w9WgXcQ",
+            "track": "Never Gonna Give You Up",
+            "artist": "Rick Astley",
+            "language": "en",
+            "lyrics": "We're no strangers to love",
+            "backend": "lrclib",
+        }
+        state = {"songs": [song], "ids": ["dQw4w9WgXcQ"], "by_id": {"dQw4w9WgXcQ": song}}
+        router = player_api.build_router(
+            lambda: state,
+            lambda q, limit=20, mode="auto": {"results": []},
+            lambda vid, limit=10, mode="auto": {"recommendations": []},
+        )
+        endpoint = next(
+            r.endpoint for r in router.routes if getattr(r, "path", "") == "/api/player/import"
+        )
+        res = endpoint(player_api.ImportIn(url="https://youtu.be/dQw4w9WgXcQ"))
+        self.assertEqual(res["status"], "exists")
+        self.assertEqual(res["added"], 0)
+        self.assertEqual(res["track"]["video_id"], "dQw4w9WgXcQ")
+
+    def test_rate_limit_blocks_excessive_imports(self):
+        cloud_import._IP_HITS.clear()
+        for _ in range(5):
+            cloud_import.check_rate_and_quota("1.2.3.4", window_sec=300, max_hits=5)
+        with self.assertRaises(PermissionError):
+            cloud_import.check_rate_and_quota("1.2.3.4", window_sec=300, max_hits=5)
+
+
+class LocalIndexerSingleTrackUrlTests(unittest.TestCase):
+    def test_ingest_validar_url_playlist_accepts_single_video(self):
+        root = pathlib.Path(__file__).resolve().parents[3]
+        ingest_path = root / "services" / "local-indexer" / "ingest.py"
+        spec = importlib.util.spec_from_file_location("local_ingest", ingest_path)
+        mod = importlib.util.module_from_spec(spec)
+        with patch.dict("sys.modules", {"lyrics_sources": type("M", (), {"fetch_lyrics": lambda *a, **kw: ("", None)})()}):
+            spec.loader.exec_module(mod)
+        self.assertEqual(
+            mod.validar_url_playlist("https://youtu.be/dQw4w9WgXcQ"),
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        )
+        self.assertEqual(
+            mod.validar_url_playlist("https://music.youtube.com/playlist?list=PL1234567890"),
+            "https://www.youtube.com/playlist?list=PL1234567890",
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

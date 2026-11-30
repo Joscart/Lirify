@@ -35,6 +35,7 @@ import indexer_client
 class ImportIn(BaseModel):
     url: str
     limit: Optional[int] = None
+    turnstile_token: Optional[str] = None
 
 
 STORE = get_store()
@@ -930,20 +931,78 @@ def build_router(
         return payload
 
     @router.post("/import", status_code=202)
-    def import_playlist(inp: ImportIn):
-        """Queue a playlist on the laptop indexer; unavailable in the cloud."""
+    def import_playlist(inp: ImportIn, request: Request = None):  # type: ignore[assignment]
+        """Queue a playlist or single track on the local indexer, or import 1 track in cloud."""
         url = (inp.url or "").strip()
         if not url:
-            raise HTTPException(400, "A playlist URL is required")
+            raise HTTPException(400, "A YouTube song or playlist URL is required")
         if inp.limit is not None and not 1 <= inp.limit <= 500:
             raise HTTPException(400, "Invalid song limit")
+
+        import cloud_import
+
+        try:
+            kind, target_id = cloud_import.parse_youtube_url(url)
+        except ValueError:
+            kind, target_id = "", ""
+
+        if kind == "track":
+            existing = song_by_id(target_id)
+            if existing is not None:
+                return {
+                    "status": "exists",
+                    "added": 0,
+                    "track": track_brief(existing),
+                }
+
         try:
             job = indexer_client.queue_playlist(url, inp.limit)
         except indexer_client.IndexerRejected as error:
             raise HTTPException(400, str(error)) from error
         except indexer_client.IndexerUnavailable as error:
+            if kind == "track" and cloud_import.enabled():
+                client_ip = request.client.host if request and request.client else ""
+                try:
+                    song = cloud_import.import_single_track(
+                        target_id, client_ip=client_ip, turnstile_token=inp.turnstile_token or ""
+                    )
+                    return {
+                        "status": "committed",
+                        "added": 1,
+                        "track": track_brief(song),
+                    }
+                except PermissionError as exc:
+                    raise HTTPException(429, str(exc)) from exc
+                except LookupError as exc:
+                    raise HTTPException(404, str(exc)) from exc
+                except ValueError as exc:
+                    raise HTTPException(400, str(exc)) from exc
+                except RuntimeError as exc:
+                    raise HTTPException(503, str(exc)) from exc
+            if kind == "playlist":
+                raise HTTPException(
+                    503,
+                    "Full playlists run on the local indexer; on the public web you can import individual song links.",
+                ) from error
             raise HTTPException(503, str(error)) from error
         return {"job_id": job["job_id"], "status": job["status"]}
+
+    @router.post("/transcribe")
+    async def transcribe_clip(request: Request):
+        """Transcribe a short audio clip via Cloudflare Workers AI Whisper."""
+        import cloud_import
+
+        body = await request.body()
+        client_ip = request.client.host if request.client else ""
+        try:
+            transcript = cloud_import.transcribe_audio(body, client_ip=client_ip)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(429, str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(503, str(exc)) from exc
+        return {"text": transcript}
 
     @router.get("/import/{job_id}")
     def import_status(job_id: str):
