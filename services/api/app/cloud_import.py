@@ -157,8 +157,59 @@ def _fetch_noembed(video_id: str) -> tuple[str, str, str]:
     return raw_title, track or raw_title, artist or author
 
 
+def _lrc_time(ms: float) -> str:
+    seconds = max(ms, 0.0) / 1000.0
+    return f"[{int(seconds // 60):02d}:{seconds % 60:05.2f}]"
+
+
+def _parse_kpoe_lines(items: list[Any]) -> str:
+    out: list[str] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        line = str(item.get("text") or item.get("words") or item.get("line") or "").strip()
+        if not line:
+            continue
+        stamp = None
+        for key in ("time_ms", "timeMs", "time", "startTime", "start"):
+            val = item.get(key)
+            if isinstance(val, (int, float)):
+                stamp = float(val)
+                break
+        out.append((_lrc_time(stamp) + line) if stamp is not None else line)
+    return "\n".join(out)
+
+
+def _fetch_netease_lyrics(track: str, artist: str) -> str:
+    headers = {"User-Agent": UA, "Referer": "https://music.163.com/"}
+    r = requests.post(
+        "https://music.163.com/api/search/get",
+        data={"s": f"{track} {artist}".strip(), "type": "1", "limit": "5", "offset": "0"},
+        headers=headers,
+        timeout=6,
+    )
+    if r.status_code >= 400:
+        return ""
+    songs = ((r.json() or {}).get("result") or {}).get("songs") or []
+    if not songs:
+        return ""
+    song_id = songs[0].get("id")
+    if not song_id:
+        return ""
+    lyric = requests.get(
+        "https://music.163.com/api/song/lyric",
+        params={"id": song_id, "lv": 1, "kv": 1, "tv": -1},
+        headers=headers,
+        timeout=6,
+    )
+    if lyric.status_code >= 400:
+        return ""
+    return str((((lyric.json() or {}).get("lrc") or {}).get("lyric")) or "").strip()
+
+
 def _fetch_lyrics_http(track: str, artist: str, video_id: str) -> tuple[str, str]:
     """Best-effort lightweight HTTP lyrics lookup (no yt-dlp)."""
+    clean_track = re.sub(r"\s*[\(\[].*?[\)\]]", "", track or "").strip() or track
     providers = [
         (
             "lrclib",
@@ -166,23 +217,38 @@ def _fetch_lyrics_http(track: str, artist: str, video_id: str) -> tuple[str, str
             {"track_name": track, "artist_name": artist},
         ),
         (
+            "lyricsplus",
+            "https://lyricsplus.binimum.org/v2/lyrics/get",
+            {"title": clean_track, "artist": artist},
+        ),
+        (
             "lrclib_search",
             "https://lrclib.net/api/search",
             {"q": f"{track} {artist}".strip()},
-        ),
-        (
-            "boidu",
-            "https://lyrics-api.boidu.dev/getLyrics",
-            {"s": track, "a": artist},
         ),
         (
             "unison",
             "https://unison.betterlyrics.org/lyrics",
             {"v": video_id},
         ),
+        (
+            "netease",
+            "",
+            {},
+        ),
+        (
+            "boidu",
+            "https://lyrics-api.boidu.dev/getLyrics",
+            {"s": track, "a": artist},
+        ),
     ]
     for name, url, params in providers:
         try:
+            if name == "netease":
+                raw = _fetch_netease_lyrics(clean_track, artist)
+                if raw:
+                    return raw, name
+                continue
             r = requests.get(url, params=params, headers={"User-Agent": UA}, timeout=6)
             if r.status_code >= 400:
                 continue
@@ -193,9 +259,17 @@ def _fetch_lyrics_http(track: str, artist: str, video_id: str) -> tuple[str, str
                     if raw and str(raw).strip():
                         return str(raw).strip(), name
             elif isinstance(data, dict):
+                if isinstance(data.get("lyrics"), list):
+                    parsed = _parse_kpoe_lines(data["lyrics"])
+                    if parsed:
+                        return parsed, name
                 if isinstance(data.get("data"), dict):
                     inner = data["data"]
                     raw = inner.get("lyrics")
+                    if isinstance(raw, list):
+                        parsed = _parse_kpoe_lines(raw)
+                        if parsed:
+                            return parsed, name
                     if raw and str(raw).strip():
                         return str(raw).strip(), name
                 for key in ("syncedLyrics", "plainLyrics", "lyrics", "lrc"):

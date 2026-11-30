@@ -38,6 +38,12 @@ class CloudImportUnitTests(unittest.TestCase):
         with patch.dict(os.environ, {"CLOUD_SINGLE_IMPORT": "0"}):
             self.assertFalse(cloud_import.enabled())
 
+    def test_parse_kpoe_lines_formats_lrc_timestamps(self):
+        parsed = cloud_import._parse_kpoe_lines(
+            [{"time": 9390, "text": "Es tan lindo"}, {"text": "Sin tiempo"}]
+        )
+        self.assertEqual(parsed, "[00:09.39]Es tan lindo\nSin tiempo")
+
     def test_parse_youtube_url_rejects_non_youtube(self):
         with self.assertRaises(ValueError):
             cloud_import.parse_youtube_url("https://evil.example.com/watch?v=dQw4w9WgXcQ")
