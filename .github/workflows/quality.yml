@@ -20,7 +20,10 @@ jobs:
           enable-cache: true
           python-version: "3.11"
       - name: Install API dependencies with uv
-        run: uv pip install --system -r services/api/pyproject.toml
+        run: |
+          uv venv --python 3.11 .venv
+          uv pip install --python .venv -r services/api/pyproject.toml
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - name: Run API unit tests
         env:
           PYTHONPATH: services/api/app
@@ -78,8 +81,10 @@ jobs:
           cache-dependency-path: services/web/pnpm-lock.yaml
       - name: Install Python + Playwright with uv
         run: |
-          uv pip install --system -r services/api/pyproject.toml playwright==1.57.0
-          python -m playwright install --with-deps chromium
+          uv venv --python 3.11 .venv
+          uv pip install --python .venv -r services/api/pyproject.toml playwright==1.57.0
+          .venv/bin/python -m playwright install --with-deps chromium
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - name: Install web dependencies with pnpm
         working-directory: services/web
         run: pnpm install --frozen-lockfile
@@ -115,6 +120,6 @@ jobs:
       - name: Build go-ui image
         uses: docker/build-push-action@v6
         with:
-          context: .
+          context: services/go-ui
           file: services/go-ui/Dockerfile
           push: false
