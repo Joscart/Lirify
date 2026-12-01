@@ -222,7 +222,7 @@ export function courseResults(
 
   section.innerHTML = `<header class="page-head"><div>
     <h1 id="course-results-title">“${escapeHtml(payload.query)}”</h1>
-    <p>${count} ${count === 1 ? text("resultado", "result") : text("resultados", "results")} <span class="engine-badge">${escapeHtml(engineLabel)}</span></p>
+    <p><span>${count} ${count === 1 ? text("resultado", "result") : text("resultados", "results")}</span> <span class="engine-badge">${escapeHtml(engineLabel)}</span></p>
   </div><div class="page-actions" id="results-mode-slot"></div></header>`;
 
   if (onModeSwitch) {

@@ -1291,7 +1291,7 @@ async function renderVideos(root: HTMLElement, token: number): Promise<void> {
 // Router
 // ---------------------------------------------------------------------------
 
-let lastRoute: Route = { name: "home" };
+let lastRoute: Route = { name: "search" };
 
 export function currentRoute(): Route {
   return lastRoute;

@@ -24,7 +24,8 @@ jobs:
       - name: Install API dependencies with uv
         run: |
           uv venv .venv
-          uv pip install --python .venv/bin/python -r services/api/pyproject.toml
+          uv pip install --python .venv/bin/python -r services/api/pyproject.toml nltk langdetect
+          .venv/bin/python -c "import nltk; nltk.download('stopwords', quiet=True)"
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - name: Run API unit tests
         env:

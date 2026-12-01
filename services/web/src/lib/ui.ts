@@ -11,6 +11,7 @@ import type { Bootstrap, Playlist, Track } from "./types";
 import {
   bindViewEvents,
   currentBootstrap,
+  currentRoute,
   findTrack,
   getBootstrap,
   localizePlaylist,

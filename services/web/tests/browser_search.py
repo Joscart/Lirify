@@ -123,12 +123,12 @@ def check_browser(browser):
     assert 0 < score <= 100, f"similarity out of range: {score}"
     breakdown = rows.first.locator(".course-score").get_attribute("title") or ""
     assert "0.85" in breakdown or "0,85" in breakdown, f"missing weights in tooltip: {breakdown}"
-    expect(rows.first.locator("details li")).to_have_count(3)
-    expect(rows.first.locator("details li .course-score-inline")).to_have_count(3)
-    toggle = rows.nth(1).locator("summary")
+    expect(rows.first.locator("details:not(.score-explain) li")).to_have_count(3)
+    expect(rows.first.locator("details:not(.score-explain) li .course-score-inline")).to_have_count(3)
+    toggle = rows.nth(1).locator("details:not(.score-explain) summary")
     toggle.focus()
     toggle.press("Enter")
-    expect(rows.nth(1).locator("details[open] li")).to_have_count(3)
+    expect(rows.nth(1).locator("details:not(.score-explain)[open] li")).to_have_count(3)
     expect(rows.nth(1).get_by_role("button", name="Reproducir Canción 10")).to_be_visible()
     page.route("**/api/player/stream/**", lambda route: route.fulfill(status=404, body="{}"))
     rows.first.get_by_role("button", name="Reproducir Canción 0", exact=True).click()
