@@ -16,7 +16,7 @@
 \begin{tikzpicture}
 % Panel (a): Nube de palabras del vocabulario frecuente (eval_retrieval.py)
 \node[draw=upsnavy!35, rounded corners=6pt, fill=upsblue!3, minimum width=6.4cm, minimum height=4.6cm] (cloud) at (0,0) {};
-\node[font=\sffamily\footnotesize\bfseries, anchor=south] at (cloud.north) {(a) Nube de términos frecuentes (corpus de 40 pistas)};
+\node[font=\sffamily\footnotesize\bfseries, anchor=south] at (cloud.north) {(a) Nube de términos frecuentes (conjunto de verificación)};
 
 \node[font=\sffamily\Large\bfseries, text=upsnavy] at (0.0, 0.35) {quiero};
 \node[font=\sffamily\large\bfseries, text=upsblue] at (-1.55, 1.05) {sol};
@@ -58,12 +58,12 @@
   ymin=0, ymax=1.18,
   ymajorgrids=true,
   grid style={gray!20},
-  symbolic x coords={Literal,Título/Art.,Translingüe,Global},
+  symbolic x coords={Literal,Título/Art.,Paráfrasis,Global},
   xtick=data,
   legend style={at={(0.98,0.97)},anchor=north east,font=\sffamily\tiny,draw=gray!40}
 ]
-\addplot[fill=upsblue!78, draw=upsnavy] coordinates {(Literal,1.00) (Título/Art.,1.00) (Translingüe,0.20) (Global,0.8857)};
-\addplot[fill=upsemerald!78, draw=upsemerald] coordinates {(Literal,1.00) (Título/Art.,1.00) (Translingüe,0.1226) (Global,0.8747)};
+\addplot[fill=upsblue!78, draw=upsnavy] coordinates {(Literal,1.00) (Título/Art.,1.00) (Paráfrasis,0.20) (Global,0.8857)};
+\addplot[fill=upsemerald!78, draw=upsemerald] coordinates {(Literal,1.00) (Título/Art.,1.00) (Paráfrasis,0.1226) (Global,0.8747)};
 \legend{MRR@10, NDCG@10}
 \end{axis}
 \end{tikzpicture}

@@ -1,21 +1,27 @@
 #!/usr/bin/env python3
-"""Reproducible retrieval benchmark for UPSpotify sparse TF-IDF engine.
+"""Reproducible retrieval verification for UPSpotify sparse TF-IDF engine.
 
-Evaluates a 40-song multilingual corpus across 35 annotated lyric queries
-(literal fragments, partial/unaccented verses, title/artist queries, and
-cross-lingual queries), reporting Hit@1, Hit@10, P@10, R@10, MRR@10, NDCG@10
-with 95% bootstrap confidence intervals, p50/p95 query latency, corpus
+Evaluates a 40-song multilingual verification set across 35 annotated lyric
+queries (literal fragments, partial/unaccented verses, title/artist queries,
+and paraphrase/semantic queries), reporting Hit@1, Hit@10, P@10, R@10, MRR@10,
+NDCG@10 with 95% bootstrap confidence intervals, p50/p95 query latency, corpus
 statistics, and 3-recommendation disjointness.
+
+Can also inspect the production MongoDB Atlas catalog when --from-mongo is
+passed with MONGODB_URI set in the environment.
 
 Usage:
   PYTHONPATH=services/api/app python3 scripts/eval_retrieval.py
+  MONGODB_URI="mongodb+srv://..." PYTHONPATH=services/api/app python3 scripts/eval_retrieval.py --from-mongo
 """
 
 from __future__ import annotations
 
+import argparse
 from collections import Counter
 import json
 import math
+import os
 import random
 import statistics
 import time
@@ -199,29 +205,29 @@ QUERIES: list[dict[str, object]] = [
     {"query": "je vois la vie en rose", "relevant_ids": ["s37"], "category": "title_artist"},
     {"query": "alors on danse argent depenses", "relevant_ids": ["s38"], "category": "title_artist"},
     {"query": "garota de ipanema doce balanco", "relevant_ids": ["s39"], "category": "title_artist"},
-    # 5 cross-lingual / semantic queries (expected limitation of sparse TF-IDF)
-    {"query": "caminando por la costa y el oceano", "relevant_ids": ["s13", "s39"], "category": "cross_lingual"},
-    {"query": "sombras y estrellas brillantes en el cielo", "relevant_ids": ["s24", "s29", "s36"], "category": "cross_lingual"},
-    {"query": "recuerdos de infancia bajo un cielo azul", "relevant_ids": ["s27"], "category": "cross_lingual"},
-    {"query": "deseo que encuentres a alguien como yo", "relevant_ids": ["s32"], "category": "cross_lingual"},
-    {"query": "bailar toda la noche bajo las luces", "relevant_ids": ["s30", "s36", "s40"], "category": "cross_lingual"},
+    # 5 paraphrase / semantic queries (expected limitation of sparse TF-IDF)
+    {"query": "caminando por la costa y el oceano", "relevant_ids": ["s13", "s39"], "category": "paraphrase"},
+    {"query": "sombras y estrellas brillantes en el cielo", "relevant_ids": ["s24", "s29", "s36"], "category": "paraphrase"},
+    {"query": "recuerdos de infancia bajo un cielo azul", "relevant_ids": ["s27"], "category": "paraphrase"},
+    {"query": "deseo que encuentres a alguien como yo", "relevant_ids": ["s32"], "category": "paraphrase"},
+    {"query": "bailar toda la noche bajo las luces", "relevant_ids": ["s30", "s36", "s40"], "category": "paraphrase"},
 ]
 
 
-def corpus_stats(songs: list[dict[str, str]], engine: TfidfEngine) -> dict[str, object]:
-    lang_counts = Counter(s["language"] for s in songs)
-    word_lengths = [len(tokenize(s["lyrics"], drop_stopwords=False)) for s in songs]
-    char_lengths = [len(s["lyrics"]) for s in songs]
+def corpus_stats(songs: list[dict[str, object]], engine: TfidfEngine) -> dict[str, object]:
+    lang_counts = Counter(str(s.get("language") or "unknown") for s in songs)
+    word_lengths = [len(tokenize(str(s.get("lyrics") or ""), drop_stopwords=False)) for s in songs]
+    char_lengths = [len(str(s.get("lyrics") or "")) for s in songs]
     term_freq: Counter[str] = Counter()
     for s in songs:
-        term_freq.update(tokenize(s["lyrics"], drop_stopwords=True))
+        term_freq.update(tokenize(str(s.get("lyrics") or ""), drop_stopwords=True))
     return {
         "n_songs": len(songs),
         "languages": dict(sorted(lang_counts.items())),
         "vocab_size": len(engine.idf),
-        "mean_tokens_per_song": round(statistics.mean(word_lengths), 1),
-        "mean_chars_per_song": round(statistics.mean(char_lengths), 1),
-        "top_terms": term_freq.most_common(20),
+        "mean_tokens_per_song": round(statistics.mean(word_lengths), 1) if word_lengths else 0.0,
+        "mean_chars_per_song": round(statistics.mean(char_lengths), 1) if char_lengths else 0.0,
+        "top_terms": term_freq.most_common(25),
     }
 
 
@@ -251,13 +257,78 @@ def check_disjoint_recommendations(engine: TfidfEngine, queries: list[dict]) -> 
     }
 
 
+def run_from_mongo() -> dict[str, object]:
+    uri = os.environ.get("MONGODB_URI", "").strip()
+    if not uri:
+        raise SystemExit("MONGODB_URI environment variable is required with --from-mongo")
+    from store import MongoStore
+
+    db_name = os.environ.get("MONGODB_DB", "lirify").strip() or "lirify"
+    store = MongoStore(uri, db_name=db_name)
+    songs = store.load_songs()
+    engine = TfidfEngine(songs)
+
+    # Probe latency on sample queries + literal snippets from the live catalog
+    sample_queries = [
+        {"query": "No me mires no me mires", "category": "paper_q"},
+        {"query": "No me mires", "category": "paper_q"},
+        {"query": "Hoy no me puedo levantar", "category": "paper_q"},
+        {"query": "The one that I love", "category": "paper_q"},
+        {"query": "En la puerta de al lado", "category": "paper_q"},
+        {"query": "Cuando estoy con vos me siento", "category": "paper_q"},
+        {"query": "En el borde del abismo", "category": "paper_q"},
+    ]
+    latencies_ms: list[float] = []
+    q_top: list[dict[str, object]] = []
+    for item in sample_queries:
+        t0 = time.perf_counter()
+        res = engine.search(item["query"], 20)["results"]
+        latencies_ms.append((time.perf_counter() - t0) * 1000.0)
+        q_top.append(
+            {
+                "query": item["query"],
+                "top1": (
+                    f"{res[0].get('artist', '')} - {res[0].get('track', '')}"
+                    if res
+                    else None
+                ),
+                "hits": len(res),
+            }
+        )
+    lat_sorted = sorted(latencies_ms)
+    return {
+        "source": "mongodb_atlas",
+        "db_name": db_name,
+        "corpus": corpus_stats(songs, engine),
+        "tfidf_sample_latency_ms": {
+            "p50": round(lat_sorted[len(lat_sorted) // 2], 3) if lat_sorted else 0.0,
+            "p95": round(lat_sorted[min(len(lat_sorted) - 1, int(0.95 * len(lat_sorted)))], 3) if lat_sorted else 0.0,
+            "mean": round(statistics.mean(lat_sorted), 3) if lat_sorted else 0.0,
+        },
+        "paper_queries_tfidf_top1": q_top,
+        "recommendations_check": check_disjoint_recommendations(engine, sample_queries),
+    }
+
+
 def main() -> None:
+    parser = argparse.ArgumentParser(description="UPSpotify sparse TF-IDF verification benchmark")
+    parser.add_argument(
+        "--from-mongo",
+        action="store_true",
+        help="Inspect the live MongoDB Atlas catalog instead of the 40-song verification set",
+    )
+    args = parser.parse_args()
+
+    if args.from_mongo:
+        print(json.dumps(run_from_mongo(), indent=2, ensure_ascii=False))
+        return
+
     engine = TfidfEngine(CORPUS)
     rank_fn = lambda q: [row["video_id"] for row in engine.search(q, 20)["results"]]
 
     overall = evaluate_queries(QUERIES, rank_fn, k=10, repeats=15)
     by_category = {}
-    for cat in ("literal", "title_artist", "cross_lingual"):
+    for cat in ("literal", "title_artist", "paraphrase"):
         subset = [q for q in QUERIES if q["category"] == cat]
         by_category[cat] = evaluate_queries(subset, rank_fn, k=10, repeats=15)
 
