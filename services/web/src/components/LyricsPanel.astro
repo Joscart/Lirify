@@ -40,7 +40,17 @@ import QueueDrawer from "./QueueDrawer.astro";
       <span class="spacer"></span>
       <div class="lyrics-offset" aria-label={text("Ajustar sincronización", "Adjust timing")}>
         <button id="lyrics-offset-minus" disabled aria-label={text("Atrasar letra", "Show lyrics later")}>−</button>
-        <span id="lyrics-offset">0.0s</span>
+        <input
+          id="lyrics-offset"
+          type="text"
+          inputmode="decimal"
+          value="0.0s"
+          disabled
+          autocomplete="off"
+          spellcheck="false"
+          aria-label={text("Desfase de sincronización en segundos", "Lyrics sync offset in seconds")}
+          title={text("Escribe segundos (ej. -2.5 o +1.5) y pulsa Enter", "Type seconds (e.g. -2.5 or +1.5) and press Enter")}
+        />
         <button id="lyrics-offset-plus" disabled aria-label={text("Adelantar letra", "Show lyrics earlier")}>+</button>
       </div>
     </div>

@@ -99,7 +99,31 @@ body[data-lyrics="open"] .lyrics-panel { display: flex; }
 }
 .lyrics-offset button:hover:not(:disabled) { background: var(--surface-2); }
 .lyrics-offset button:disabled { cursor: not-allowed; color: var(--text-4); }
-.lyrics-offset span { min-width: 40px; font-variant-numeric: tabular-nums; text-align: center; }
+.lyrics-offset input {
+  width: 60px;
+  height: 44px;
+  padding: 0 4px;
+  background: transparent;
+  color: var(--text-1);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.lyrics-offset input:hover:not(:disabled) {
+  border-color: var(--line);
+  background: var(--surface-1);
+}
+.lyrics-offset input:focus {
+  outline: none;
+  border-color: var(--accent, var(--line-strong));
+  background: var(--surface-2);
+}
+.lyrics-offset input:disabled {
+  cursor: not-allowed;
+  color: var(--text-4);
+}
 
 .lyrics-body, .theater-lyrics-body {
   position: relative;

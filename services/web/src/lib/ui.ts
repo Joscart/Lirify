@@ -4,7 +4,7 @@ import { getLanguage, setLanguage, text } from "./locale";
 import { emit, on } from "./bus";
 import { clamp, debounce, escapeHtml, fmtTime, seededBars } from "./format";
 import { iconMarkup } from "./icons";
-import { lyrics } from "./lyrics";
+import { lyrics, parseOffsetInput } from "./lyrics";
 import { recordPlay } from "./history";
 import { player } from "./player";
 import type { Bootstrap, Playlist, Track } from "./types";
@@ -1286,6 +1286,42 @@ function bindPanels(): void {
   }
   $("lyrics-offset-minus")?.addEventListener("click", () => lyrics.adjustOffset(-0.25));
   $("lyrics-offset-plus")?.addEventListener("click", () => lyrics.adjustOffset(0.25));
+  const offsetInput = $("lyrics-offset") as HTMLInputElement | null;
+  if (offsetInput) {
+    offsetInput.addEventListener("focus", () => {
+      offsetInput.value = String(lyrics.offset);
+      offsetInput.select();
+    });
+    offsetInput.addEventListener("keydown", (event) => {
+      event.stopPropagation();
+      if (event.key === "Enter") {
+        event.preventDefault();
+        const parsed = parseOffsetInput(offsetInput.value);
+        if (parsed !== null) lyrics.setOffset(parsed);
+        else lyrics.syncOffsetInput();
+        offsetInput.blur();
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        lyrics.syncOffsetInput();
+        offsetInput.blur();
+      } else if (event.key === "ArrowUp") {
+        event.preventDefault();
+        lyrics.adjustOffset(0.25);
+        offsetInput.value = String(lyrics.offset);
+        offsetInput.select();
+      } else if (event.key === "ArrowDown") {
+        event.preventDefault();
+        lyrics.adjustOffset(-0.25);
+        offsetInput.value = String(lyrics.offset);
+        offsetInput.select();
+      }
+    });
+    offsetInput.addEventListener("blur", () => {
+      const parsed = parseOffsetInput(offsetInput.value);
+      if (parsed !== null) lyrics.setOffset(parsed);
+      else lyrics.syncOffsetInput();
+    });
+  }
   $("lyrics-follow")?.addEventListener("click", () => lyrics.follow());
   $("theater-lyrics-follow")?.addEventListener("click", () => lyrics.follow());
   on("lyrics:follow", (following: boolean) => {

@@ -26,17 +26,55 @@ interface LyricsView {
   wordIndex: number;
 }
 
-const OFFSET_KEY = "lirify.lyrics.offset.v1";
+const OFFSETS_KEY = "lirify.lyrics.offsets.v2";
+const MAX_STORED_OFFSETS = 500;
 const cache = new Map<string, { payload: LyricsPayload; expires: number }>();
 
-function parseOffset(): number {
-  const stored = Number(localStorage.getItem(OFFSET_KEY));
-  return Number.isFinite(stored) ? stored : 0;
+function trackOffsetKey(track: Track | null): string {
+  return track?.video_id || track?.id || "";
+}
+
+function loadOffsetsMap(): Record<string, number> {
+  try {
+    const raw = localStorage.getItem(OFFSETS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const clean: Record<string, number> = {};
+    for (const [key, value] of Object.entries(parsed)) {
+      if (typeof value === "number" && Number.isFinite(value)) clean[key] = value;
+    }
+    return clean;
+  } catch {
+    return {};
+  }
+}
+
+function saveOffsetsMap(map: Record<string, number>): void {
+  try {
+    const entries = Object.entries(map);
+    const trimmed = entries.length > MAX_STORED_OFFSETS ? Object.fromEntries(entries.slice(-MAX_STORED_OFFSETS)) : map;
+    localStorage.setItem(OFFSETS_KEY, JSON.stringify(trimmed));
+  } catch {
+    // Ignore quota / private-mode storage errors
+  }
+}
+
+export function formatOffset(seconds: number): string {
+  const normalized = Object.is(seconds, -0) || Math.abs(seconds) < 0.005 ? 0 : seconds;
+  return `${normalized > 0 ? "+" : ""}${normalized.toFixed(1)}s`;
+}
+
+export function parseOffsetInput(raw: string): number | null {
+  const cleaned = raw.trim().replace(/s$/i, "").replace(",", ".").trim();
+  if (!cleaned) return null;
+  const parsed = Number(cleaned);
+  return Number.isFinite(parsed) ? parsed : null;
 }
 
 class LyricsController {
   data: LyricsPayload | null = null;
-  offset = parseOffset();
+  offset = 0;
   private views: LyricsView[] = [];
   private panelMount: HTMLElement | null = null;
   private theaterMount: HTMLElement | null = null;
@@ -104,10 +142,28 @@ class LyricsController {
     this.follow();
   }
 
+  private readTrackOffset(track: Track | null): number {
+    const key = trackOffsetKey(track);
+    if (!key) return 0;
+    const saved = loadOffsetsMap()[key];
+    return typeof saved === "number" && Number.isFinite(saved) ? saved : 0;
+  }
+
   setOffset(seconds: number): void {
-    this.offset = Math.round(Math.max(-15, Math.min(15, seconds)) * 100) / 100;
-    localStorage.setItem(OFFSET_KEY, String(this.offset));
-    this.updateOffsetLabel();
+    const clamped = Math.round(Math.max(-120, Math.min(120, seconds)) * 100) / 100;
+    this.offset = Object.is(clamped, -0) ? 0 : clamped;
+    const key = trackOffsetKey(this.currentTrack);
+    if (key) {
+      const map = loadOffsetsMap();
+      if (this.offset === 0) {
+        delete map[key];
+      } else {
+        delete map[key];
+        map[key] = this.offset;
+      }
+      saveOffsetsMap(map);
+    }
+    this.updateOffsetLabel(true);
     this.active = -1;
     this.tick(true);
   }
@@ -116,13 +172,26 @@ class LyricsController {
     this.setOffset(this.offset + delta);
   }
 
-  private updateOffsetLabel(): void {
-    const label = document.getElementById("lyrics-offset");
-    if (label) label.textContent = `${this.offset > 0 ? "+" : ""}${this.offset.toFixed(1)}s`;
+  syncOffsetInput(): void {
+    this.updateOffsetLabel(true);
+  }
+
+  private updateOffsetLabel(force = false): void {
+    const el = document.getElementById("lyrics-offset") as HTMLInputElement | null;
+    if (!el) return;
+    if ("value" in el) {
+      if (force || document.activeElement !== el) {
+        el.value = formatOffset(this.offset);
+      }
+    } else {
+      (el as HTMLElement).textContent = formatOffset(this.offset);
+    }
   }
 
   async load(track: Track): Promise<void> {
     this.currentTrack = track;
+    this.offset = this.readTrackOffset(track);
+    this.updateOffsetLabel(true);
     const token = ++this.token;
     this.data = null;
     this.active = -1;
@@ -399,9 +468,9 @@ class LyricsController {
   }
 
   private setTimingControls(enabled: boolean): void {
-    for (const id of ["lyrics-offset-minus", "lyrics-offset-plus"]) {
-      const button = document.getElementById(id) as HTMLButtonElement | null;
-      if (button) button.disabled = !enabled;
+    for (const id of ["lyrics-offset-minus", "lyrics-offset", "lyrics-offset-plus"]) {
+      const control = document.getElementById(id) as HTMLButtonElement | HTMLInputElement | null;
+      if (control) control.disabled = !enabled;
     }
   }
 
