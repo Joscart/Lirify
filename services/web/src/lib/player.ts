@@ -291,6 +291,7 @@ export class PlayerEngine {
   private started = false;
   private tickRaf = 0;
   private lastTrackId = "";
+  private stageObserver: ResizeObserver | null = null;
 
   init(): void {
     if (this.started) return;
@@ -298,6 +299,11 @@ export class PlayerEngine {
     this.audio = document.getElementById("audio") as HTMLAudioElement;
     this.videoHost = document.getElementById("yt-stage");
     this.fallbackHost = document.getElementById("yt-audio");
+    if (this.videoHost && typeof ResizeObserver !== "undefined") {
+      this.stageObserver = new ResizeObserver(() => this.syncSurface());
+      this.stageObserver.observe(this.videoHost);
+      window.addEventListener("resize", () => this.syncSurface());
+    }
     this.audio.preload = "auto";
     this.audio.crossOrigin = "anonymous";
 
@@ -406,15 +412,45 @@ export class PlayerEngine {
     await this.loadAudioTrack(track, options?.at || 0);
   }
 
+  syncSurface(): void {
+    const surface = this.fallbackHost;
+    if (!surface) return;
+    const showInTheater =
+      this.state.mode === "video" && this.state.theater && Boolean(this.videoHost);
+    if (showInTheater && this.videoHost) {
+      const rect = this.videoHost.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        surface.classList.add("is-theater-video");
+        surface.style.left = `${Math.round(rect.left)}px`;
+        surface.style.top = `${Math.round(rect.top)}px`;
+        surface.style.width = `${Math.round(rect.width)}px`;
+        surface.style.height = `${Math.round(rect.height)}px`;
+        this.bridge?.fit();
+        return;
+      }
+    }
+    surface.classList.remove("is-theater-video");
+    surface.style.left = "";
+    surface.style.top = "";
+    surface.style.width = "";
+    surface.style.height = "";
+    this.bridge?.fit();
+  }
+
   async startVideoBridge(): Promise<void> {
     const track = this.current;
-    if (!track || !this.videoHost) return;
-    // Destroy the hidden audio bridge first, otherwise it keeps playing under
-    // the theater.
+    const host = this.fallbackHost || this.videoHost;
+    if (!track || !host) return;
+    if (this.bridge && this.state.usingIframe) {
+      this.syncSurface();
+      this.startBridgeTimer();
+      return;
+    }
     this.stopVideoBridge();
     this.state.usingIframe = true;
     this.state.loading = true;
-    this.bridge = new YouTubeBridge(this.videoHost);
+    this.bridge = new YouTubeBridge(host);
+    this.syncSurface();
     try {
       await this.bridge.load(
         track.video_id,
@@ -441,20 +477,25 @@ export class PlayerEngine {
         this.state.muted,
       );
       this.state.loading = false;
-      this.clearBridgeTimer();
-      this.bridgeTimer = window.setInterval(() => {
-        if (!this.bridge || this.state.mode !== "video") return;
-        const seconds = this.bridge.position();
-        const duration = this.bridge.duration();
-        if (seconds) this.state.position = seconds;
-        if (duration) this.state.duration = duration;
-        emit("playback", this.state);
-      }, 250);
+      this.syncSurface();
+      this.startBridgeTimer();
       emit("playback", this.state);
       this.postSession();
     } catch (error) {
       this.failVideo(error instanceof Error ? error.message : "Video playback failed.");
     }
+  }
+
+  private startBridgeTimer(): void {
+    this.clearBridgeTimer();
+    this.bridgeTimer = window.setInterval(() => {
+      if (!this.bridge || !this.state.usingIframe) return;
+      const seconds = this.bridge.position();
+      const duration = this.bridge.duration();
+      if (seconds) this.state.position = seconds;
+      if (duration) this.state.duration = duration;
+      emit("playback", this.state);
+    }, 250);
   }
 
   private failVideo(message: string): void {
@@ -732,26 +773,26 @@ export class PlayerEngine {
       this.state.theater = true;
       emit("theater", true);
       emit("playback", this.state);
-      // The theater element must be visible before the iframe starts.
       requestAnimationFrame(() => void this.startVideoBridge());
     } else {
-      this.stopVideoBridge();
       this.state.mode = "audio";
-      const at = this.state.position;
-      const track = this.current;
-      if (track) void this.loadAudioTrack(track, at);
+      this.syncSurface();
+      emit("playback", this.state);
+      if (!this.bridge && this.current) {
+        void this.loadAudioTrack(this.current, this.state.position);
+      }
     }
   }
 
   closeVideo(): void {
-    const at = this.state.position;
-    this.stopVideoBridge();
     this.state.theater = false;
     this.state.mode = "audio";
+    this.syncSurface();
     emit("theater", false);
     emit("playback", this.state);
-    const track = this.current;
-    if (track) void this.loadAudioTrack(track, at);
+    if (!this.bridge && this.current) {
+      void this.loadAudioTrack(this.current, this.state.position);
+    }
   }
 
   // -- queue extras --------------------------------------------------------

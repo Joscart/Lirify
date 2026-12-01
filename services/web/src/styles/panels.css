@@ -1307,6 +1307,17 @@ body[data-lyrics="open"] .mini-player {
   pointer-events: none;
 }
 
+#yt-audio.is-theater-video {
+  z-index: 62;
+  border-radius: 14px;
+  pointer-events: auto;
+}
+
+#yt-audio .yt-frame-mount {
+  width: 100%;
+  height: 100%;
+}
+
 .search-suggest {
   background: #1a1823;
   background: color-mix(in oklab, var(--surface-3) 97%, #000);
