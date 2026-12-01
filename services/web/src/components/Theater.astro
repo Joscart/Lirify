@@ -80,8 +80,30 @@ import Icon from "./Icon.astro";
         <b id="theater-track">{text("Nada en reproducción", "Nothing playing")}</b>
         <span id="theater-track-artist"></span>
       </div>
+      <div class="theater-info-actions">
+        <button class="icon-btn tiny" id="t-like" aria-label={text("Me gusta esta canción", "Like this track")} data-i18n-aria-es="Me gusta esta canción" data-i18n-aria-en="Like this track" aria-pressed="false">
+          <Icon name="heart" size={16} />
+        </button>
+        <div class="volume-wrap">
+          <button class="icon-btn tiny" id="t-mute" aria-label={text("Silenciar", "Mute")} data-i18n-aria-es="Silenciar" data-i18n-aria-en="Mute">
+            <Icon name="volume-high" size={17} />
+          </button>
+          <div class="volume" id="t-volume" role="slider" tabindex="0" aria-label={text("Volumen", "Volume")} data-i18n-aria-es="Volumen" data-i18n-aria-en="Volume" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
+            <div class="volume-rail"><div class="volume-fill" id="t-volume-fill" style="--v: 100%"></div></div>
+          </div>
+        </div>
+        <button class="icon-btn tiny" id="t-queue" aria-label={text("Mostrar u ocultar cola", "Toggle queue")} data-i18n-aria-es="Mostrar u ocultar cola" data-i18n-aria-en="Toggle queue" data-tip={text("Cola", "Queue")} data-i18n-tip-es="Cola" data-i18n-tip-en="Queue">
+          <Icon name="queue" size={16} />
+        </button>
+        <button class="icon-btn tiny desktop-only" id="t-mini" aria-label={text("Minirreproductor", "Mini player")} data-i18n-aria-es="Minirreproductor" data-i18n-aria-en="Mini player" data-tip={text("Minirreproductor", "Mini player")} data-i18n-tip-es="Minirreproductor" data-i18n-tip-en="Mini player">
+          <Icon name="mini" size={16} />
+        </button>
+      </div>
     </div>
     <div class="theater-controls">
+      <button class="icon-btn optional" id="t-shuffle" aria-label={text("Mezclar", "Shuffle")} data-i18n-aria-es="Mezclar" data-i18n-aria-en="Shuffle" aria-pressed="false">
+        <Icon name="shuffle" size={16} />
+      </button>
       <button class="icon-btn" id="t-prev" aria-label={text("Anterior", "Previous")} data-i18n-aria-es="Anterior" data-i18n-aria-en="Previous">
         <Icon name="skip-back" size={18} />
       </button>
@@ -96,6 +118,9 @@ import Icon from "./Icon.astro";
       </button>
       <button class="icon-btn" id="t-next" aria-label={text("Siguiente", "Next")} data-i18n-aria-es="Siguiente" data-i18n-aria-en="Next">
         <Icon name="skip-forward" size={18} />
+      </button>
+      <button class="icon-btn optional" id="t-repeat" aria-label={text("Repetición desactivada", "Repeat off")} data-i18n-aria-es="Repetición desactivada" data-i18n-aria-en="Repeat off" aria-pressed="false">
+        <Icon name="repeat" size={16} />
       </button>
       <div class="seek" id="t-seek" role="slider" tabindex="0" aria-label={text("Avanzar en la canción", "Seek")}>
         <span class="time is-current" id="t-current">0:00</span>

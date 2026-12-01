@@ -124,10 +124,13 @@ function renderPlayerMeta(): void {
     if (miniFallback) miniFallback.style.display = "grid";
   }
 
-  if (like && track) {
+  if (track) {
     const liked = player.isLiked(track.id);
-    like.classList.toggle("is-liked", liked);
-    like.setAttribute("aria-pressed", String(liked));
+    for (const id of ["btn-like", "t-like"]) {
+      const btn = $(id);
+      btn?.classList.toggle("is-liked", liked);
+      btn?.setAttribute("aria-pressed", String(liked));
+    }
   }
 
   const theaterTitle = $("theater-title");
@@ -182,12 +185,15 @@ function renderTransport(): void {
     miniPlay.innerHTML = iconMarkup(state.playing ? "pause" : "play", "", 16);
   }
 
-  const shuffle = $("btn-shuffle");
-  shuffle?.classList.toggle("is-on", state.shuffle);
-  shuffle?.setAttribute("aria-pressed", String(state.shuffle));
+  for (const id of ["btn-shuffle", "t-shuffle"]) {
+    const shuffle = $(id);
+    shuffle?.classList.toggle("is-on", state.shuffle);
+    shuffle?.setAttribute("aria-pressed", String(state.shuffle));
+  }
 
-  const repeat = $("btn-repeat");
-  if (repeat) {
+  for (const id of ["btn-repeat", "t-repeat"]) {
+    const repeat = $(id);
+    if (!repeat) continue;
     const isOn = state.repeat !== "off";
     repeat.classList.toggle("is-on", isOn);
     repeat.setAttribute("aria-pressed", String(isOn));
@@ -198,16 +204,22 @@ function renderTransport(): void {
     repeat.innerHTML = iconMarkup(state.repeat === "one" ? "repeat-one" : "repeat", "", 16);
   }
 
-  const mute = $("btn-mute");
-  if (mute) {
-    const icon = state.muted || state.volume === 0 ? "volume-mute" : state.volume < 0.45 ? "volume-low" : "volume-high";
-    mute.innerHTML = iconMarkup(icon, "", 17);
-    mute.setAttribute("aria-label", state.muted ? text("Activar sonido", "Unmute") : text("Silenciar", "Mute"));
+  const volPct = Math.round((state.muted ? 0 : state.volume) * 100);
+  const volIcon = state.muted || state.volume === 0 ? "volume-mute" : state.volume < 0.45 ? "volume-low" : "volume-high";
+  const volLabel = state.muted ? text("Activar sonido", "Unmute") : text("Silenciar", "Mute");
+  for (const id of ["btn-mute", "t-mute"]) {
+    const mute = $(id);
+    if (!mute) continue;
+    mute.innerHTML = iconMarkup(volIcon, "", 17);
+    mute.setAttribute("aria-label", volLabel);
   }
-  const fill = $("volume-fill");
-  if (fill) fill.style.setProperty("--v", `${Math.round((state.muted ? 0 : state.volume) * 100)}%`);
-  const volume = $("volume");
-  volume?.setAttribute("aria-valuenow", String(Math.round((state.muted ? 0 : state.volume) * 100)));
+  for (const id of ["volume-fill", "t-volume-fill"]) {
+    const fill = $(id);
+    if (fill) fill.style.setProperty("--v", `${volPct}%`);
+  }
+  for (const id of ["volume", "t-volume"]) {
+    $(id)?.setAttribute("aria-valuenow", String(volPct));
+  }
 
   const video = $("btn-video");
   video?.classList.toggle("is-on", state.mode === "video");
@@ -1113,7 +1125,8 @@ function bindPlayer(): void {
 
   bindWaveform($("seek"), $("seek-wave"));
   bindWaveform($("t-seek"), $("t-wave"));
-  bindVolume();
+  bindVolume("volume");
+  bindVolume("t-volume");
   bindMobileSeek();
 }
 
@@ -1154,9 +1167,11 @@ function bindMobileSeek(): void {
 }
 
 function likeButton(liked: boolean, trackId: string): void {
-  const button = $("btn-like");
-  button?.classList.toggle("is-liked", liked);
-  button?.setAttribute("aria-pressed", String(liked));
+  for (const id of ["btn-like", "t-like"]) {
+    const button = $(id);
+    button?.classList.toggle("is-liked", liked);
+    button?.setAttribute("aria-pressed", String(liked));
+  }
   syncLikeButtons(trackId, liked);
   renderPlayerMeta();
   addToast(liked ? text("Canción añadida a tus favoritos", "Added to your liked songs") : text("Canción quitada de tus favoritos", "Removed from liked songs"));
@@ -1230,8 +1245,8 @@ function bindWaveform(container: HTMLElement | null, wave: HTMLElement | null): 
   });
 }
 
-function bindVolume(): void {
-  const volume = $("volume");
+function bindVolume(sliderId = "volume"): void {
+  const volume = $(sliderId);
   if (!volume) return;
   let dragging = false;
   const percent = (event: PointerEvent) => {
@@ -1353,6 +1368,32 @@ function bindPanels(): void {
   $("t-play")?.addEventListener("click", () => player.toggle());
   $("t-prev")?.addEventListener("click", () => player.prev());
   $("t-next")?.addEventListener("click", () => void player.next());
+  $("t-shuffle")?.addEventListener("click", () => {
+    player.toggleShuffle();
+    renderTransport();
+  });
+  $("t-repeat")?.addEventListener("click", () => {
+    player.cycleRepeat();
+    renderTransport();
+  });
+  $("t-mute")?.addEventListener("click", () => {
+    player.toggleMute();
+    renderTransport();
+  });
+  $("t-like")?.addEventListener("click", () => {
+    const track = player.state.current;
+    if (!track) return;
+    const liked = player.toggleLike(track.id);
+    likeButton(liked, track.id);
+  });
+  $("t-queue")?.addEventListener("click", () => {
+    closeTheater();
+    setPanelOpen(true, "queue");
+  });
+  $("t-mini")?.addEventListener("click", () => {
+    closeTheater();
+    toggleMini();
+  });
 
   $("btn-menu")?.addEventListener("click", () => {
     setMobileMenu(document.body.dataset.menu !== "open");
