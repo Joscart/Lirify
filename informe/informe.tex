@@ -54,9 +54,9 @@
 \tolerance=2000
 
 \hypersetup{
-  pdftitle={UPSpotify: Búsqueda y recomendación musical multilingüe mediante modelo coseno TF-IDF, embeddings Qwen3 y reconocimiento de voz},
+  pdftitle={UPSpotify: Búsqueda y recomendación musical multilingüe mediante modelo vectorial TF-IDF con similitud coseno, embeddings LLM y reconocimiento de voz},
   pdfauthor={Andrés Sebastián Castro Montenegro, David Alejandro Cruz Palacios, Elvis Paul Garcia Acevedo, Jose Esteban Guallasamin Cevallos, Naim Andre Michelena Andrade},
-  pdfsubject={Recuperación de información musical, TF-IDF, embeddings LLM, reconocimiento de voz},
+  pdfsubject={Recuperación de información musical, TF-IDF, similitud coseno, embeddings LLM, reconocimiento de voz},
   colorlinks=true,
   linkcolor=black,
   citecolor=black,
@@ -67,7 +67,8 @@
 \sloppy
 
 \title{UPSpotify: Búsqueda y recomendación musical multilingüe
-mediante modelo coseno TF--IDF, \emph{embeddings} Qwen3 y reconocimiento de voz}
+mediante modelo vectorial TF--IDF con similitud coseno,
+\emph{embeddings} LLM y reconocimiento de voz}
 \titlerunning{UPSpotify: Búsqueda y recomendación musical por letras}
 
 \author{Andrés Sebastián Castro Montenegro \and
@@ -84,81 +85,139 @@ Universidad Politécnica Salesiana, Ecuador\\
 \maketitle
 
 \begin{abstract}
-Este artículo presenta UPSpotify, una plataforma web inteligente de búsqueda y recomendación musical orientada al contenido lírico multilingüe. Para conciliar el cómputo vectorial intensivo con un servicio en línea de baja latencia, la arquitectura desacopla una estación de indexación local acelerada por GPU de una pila en la nube de solo lectura desplegada en Google Cloud Run. El catálogo propio se construye a partir de enlaces públicos de YouTube y nueve proveedores externos de letras, aplicando limpieza de marcas temporales LRC, detección de idioma por línea, eliminación de palabras vacías en once lenguas y lematización Snowball. El motor de recuperación ofrece selección en vivo entre un modelo vectorial clásico TF--IDF disperso con similitud coseno y una representación neuronal densa con Qwen3-Embedding-0.6B (1024 dimensiones) indexada en Qdrant Cloud y MongoDB Atlas. Ante una consulta textual o dictada por voz (Web Speech API y respaldo Whisper), UPSpotify devuelve las diez canciones más afines con un fragmento coincidente y tres recomendaciones estrictamente disjuntas por cada resultado mediante una función ponderada de letra, título y artista. En evaluación experimental sobre hardware de consumo, la codificación inicial de 1\,259 canciones tomó 213,4\,s (5,90 canciones/s) empleando 1,67\,GiB de VRAM, y la ingesta continua publicó 4\,943 pistas en 27 lotes, consolidando un catálogo superior a 7\,650 canciones.
+Este artículo presenta UPSpotify, un sistema web de recuperación y recomendación musical basado en contenido lírico multilingüe. La arquitectura separa la indexación local acelerada por GPU de un servicio en la nube de solo lectura desplegado en Google Cloud Run. El catálogo propio de 7\,651 canciones se construyó recolectando pistas de YouTube y nueve proveedores externos de letras, aplicando limpieza de marcas LRC, detección de idioma por línea y normalización lingüística. El sistema ofrece un motor dual seleccionable en tiempo real: un modelo vectorial clásico TF--IDF disperso con similitud coseno y una representación semántica densa con Qwen3-Embedding-0.6B (1024 dimensiones) almacenada en Qdrant Cloud y MongoDB Atlas. Ante consultas textuales o dictadas por voz (Web Speech API y Whisper), UPSpotify retorna las diez canciones más afines con un fragmento coincidente y hasta tres recomendaciones disjuntas por resultado mediante una función ponderada de letra, título y artista. En evaluación reproducible sobre 35 consultas multilingües, el motor TF--IDF alcanzó $\mathrm{MRR@10}=0{,}8857$, $\mathrm{Hit@1}=0{,}8857$ y $\mathrm{NDCG@10}=0{,}8747$ (1,0000 en consultas literales y de título) con latencia $p_{50}=0{,}022$\,ms y $p_{95}=0{,}030$\,ms. Para consultas semánticas y bilingües sobre el catálogo vivo, la fusión de instrucciones en Qwen3 elevó el $\mathrm{MRR}$ de $0{,}29$ a $0{,}79$ y redujo el rango medio de $11{,}7$ a $3{,}3$.
 
-\keywords{recuperación de información \and similitud coseno \and TF--IDF \and \emph{embeddings} LLM \and recomendación musical \and reconocimiento de voz \and Qdrant.}
+\keywords{recuperación de información \and modelo vectorial TF--IDF \and similitud coseno \and \emph{embeddings} LLM \and recomendación musical \and reconocimiento de voz \and Qdrant.}
 \end{abstract}
 
 \section{Introducción}
 
-Los motores convencionales de búsqueda musical dependen casi exclusivamente de metadatos estructurados como el título de la pista, el álbum o el nombre del intérprete. No obstante, los oyentes suelen recordar fragmentos parciales de una letra, una temática emocional o una escena descrita en la canción, a menudo con errores ortográficos o formulada en un idioma distinto al original. UPSpotify aborda esta brecha semántica y léxica mediante un sistema web alojado en servidor capaz de recuperar y recomendar música directamente a partir de su contenido lírico multilingüe.
+Los motores convencionales de búsqueda musical dependen casi exclusivamente de metadatos estructurados como el título de la pista, el álbum o el intérprete. Sin embargo, los usuarios suelen recordar únicamente fragmentos parciales de una letra, una emoción o una escena, a menudo con errores ortográficos o formulados en otro idioma. UPSpotify aborda este problema mediante un buscador web desplegado en servidor que recupera y recomienda canciones a partir de su contenido lírico multilingüe.
 
-El diseño de UPSpotify responde a dos conjuntos de requisitos complementarios. En primer término, implementa el modelo vectorial clásico basado en TF--IDF y similitud coseno para retornar el \emph{top} 10 de canciones más cercanas ante una consulta, mostrando un fragmento relevante de cada letra y tres recomendaciones adicionales estrictamente disjuntas del conjunto principal. En segundo término, integra un motor semántico basado en \emph{embeddings} densos generados por un modelo de lenguaje (Qwen3-Embedding-0.6B) junto con entrada por reconocimiento automático del habla para consultas dictadas o fragmentos de audio.
-
-Con el fin de operar de forma sostenible sin servidores de inferencia GPU permanentes, el sistema divide sus responsabilidades mediante un contador monótono de revisión en base de datos. Las contribuciones principales de este trabajo son:
+El diseño satisface dos objetivos complementarios. Primero, implementa el modelo vectorial clásico basado en TF--IDF y similitud coseno para devolver el \emph{top} 10 de pistas más cercanas con un fragmento de letra coincidente y tres recomendaciones disjuntas del conjunto principal por cada resultado. Segundo, incorpora un motor semántico basado en \emph{embeddings} densos de un modelo de lenguaje (Qwen3-Embedding-0.6B) junto con entrada por reconocimiento del habla. Las contribuciones principales son:
 \begin{enumerate}
-\item[\textbf{C1.}] Una arquitectura desacoplada entre indexación incremental local (GPU de consumo) y servicio web sin estado en Google Cloud Run (\url{https://upspotify-grupo935.joscart.win}).
-\item[\textbf{C2.}] Un flujo reproducible de construcción de dataset lírico multilingüe con nueve fuentes externas, limpieza LRC, detección de idioma por línea y caché SQLite resistente a fallos de memoria CUDA.
-\item[\textbf{C3.}] Un motor dual seleccionable en tiempo real que combina TF--IDF disperso en memoria y Qwen3-Embedding-0.6B con fusión de instrucciones asimétricas y garantía formal de recomendaciones disjuntas.
-\item[\textbf{C4.}] La integración de búsqueda por voz (Web Speech API y Whisper) e importación segura de pistas individuales con control de tasa y deduplicación $O(1)$.
+\item[\textbf{C1.}] Una arquitectura desacoplada entre indexación incremental por lotes en GPU y servicio web sin estado en Google Cloud Run (\url{https://upspotify-grupo935.joscart.win}).
+\item[\textbf{C2.}] Un flujo reproducible de construcción de catálogo lírico propio de 7\,651 pistas a partir de nueve fuentes externas, resistente a fallos de memoria CUDA mediante caché SQLite.
+\item[\textbf{C3.}] Un motor dual seleccionable (TF--IDF disperso en memoria y Qwen3-Embedding-0.6B con fusión asimétrica de instrucciones) con puntuación ponderada y filtrado de recomendaciones disjuntas.
+\item[\textbf{C4.}] La integración de búsqueda por voz mediante Web Speech API en navegador y respaldo servidor con Whisper.
 \end{enumerate}
 
 \subsection{Estado del arte}
 
 \paragraph{Recuperación de información clásica.}
-El índice invertido y la ponderación estadística de términos constituyen el fundamento de la recuperación léxica eficiente. Salton y Buckley sistematizaron las familias de ponderación TF--IDF y demostraron la superioridad del escalamiento sublineal combinado con la inversa de la frecuencia documental \cite{salton1988term}. Manning, Raghavan y Schütze \cite{manning2008ir}, así como Baeza-Yates y Ribeiro-Neto \cite{baeza2011mir}, formalizaron el modelo de espacio vectorial con similitud coseno, mientras que Robertson y Zaragoza consolidaron la formulación probabilística BM25 \cite{robertson2009bm25}. UPSpotify incorpora un motor TF--IDF disperso en memoria dentro de su API de consulta para ejecutar el modelo coseno clásico con latencia submilisegundo.
+El índice invertido y la ponderación de términos constituyen el núcleo de la recuperación léxica. Salton y Buckley sistematizaron las variantes de ponderación TF--IDF y mostraron la eficacia de la frecuencia sublineal combinada con la inversa de la frecuencia documental \cite{salton1988term}. Manning, Raghavan y Schütze \cite{manning2008ir} y Baeza-Yates y Ribeiro-Neto \cite{baeza2011mir} formalizaron el modelo vectorial con similitud coseno, mientras que Robertson y Zaragoza consolidaron el esquema probabilístico BM25 \cite{robertson2009bm25}. Para reducir variantes morfológicas en corpus multilingües, los algoritmos de lematización por sufijos como Snowball/Porter \cite{porter1980stemming} siguen siendo un estándar ligero en indexación.
 
 \paragraph{Representaciones densas y búsqueda aproximada.}
-La superación de la discordancia léxica evolucionó desde las representaciones distribucionales de palabras \cite{mikolov2013word2vec} y clasificadores lineales eficientes \cite{joulin2017fasttext} hacia arquitecturas basadas en transformadores \cite{devlin2019bert}. Sentence-BERT \cite{reimers2019sbert} estableció la codificación siamesa para comparación directa por coseno y la recuperación densa \cite{karpukhin2020dpr} popularizó el esquema bi-codificador. Para escalar la búsqueda por vecinos más cercanos a miles de vectores con baja latencia, los grafos jerárquicos navegables de mundo pequeño (HNSW) \cite{malkov2020hnsw}, las implementaciones optimizadas en GPU como FAISS \cite{johnson2019faiss} y los algoritmos de minería de datos masivos \cite{leskovec2020mining} marcan el estándar actual. UPSpotify adopta Qwen3-Embedding-0.6B \cite{qwen2025qwen3} de 1024 dimensiones y delega el índice HNSW en Qdrant Cloud.
+Para superar la discordancia léxica ante sinónimos o consultas translingües, la recuperación de información evolucionó desde representaciones distribucionales \cite{mikolov2013word2vec} y clasificadores lineales \cite{joulin2017fasttext} hacia transformadores preentrenados \cite{devlin2019bert}. Sentence-BERT \cite{reimers2019sbert} y la recuperación densa \cite{karpukhin2020dpr} consolidaron los bi-codificadores comparables por coseno, culminando en codificadores instruidos multilingües como Qwen3 Embedding \cite{zhang2025qwen3emb}. Para consultar miles de vectores con baja latencia destacan los grafos jerárquicos navegables de mundo pequeño (HNSW) \cite{malkov2020hnsw} y las bibliotecas aceleradas por GPU como FAISS \cite{johnson2019faiss}.
 
-\paragraph{Recuperación musical y reconocimiento de voz.}
-La recuperación musical se ha estudiado ampliamente desde el procesamiento de audio \cite{muller2015fmp} y desde metadatos sociales \cite{knees2016music}. Aunque las letras aportan información semántica directa, presentan ruido estructural y multilingüismo. Para habilitar búsquedas por voz, los modelos de reconocimiento del habla entrenados mediante supervisión débil a gran escala como Whisper \cite{radford2023whisper} permiten transcribir fragmentos hablados con robustez frente a ruido ambiental.
+\paragraph{Recuperación musical por audio, letras y voz.}
+En recuperación musical existen enfoques consolidados basados en huellas acústicas como Shazam \cite{wang2003shazam} y consultas por tarareo (\emph{query-by-humming}) \cite{ghias1995humming}, así como análisis desde señal de audio \cite{muller2015fmp} y metadatos comunitarios \cite{knees2016music}. En el ámbito específico de letras, Mayer, Neumayer y Rauber \cite{mayer2008rhyme} combinaron rasgos estilísticos y de rima para clasificación de género, mientras que Fell y Sporleder \cite{fell2014lyrics} analizaron la estructura léxica y semántica de las letras musicales. Para consultas habladas, modelos de reconocimiento del habla entrenados con supervisión débil como Whisper \cite{radford2023whisper} permiten transcribir audio multilingüe directamente hacia consultas textuales.
 
 \section{Materiales y Métodos}\label{sec:metodos}
 
 \subsection{Arquitectura desacoplada de UPSpotify}\label{sec:contexto}
 
-UPSpotify se organiza en dos pilas independientes enlazadas mediante un contrato gRPC (\texttt{upspotify.proto}) y dos almacenes gestionados: MongoDB Atlas (\texttt{upspotify.songs}, \texttt{upspotify.index\_stats}) y Qdrant Cloud (\texttt{upspotify\_lyrics\_qwen3}, 1024 dimensiones, distancia coseno). Como muestra la Fig.~\ref{fig:arquitectura}, la estación local ejecuta la extracción, el procesamiento lingüístico y el cálculo de \emph{embeddings} en lotes durables, mientras que los contenedores sin estado en Google Cloud Run (\texttt{upspotify-api}, \texttt{upspotify-web} y \texttt{upspotify-index}) atienden búsquedas, recomendaciones y reproducción mediante YouTube IFrame en el navegador. Cada servicio en la nube opera con \texttt{SERVE\_ONLY=true} y actualiza su índice en memoria automáticamente al detectar incrementos en \texttt{index\_stats.revision}.
+UPSpotify separa la producción de datos de su consulta en dos pilas enlazadas por un contrato gRPC (\texttt{upspotify.proto}) y dos almacenes gestionados: MongoDB Atlas (\texttt{upspotify.songs}, \texttt{upspotify.index\_stats}) y Qdrant Cloud (\texttt{upspotify\_lyrics\_qwen3}, 1024 dimensiones, distancia coseno). Como ilustra la Fig.~\ref{fig:arquitectura}, la estación local ejecuta la ingesta y el cálculo de \emph{embeddings} en lotes durables, mientras que los servicios en Google Cloud Run (\texttt{upspotify-api}, \texttt{upspotify-web} y \texttt{upspotify-index}) operan en modo solo lectura y recargan el catálogo en memoria al detectar cambios en \texttt{index\_stats.revision}.
 
 \begin{figure}[tb]
 \centering
 \includegraphics[width=\textwidth]{fig01-arquitectura-upspotify.pdf}
-\caption{Arquitectura desacoplada de UPSpotify: estación local de indexación por GPU, almacenes gestionados en la nube y capa pública de servicio en Google Cloud Run.}
+\caption{Arquitectura desacoplada de UPSpotify: estación local de indexación por GPU, almacenes gestionados y capa pública en Google Cloud Run.}
 \label{fig:arquitectura}
 \end{figure}
 
-\subsection{Construcción del corpus propio e indexación incremental}
+\subsection{Construcción del corpus e indexación frente al motor en línea}
 
-La fase de ingesta valida enlaces públicos de listas o canciones individuales de YouTube, extrae identificadores mediante \texttt{yt-dlp} y consulta en cascada nueve proveedores de letras (\emph{Boidu, Unison, LyricsPlus, LRCLIB, LRCLIB Search, YouTube Music, Netease, QQ Music} y \emph{Kugou}). Las pistas instrumentales, sin letra disponible o ya registradas se descartan de inmediato. Cada 200 canciones nuevas (\texttt{PUBLISH\_BATCH\_SIZE=200}), el flujo representado en la Fig.~\ref{fig:pipeline} invoca al motor de indexación: limpia etiquetas LRC \texttt{[mm:ss.xx]}, detecta el idioma por línea con \emph{lingua} (umbral de confianza $\geq 0{,}65$), normaliza conservando tildes, filtra palabras vacías en once idiomas, aplica lematización Snowball y construye el índice invertido.
+La ingesta (\texttt{ingest.py}) valida URLs públicas de YouTube y YouTube Music, extrae identificadores mediante \texttt{yt-dlp} y consulta nueve proveedores en cascada (\emph{Boidu, Unison, LyricsPlus, LRCLIB, LRCLIB Search, YouTube Music, Netease, QQ Music} y \emph{Kugou}). Conviene precisar una diferencia de diseño entre el procesamiento fuera de línea y el servicio en línea:
+\begin{itemize}
+\item \textbf{Pipeline fuera de línea (\texttt{core.py}, Fig.~\ref{fig:pipeline}):} limpia etiquetas LRC \texttt{[mm:ss.xx]}, detecta el idioma por línea con \emph{lingua} (confianza $\geq 0{,}65$), elimina palabras vacías en once lenguas, aplica lematización Snowball \cite{porter1980stemming} y codifica las letras truncadas a 6\,000 caracteres con Qwen3-Embedding-0.6B en lotes de 256 textos usando caché SQLite SHA-256 (Algoritmo~\ref{alg:codificar}).
+\item \textbf{Servicio TF--IDF en línea (\texttt{tfidf\_engine.py}):} para mantener una huella reducida en Cloud Run ($\approx 15$\,MiB para 7\,651 pistas) sin dependencias pesadas de PLN, el índice invertido en memoria aplica plegado de acentos NFKD, limpieza de marcas LRC y filtrado de palabras vacías en español e inglés sin lematización. Como respaldo adicional si un llamador omite puntajes precalculados, \texttt{course\_search.py} dispone de similitud coseno sobre TF logarítmico acotada a $[0,1]$.
+\end{itemize}
 
 \begin{figure}[tb]
 \centering
-\includegraphics[width=0.96\textwidth]{fig02-pipeline-indexacion.pdf}
-\caption{Flujograma de ingesta, procesamiento lingüístico multilingüe, caché SQLite de \emph{embeddings} y publicación atómica por lotes de 200 canciones.}
+\includegraphics[width=0.95\textwidth]{fig02-pipeline-indexacion.pdf}
+\caption{Flujograma de ingesta, procesamiento lingüístico, caché SQLite de \emph{embeddings} y publicación atómica por lotes de 200 pistas.}
 \label{fig:pipeline}
 \end{figure}
 
-Los Algoritmos~\ref{alg:indexar}, \ref{alg:codificar} y \ref{alg:publicar} formalizan la deduplicación por \texttt{video\_id}, la codificación neuronal con caché SQLite y reducción dinámica de tamaño de lote ante errores \emph{out-of-memory} (OOM) en CUDA, y la publicación idempotente en MongoDB Atlas y Qdrant Cloud. La complejidad de deduplicación es $O(\lvert C \rvert)$ mediante conjunto de dispersión, y la creación del índice único \texttt{songs.videoId} garantiza ausencia de duplicados ante reintentos de red.
+\subsection{Formulación del motor dual y algoritmos centrales}
+
+En la API de servicio, UPSpotify expone un motor seleccionable (\texttt{mode=tfidf|llm}, Fig.~\ref{fig:motor}). El modelo clásico TF--IDF (\texttt{tfidf\_engine.py}, Algoritmos~\ref{alg:build_tfidf} y \ref{alg:search_tfidf}) construye listas de publicación invertidas (\emph{postings}) con ponderación sublineal, frecuencia inversa suavizada y vectores normalizados $L_2$:
+\begin{equation}
+w_{t,d} = \big(1 + \log_{10} f_{t,d}\big) \cdot \left(\log_{10}\frac{N+1}{\mathrm{df}_t + 1} + 1\right), \qquad \cos(\mathbf{q}, \mathbf{d}) = \frac{\mathbf{q}\cdot\mathbf{d}}{\|\mathbf{q}\|_2 \|\mathbf{d}\|_2}.
+\label{eq:tfidf}
+\end{equation}
+
+En el modo semántico (\texttt{mode=llm}), debido a que Qwen3-Embedding-0.6B es un modelo asimétrico instruido, los documentos se almacenan sin prefijo y cada consulta $q$ se codifica en paralelo mediante Cloudflare Workers AI bajo dos instrucciones (\emph{fragmento de letra} y \emph{relevancia ordenada}), fusionando los puntajes coseno devueltos por Qdrant mediante operador máximo. En ambos modos, la puntuación final $\mathrm{score}(q, s) \in [0, 1]$ pondera letra, título e intérprete:
+\begin{align}
+\mathrm{score}(q, s) &= 0{,}85\,\cos\big(E(q), E(s)\big) \nonumber\\
+&\quad + 0{,}10\,J\big(T(q), T(\text{título}_s)\big) + 0{,}05\,J\big(T(q), T(\text{artista}_s)\big),
+\label{eq:scoring}
+\end{align}
+donde $J(\cdot,\cdot)$ es la similitud de Jaccard sobre conjuntos de términos. Sea $\mathcal{T}_{10}$ el conjunto de resultados del \emph{top} 10; para cada $r_k \in \mathcal{T}_{10}$, el Algoritmo~\ref{alg:busqueda} filtra candidatos similares con $R_k \cap \mathcal{T}_{10} = \emptyset$ y toma hasta tres recomendaciones ($\lvert R_k \rvert \leq 3$, exactamente 3 cuando existen al menos 3 pistas fuera de $\mathcal{T}_{10}$ con similitud positiva, lo cual se cumple en catálogos densos como las 7\,651 canciones reales).
+
+\begin{figure}[tb]
+\centering
+\includegraphics[width=\textwidth]{fig03-motor-busqueda-dual.pdf}
+\caption{Flujo del motor dual de UPSpotify: entrada textual o por voz, ramas TF--IDF y Qwen3, fusión ponderada y filtrado de recomendaciones disjuntas.}
+\label{fig:motor}
+\end{figure}
 
 \begin{algorithm}[htb]
-\caption{\texttt{indexar\_canciones}: deduplicación $O(1)$, alta e invalidación}
-\label{alg:indexar}
+\caption{\texttt{construir\_indice\_tfidf}: índice invertido disperso y norma $L_2$}
+\label{alg:build_tfidf}
 \begin{algorithmic}[1]
-\Require $C$ lista de canciones (\texttt{video\_id}, título, artista, letra)
-\Ensure $L$ identificadores de documento añadidos
-\State $E \gets \{\,v \in \mathit{ids} : v \neq \varepsilon\,\}$;\quad $L \gets [\,]$
-\For{$\mathit{c} \in C$}
-  \State $v \gets \mathit{c}.\text{video\_id}$ \textbf{o} $\mathit{c}.\text{videoId}$ \textbf{o} $\varepsilon$
-  \If{$v \neq \varepsilon$ \textbf{y} $v \in E$} \textbf{continuar} \EndIf
-  \State $d \gets \textsc{agregar\_cancion}(\mathit{c})$
-  \If{$d = \mathbf{nil}$} \textbf{continuar} \EndIf
-  \If{$v \neq \varepsilon$} $E \gets E \cup \{v\}$ \EndIf
-  \State $L \gets L \,\|\, [d]$
+\Require conjunto de canciones $S = \{s_0, \dots, s_{N-1}\}$ con título, artista y letra
+\Ensure diccionario $\mathrm{idf}$, listas de publicación $P$ y vectores normalizados $V$
+\State $\mathrm{df} \gets \emptyset$;\quad $P \gets \emptyset$
+\For{$i = 0 \dots N-1$}
+  \State $L_i \gets \textsc{tokenizar\_nfkd}(\textsc{limpiar\_lrc}(s_i.\text{letra}))$ \Comment{sin \emph{stopwords} ES/EN}
+  \State $\mathit{tf}_i \gets \textsc{contar}(L_i)$
+  \For{$t \in \mathit{tf}_i$} $\mathrm{df}[t] \gets \mathrm{df}[t] + 1$ \EndFor
 \EndFor
-\If{$L \neq [\,]$ \textbf{y} $\mathit{calcular\_embeddings}$ \textbf{y} $\mathit{matriz} \neq \mathbf{nil}$}
-  \For{$d \in L$} $\textsc{agregar\_documento\_con\_embeddings}(d)$ \EndFor
-\EndIf
-\State \Return $L$
+\For{$t \in \mathrm{df}$} $\mathrm{idf}[t] \gets \log_{10}\big((N+1)/(\mathrm{df}[t]+1)\big) + 1$ \EndFor
+\For{$i = 0 \dots N-1$}
+  \State $u[t] \gets (1 + \log_{10}\mathit{tf}_i[t])\cdot\mathrm{idf}[t]$ para cada $t \in \mathit{tf}_i$
+  \State $V[i] \gets u / \|u\|_2$;\quad añadir $(i, V[i][t])$ a $P[t]$ para todo $t$
+\EndFor
+\State \Return $(\mathrm{idf}, P, V)$
+\end{algorithmic}
+\end{algorithm}
+
+\begin{algorithm}[htb]
+\caption{\texttt{buscar\_tfidf\_coseno}: acumulación dispersa y fusión multi-campo}
+\label{alg:search_tfidf}
+\begin{algorithmic}[1]
+\Require consulta $q$, límite $K$, índice $(\mathrm{idf}, P, V)$
+\Ensure lista ordenada de los $K$ mejores documentos según Ec.~\eqref{eq:scoring}
+\State $Q_L \gets \textsc{tokenizar\_nfkd}(q)$;\quad $Q_M \gets \textsc{tokenizar\_nfkd}(q,\ \text{con\_stopwords})$
+\State construir vector $\mathbf{q}$ ponderado por $\mathrm{idf}$ y normalizar $\mathbf{q} \gets \mathbf{q}/\|\mathbf{q}\|_2$
+\State $\mathit{acum} \gets \emptyset$
+\For{$t \in \mathbf{q}$}
+  \For{$(i, w_{i,t}) \in P[t]$} $\mathit{acum}[i] \gets \mathit{acum}[i] + \mathbf{q}[t]\cdot w_{i,t}$ \EndFor
+\EndFor
+\For{$i \in \mathit{acum}$}
+  \State $\mathit{puntaje}[i] \gets 0{,}85\,\mathit{acum}[i] + 0{,}10\,J(Q_M, T^{\text{tít}}_i) + 0{,}05\,J(Q_M, T^{\text{art}}_i)$
+\EndFor
+\State \Return primeros $K$ índices ordenados descendentemente por $\mathit{puntaje}[i]$
+\end{algorithmic}
+\end{algorithm}
+
+\begin{algorithm}[htb]
+\caption{\texttt{course\_search}: Top 10, fragmentos y recomendaciones disjuntas}
+\label{alg:busqueda}
+\begin{algorithmic}[1]
+\Require consulta $q$, modo $m \in \{\text{tfidf}, \text{llm}\}$
+\Ensure lista de hasta 10 resultados con fragmento y hasta 3 recomendaciones disjuntas
+\State $C \gets \textsc{buscar}(q, \text{límite}=60, \text{modo}=m)$ \Comment{Ecuación~\eqref{eq:scoring}}
+\State $R \gets C[0{:}10]$;\quad $I_{\text{top}} \gets \{\,r.\text{video\_id} \mid r \in R\,\}$
+\For{\textbf{cada} canción $r \in R$ en paralelo}
+  \State $r.\text{fragmento} \gets \textsc{mejor\_línea}(r.\text{letra}, q)$ \Comment{respaldo: primeras líneas}
+  \State $V \gets \textsc{recomendar}(r.\text{video\_id}, \text{límite}=60, \text{modo}=m)$
+  \State $r.\text{recomendaciones} \gets [\,v \in V \mid v.\text{video\_id} \notin I_{\text{top}}\,][0{:}3]$
+\EndFor
+\State \Return $R$
 \end{algorithmic}
 \end{algorithm}
 
@@ -166,10 +225,9 @@ Los Algoritmos~\ref{alg:indexar}, \ref{alg:codificar} y \ref{alg:publicar} forma
 \caption{\texttt{\_codificar\_textos}: caché SQLite, bloques y \emph{backoff} OOM}
 \label{alg:codificar}
 \begin{algorithmic}[1]
-\Require $T$ textos líricos a codificar
+\Require $T$ textos líricos a codificar (con deduplicación previa $O(1)$ por elemento)
 \Ensure $M$ matriz $\lvert T \rvert \times 1024$ en precisión \texttt{float32}
-\State $r \gets [\,t[0{:}6000] \mid t \in T\,]$
-\State $k \gets [\,\mathrm{SHA256}(\mathit{modelo} \,\|\, 1024 \,\|\, t) \mid t \in r\,]$
+\State $r \gets [\,t[0{:}6000] \mid t \in T\,]$;\quad $k \gets [\,\mathrm{SHA256}(\mathit{modelo} \,\|\, 1024 \,\|\, t) \mid t \in r\,]$
 \State $D \gets \textsc{caché\_leer}(k)$;\quad $F \gets \{\,i \mid k_i \notin D\,\}$
 \If{$F \neq \emptyset$}
   \State $b \gets 4$;\quad $\mathit{nuevos} \gets [\,]$
@@ -182,85 +240,17 @@ Los Algoritmos~\ref{alg:indexar}, \ref{alg:codificar} y \ref{alg:publicar} forma
         \State $b \gets \max(1, \lfloor b/2 \rfloor)$;\ \textsc{vaciar\_caché\_cuda}()
       \EndIf
     \EndWhile
-    \State \textsc{vaciar\_caché\_cuda}();\quad acumular $(k_B, V)$ en $\mathit{nuevos}$
+    \State \textsc{vaciar\_caché\_cuda}();\quad añadir $(k_B, V)$ a $\mathit{nuevos}$ y actualizar $D[k_j] \gets V_j$
   \EndFor
-  \State \textsc{caché\_guardar}$(\mathit{nuevos})$ \Comment{persistencia al completar faltantes}
+  \State \textsc{caché\_guardar}$(\mathit{nuevos})$
 \EndIf
 \State \Return $[\,D[k_i] \mid i = 1,\dots,\lvert T \rvert\,]$ como \texttt{float32}
 \end{algorithmic}
 \end{algorithm}
 
-\begin{algorithm}[htb]
-\caption{\texttt{publicar}: escritura atómica en Atlas, Qdrant y revisión}
-\label{alg:publicar}
-\begin{algorithmic}[1]
-\Require $\mathit{lote}$ canciones nuevas
-\Ensure resumen con canciones, escrituras, vectores y revisión
-\State $D \gets [\,\textsc{doc}(c) \mid c \in \mathit{lote},\ \lvert c.\text{video\_id}\rvert = 11,\ c.\text{letra} \neq \varepsilon\,]$
-\If{$D = [\,]$} \textbf{error} \EndIf
-\State $P \gets \textsc{puntos}(D)$ \Comment{$\textsc{codificar}(\textsc{limpiar}(letra))$}
-\State asegurar índice único \texttt{songs.videoId} e índice secundario \texttt{songs.language}
-\State $O \gets \{\,\textsc{UpdateOne}(\text{videoId},\ \$set{:}d,\ \mathit{upsert}) \mid d \in D\,\}$
-\State $\mathit{escritos} \gets \textsc{bulk\_write}(O,\ \mathit{ordered}=\mathbf{false})$
-\For{\textbf{cada} tanda de 64 puntos de $P$}
-  \State \textsc{upsert} en \texttt{/collections/upspotify\_lyrics\_qwen3/points?wait=true}
-\EndFor
-\State $\textsc{updateOne}(\{\_id{:}\,\text{global}\},\ \{\$set{:}\mathit{build},\ \$inc{:}\{\text{revision}{:}1\}\},\ \mathit{upsert})$
-\State \Return $(\lvert D \rvert, \mathit{escritos}, \lvert P \rvert, \mathit{revision})$
-\end{algorithmic}
-\end{algorithm}
+\subsection{Entrada por voz, importación web y Hardware/Software}
 
-\subsection{Formulación del motor dual y recomendación disjunta}
-
-En la API de servicio, UPSpotify implementa un motor dual seleccionable (\texttt{mode=tfidf|llm}) ilustrado en la Fig.~\ref{fig:motor}:
-\begin{enumerate}
-\item \textbf{Modelo vectorial clásico TF--IDF:} construye un índice invertido disperso en memoria con frecuencia sublineal, frecuencia inversa documental suavizada y normalización $L_2$:
-\begin{equation}
-w_{t,d} = \big(1 + \log_{10} f_{t,d}\big) \cdot \left(\log_{10}\frac{N+1}{\mathrm{df}_t + 1} + 1\right), \qquad \cos(\mathbf{q}, \mathbf{d}) = \frac{\mathbf{q}\cdot\mathbf{d}}{\|\mathbf{q}\|_2 \|\mathbf{d}\|_2}.
-\label{eq:tfidf}
-\end{equation}
-\item \textbf{Modelo semántico con LLM (Qwen3-Embedding-0.6B):} debido al carácter asimétrico del codificador, las letras se almacenan sin prefijo y cada consulta $q$ se codifica en paralelo mediante Cloudflare Workers AI bajo dos instrucciones (\emph{fragmento de letra} y \emph{relevancia ordenada}), fusionando las similitudes coseno devueltas por Qdrant mediante operador máximo.
-\end{enumerate}
-
-En ambos motores, la relevancia final $\mathrm{score}(q, s) \in [0, 1]$ integra señal lírica, título e intérprete:
-\begin{align}
-\mathrm{score}(q, s) &= 0{,}85\,\cos\big(E(q), E(s)\big) \nonumber\\
-&\quad + 0{,}10\,J\big(T(q), T(\text{título}_s)\big) + 0{,}05\,J\big(T(q), T(\text{artista}_s)\big),
-\label{eq:scoring}
-\end{align}
-donde $J(\cdot,\cdot)$ denota la similitud de Jaccard sobre conjuntos de términos normalizados. Sea $\mathcal{T}_{10}$ el conjunto de las 10 pistas principales retornadas para $q$; para cada canción $r_k \in \mathcal{T}_{10}$, el conjunto de 3 recomendaciones $R_k$ satisface la restricción estricta $R_k \cap \mathcal{T}_{10} = \emptyset$ con $\lvert R_k \rvert \leq 3$, garantizando diversidad real respecto del \emph{top} 10 (Algoritmo~\ref{alg:busqueda}).
-
-\begin{figure}[tb]
-\centering
-\includegraphics[width=\textwidth]{fig03-motor-busqueda-dual.pdf}
-\caption{Flujo del motor dual de UPSpotify: entrada textual o dictada por voz, ramas TF--IDF y Qwen3, fusión ponderada y generación de recomendaciones disjuntas.}
-\label{fig:motor}
-\end{figure}
-
-\begin{algorithm}[htb]
-\caption{\texttt{course\_search}: Top 10, fragmentos y 3 recomendaciones disjuntas}
-\label{alg:busqueda}
-\begin{algorithmic}[1]
-\Require consulta $q$, modo $m \in \{\text{tfidf}, \text{llm}\}$
-\Ensure lista de hasta 10 resultados con fragmento y 3 recomendaciones disjuntas
-\State $C \gets \textsc{buscar}(q, \text{límite}=60, \text{modo}=m)$ \Comment{Ecuación~\eqref{eq:scoring}}
-\State $R \gets C[0{:}10]$;\quad $I_{\text{top}} \gets \{\,r.\text{video\_id} \mid r \in R\,\}$
-\For{\textbf{cada} canción $r \in R$ en paralelo}
-  \State $r.\text{fragmento} \gets \textsc{mejor\_línea}(r.\text{letra}, q)$ \Comment{respaldo: primeras líneas}
-  \State $V \gets \textsc{recomendar}(r.\text{video\_id}, \text{límite}=60, \text{modo}=m)$
-  \State $r.\text{recomendaciones} \gets [\,v \in V \mid v.\text{video\_id} \notin I_{\text{top}}\,][0{:}3]$
-\EndFor
-\State \Return $R$
-\end{algorithmic}
-\end{algorithm}
-
-\subsection{Reconocimiento de voz y protección de la interfaz pública}
-
-Para habilitar búsquedas por fragmentos hablados o cantados, la interfaz web integra dictado continuo mediante Web Speech API y un servicio servidor (\texttt{POST /api/player/transcribe}) respaldado por Whisper (\texttt{@cf/openai/whisper}) para clips de audio de hasta 5\,MB. Adicionalmente, la importación de canciones individuales desde YouTube y YouTube Music cuenta con deduplicación $O(1)$ previa al cómputo, semáforo de concurrencia, límite de tasa por ventana deslizante por IP y cuota diaria, junto con cabeceras de seguridad CSP/HSTS y lista blanca de rutas en el proxy SSR para prevenir ataques de denegación de servicio y \emph{path traversal}.
-
-\subsection{Hardware y Software}
-
-La Tabla~\ref{tab:materiales} resume los recursos físicos, servicios gestionados y bibliotecas empleadas en la implementación y evaluación del sistema.
+La interfaz web integra dictado continuo con Web Speech API y transcripción de clips de audio mediante \texttt{POST /api/player/transcribe} usando Whisper (\texttt{@cf/openai/whisper}). Para permitir pruebas públicas seguras sin saturar el servidor, la importación individual de pistas aplica deduplicación $O(1)$ previa, semáforo de concurrencia, límite de tasa por IP y cuota diaria. La Tabla~\ref{tab:materiales} detalla el equipamiento utilizado.
 
 \begin{table}[t]
 \caption{Especificación de hardware, software e infraestructura de UPSpotify.}
@@ -271,9 +261,9 @@ La Tabla~\ref{tab:materiales} resume los recursos físicos, servicios gestionado
 \toprule
 Componente & Especificación \\
 \midrule
-Estación local & ASUS TUF Gaming A15 (AMD Ryzen 5 7535HS, 16,0\,GB RAM) \\
-Aceleración GPU & NVIDIA GeForce RTX 2050, 4\,GB VRAM, \emph{driver} 620.73.04 \\
-Entorno de ejecución & Linux, Docker 29.10, Python 3.11, PyTorch 2.5.1+cu124 \\
+Estación local & ASUS TUF Gaming A15 (AMD Ryzen 5 7535HS, 16,0\,GiB RAM) \\
+Aceleración GPU & NVIDIA GeForce RTX 2050, 4,0\,GiB VRAM, \emph{driver} 620.73.04 \\
+Sistema y entorno & CachyOS Linux, Docker 29.10, Python 3.11, PyTorch 2.5.1+cu124 \\
 Modelo de \emph{embeddings} & Qwen3-Embedding-0.6B (1024 dims, coseno), \texttt{float16}, lote 4 \\
 Despliegue en la nube & Google Cloud Run (\texttt{us-central1}), Astro SSR + FastAPI/gRPC \\
 Inferencia en consulta & Cloudflare Workers AI (\texttt{qwen3-embedding-0.6b}, Whisper) \\
@@ -285,16 +275,46 @@ Procesamiento lingüístico & Snowball (\texttt{nltk}), \emph{lingua} ($\geq 0{,
 
 \section{Experimentos}\label{sec:experimentos}
 
-\subsection{Protocolo experimental y caracterización del corpus}
+\subsection{Caracterización del corpus y nube de palabras}
 
-Las pruebas de indexación se registraron sobre listas públicas reales sin instrumentación intrusiva mediante bitácoras de contenedor, panel operativo y telemetría de \texttt{nvidia-smi}. En la lista de referencia \emph{cianuro} (4\,625 pistas), 4\,084 canciones aportaron letra indexable (88,3\,\% de cobertura efectiva), mientras que el catálogo consolidado en producción superó las 7\,651 canciones multilingües con correspondencia 1:1 en Qdrant Cloud.
+El catálogo consolidado en producción alcanzó \textbf{7\,651 canciones} indexadas con correspondencia 1:1 en Qdrant Cloud; en la lista principal \emph{cianuro} (4\,625 pistas), 4\,084 canciones aportaron letra indexable (88,3\,\% de cobertura). Para evaluar la recuperación léxica de forma reproducible sin depender de servicios externos, el guion \texttt{scripts/eval\_retrieval.py} define un subconjunto multilingüe controlado de 40 canciones distribuidas en cinco idiomas: español (18 pistas, 45\,\%), inglés (16 pistas, 40\,\%), coreano (2 pistas, 5\,\%), francés (2 pistas, 5\,\%) y portugués (2 pistas, 5\,\%). Este conjunto presenta un vocabulario de 389 términos únicos tras eliminar palabras vacías, con una media de $21{,}1$ tokens por fragmento lírico ($108$ caracteres). La Fig.~\ref{fig:nube}(a) muestra la nube de palabras con los términos de mayor frecuencia documental (\emph{quiero, sol, dit, corazón, lights, stars, mar}).
+
+\begin{figure}[tb]
+\centering
+\includegraphics[width=\textwidth]{fig05-corpus-nube.pdf}
+\caption{(a) Nube de términos más frecuentes del corpus multilingüe evaluado. (b) Desempeño del modelo clásico TF--IDF (\texttt{MRR@10} y \texttt{NDCG@10}) desglosado por tipo de consulta.}
+\label{fig:nube}
+\end{figure}
+
+\subsection{Evaluación del modelo vectorial TF--IDF clásico y latencia}
+
+Se ejecutó \texttt{eval\_retrieval.py} sobre 35 consultas anotadas divididas en tres categorías: 20 fragmentos literales/parciales sin tildes, 10 consultas por título/artista/multilingüe literal y 5 consultas translingües o parafraseadas, midiendo 15 repeticiones por consulta para calcular latencia $p_{50}$ y $p_{95}$ e intervalos de confianza bootstrap al 95\,\% (1\,000 remuestreos). Como resume la Tabla~\ref{tab:tfidf_eval} y la Fig.~\ref{fig:nube}(b), TF--IDF obtiene $\mathrm{Hit@1}=1{,}0000$, $\mathrm{MRR@10}=1{,}0000$ y $\mathrm{NDCG@10}=1{,}0000$ en las 30 consultas literales y de título/artista con latencias submilisegundo ($p_{50}=0{,}022$\,ms, $p_{95}=0{,}030$\,ms), pero desciende a $\mathrm{MRR@10}=0{,}2000$ en consultas translingües donde no existe solapamiento léxico directo. En la verificación de recomendaciones sobre 135 resultados de tope, se confirmó 0\,\% de solapamiento con el \emph{top} 10 (\texttt{all\_disjoint=true}), observando que en corpus pequeños de 40 pistas algunas canciones tienen menos de tres vecinos con términos compartidos ($\lvert R_k \rvert \leq 3$).
+
+\begin{table}[t]
+\caption{Evaluación reproducible del motor TF--IDF disperso (35 consultas, 40 pistas, IC 95\,\%).}
+\label{tab:tfidf_eval}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Categoría ($n$) & Hit@1 & Hit@10 & MRR@10 [IC 95\,\%] & NDCG@10 [IC 95\,\%] & $p_{50}$ (ms) & $p_{95}$ (ms) \\
+\midrule
+Literal / parcial (20) & 1,0000 & 1,0000 & 1,0000 [1,00; 1,00] & 1,0000 [1,00; 1,00] & 0,022 & 0,029 \\
+Título / artista (10) & 1,0000 & 1,0000 & 1,0000 [1,00; 1,00] & 1,0000 [1,00; 1,00] & 0,019 & 0,029 \\
+Translingüe (5) & 0,2000 & 0,2000 & 0,2000 [0,00; 0,60] & 0,1226 [0,00; 0,37] & 0,025 & 0,039 \\
+\midrule
+\textbf{Global (35)} & \textbf{0,8857} & \textbf{0,8857} & \textbf{0,8857 [0,77; 0,97]} & \textbf{0,8747 [0,75; 0,97]} & \textbf{0,022} & \textbf{0,030} \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \subsection{Rendimiento de indexación GPU y publicación por lotes}
 
-En codificación en frío sobre la GPU RTX 2050, 1\,259 letras fueron procesadas en 213,4\,s (5,90 canciones/s) con un consumo máximo de 1,67\,GiB de VRAM (41,8\,\% de capacidad). En contraste, la Tabla~\ref{tab:lotes} y la Fig.~\ref{fig:resultados}(a) muestran la evolución continua de 27 lotes de publicación (4\,943 pistas en 6,03\,h, promedio de 0,23 canciones/s): el cuello de botella efectivo no reside en la inferencia GPU ni en el cálculo TF--IDF, sino en la latencia de red y las cuotas de los nueve proveedores externos de letras.
+En codificación en frío sobre la GPU RTX 2050, 1\,259 letras fueron procesadas en 213,4\,s (5,90 canciones/s) con un pico de 1,67\,GiB de VRAM (41,8\,\% de capacidad). La Tabla~\ref{tab:lotes} y la Fig.~\ref{fig:resultados}(a) resumen 27 lotes continuos de publicación (4\,943 pistas en 361,6\,min, media de 0,23 canciones/s; pico de 1,11 canciones/s en la revisión 14), confirmando que el cuello de botella reside en las respuestas de red de los proveedores externos y no en la GPU ni en TF--IDF.
 
 \begin{table}[t]
-\caption{Muestras representativas del régimen de publicación por lotes (200 pistas).}
+\caption{Muestras representativas del régimen de publicación por lotes (hasta 200 pistas).}
 \label{tab:lotes}
 \centering
 \small
@@ -304,7 +324,7 @@ Revisión & Canciones & Intervalo (min) & Tasa (canciones/s) \\
 \midrule
 12 & 175 & 7,3 & 0,40 \\
 13 & 184 & 3,8 & 0,80 \\
-14 & 199 & 3,0 & 1,09 \\
+14 & 199 & 3,0 & 1,11 \\
 17 & 200 & 7,7 & 0,44 \\
 30 & 196 & 8,3 & 0,39 \\
 35 & 199 & 32,2 & 0,10 \\
@@ -316,19 +336,19 @@ Revisión & Canciones & Intervalo (min) & Tasa (canciones/s) \\
 \end{tabular}
 \end{table}
 
-\subsection{Calidad de recuperación: fusión de instrucciones y modelo dual}
+\subsection{Evaluación semántica con Qwen3 y fusión de instrucciones}
 
-Se evaluó el impacto de las instrucciones asimétricas en Qwen3-Embedding-0.6B sobre siete consultas representativas (Q1–Q7) midiendo el Rango@1 (menor es mejor), cuyos valores se detallan en la Tabla~\ref{tab:prompts} y se comparan visualmente en la Fig.~\ref{fig:resultados}(b). La estrategia de fusión por máximo alcanza el puesto 1 en 5 de 7 consultas —incluyendo la consulta bilingüe Q2 formulada en inglés para recuperar una pista en español— frente a una media de rango mucho mayor sin instrucciones. En Q7 (frase genérica de alta frecuencia), la tarea de relevancia ordenada alcanza el puesto 4, reduciendo a 16 tras la fusión con la rama de fragmento.
+Para superar la limitación translingüe de TF--IDF observada en la Tabla~\ref{tab:tfidf_eval}, se evaluó la posición (rango) de la canción relevante en Qwen3 sobre siete consultas representativas del catálogo vivo (Q1–Q7), incluyendo la consulta bilingüe Q2 formulada en inglés para recuperar una pista en español. La Tabla~\ref{tab:prompts} y la Fig.~\ref{fig:resultados}(b) comparan las cuatro estrategias. La fusión por máximo reduce el rango medio de $11{,}71$ (sin instrucciones) a $3{,}29$, elevando $\mathrm{Hit@1}$ de $1/7$ ($0{,}14$) a $5/7$ ($0{,}71$) y el $\mathrm{MRR}$ de $0{,}29$ a $0{,}79$. Cabe destacar honestamente el comportamiento de Q7 (\emph{``No me digas que me quieres''}): la tarea de orden coloca la pista objetivo en la posición 4, pero al fusionar por máximo con la tarea de fragmento (rango 46), otras canciones con alta similitud semántica en estribillos genéricos superan al objetivo y degradan el rango final a 16.
 
 \begin{figure}[tb]
 \centering
 \includegraphics[width=\textwidth]{fig04-experimentos-resultados.pdf}
-\caption{(a) Evolución de la tasa de publicación por lotes en las revisiones 12–38. (b) Comparación de Rango@1 en Qwen3 según estrategia de consulta para Q1–Q7.}
+\caption{(a) Tasa de publicación por lotes en las revisiones muestreadas 12–38. (b) Posición de la canción relevante en Qwen3 para las cuatro estrategias en Q1–Q7.}
 \label{fig:resultados}
 \end{figure}
 
 \begin{table}[t]
-\caption{Rango@1 medido en el catálogo vivo según estrategia de consulta en Qwen3.}
+\caption{Posición (rango) de la canción relevante en el catálogo vivo según estrategia en Qwen3.}
 \label{tab:prompts}
 \centering
 \small
@@ -343,23 +363,26 @@ Q4: ``Que probar un primer beso\dots'' $\rightarrow$ Amor Completo & 8 & \textbf
 Q5: ``Recuerdo poco a poco'' $\rightarrow$ Fuimos Amor & 3 & \textbf{2} & 3 & \textbf{2} \\
 Q6: ``La ingrata'' $\rightarrow$ La ingrata & 1 & \textbf{1} & 1 & \textbf{1} \\
 Q7: ``No me digas que me quieres'' $\rightarrow$ La ingrata & 22 & 46 & \textbf{4} & 16 \\
+\midrule
+Rango medio (menor es mejor) & 11,71 & 7,57 & \textbf{2,00} & 3,29 \\
+Hit@1 & 0,14 & \textbf{0,71} & 0,57 & \textbf{0,71} \\
+Hit@10 & 0,71 & \textbf{0,86} & \textbf{1,00} & \textbf{0,86} \\
+MRR & 0,29 & 0,79 & 0,71 & \textbf{0,79} \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-\subsection{Validación funcional en servidor de UPSpotify}
+En validación funcional en servidor sobre \texttt{/api/player/course-search} para \emph{``Vivo por amarte''}, el sistema devolvió 10 resultados con 3 recomendaciones disjuntas por pista y permitió conmutar en vivo entre TF--IDF y Qwen3.
 
-En pruebas en vivo sobre el endpoint \texttt{/api/player/course-search} con la consulta de referencia \emph{``Vivo por amarte''}, UPSpotify devolvió exactamente 10 resultados ordenados por similitud con su fragmento lírico coincidente y 3 recomendaciones por cada canción con 0\,\% de solapamiento respecto al \emph{top} 10. Asimismo, la interfaz web permitió alternar instantáneamente entre el motor clásico TF--IDF disperso y el motor semántico Qwen3, así como importar canciones individuales desde enlaces de YouTube Music conservando sincronización LRC línea por línea.
+\subsection{Validación de voz y amenazas a la validez}
 
-\subsection{Amenazas a la validez}
-
-Las tasas de ingesta dependen de la disponibilidad y los límites temporales de los nueve proveedores externos de letras. El consumo de VRAM reportado proviene de muestreo periódico de \texttt{nvidia-smi} y representa una cota inferior del pico real. Finalmente, aunque la evaluación sobre Q1–Q7 demuestra el comportamiento cualitativo y cuantitativo del sistema, una evaluación a gran escala con métricas Precision@10, MRR y NDCG@10 sobre múltiples evaluadores humanos queda preparada mediante el guion de evaluación \texttt{eval\_retrieval.py}.
+La cadena de búsqueda por voz (dictado Web Speech API y transcripción servidor con Whisper) se validó funcionalmente de extremo a extremo en la interfaz web; sin embargo, una medición cuantitativa de tasa de error de palabra (WER) sobre fragmentos cantados con acompañamiento musical queda pendiente como trabajo futuro. Como amenazas a la validez se identifican: (i) el truncamiento de documentos a 6\,000 caracteres durante la codificación neuronal; (ii) una posible desalineación numérica entre la codificación local de documentos (\texttt{sentence-transformers} en \texttt{float16} sobre PyTorch) y la codificación de consultas en producción ejecutada mediante Cloudflare Workers AI; y (iii) el tamaño acotado de los conjuntos de evaluación anotados (35 consultas TF--IDF y 7 consultas Qwen3).
 
 \section{Conclusiones y Prospectivas}\label{sec:conclusiones}
 
-UPSpotify demuestra que es factible construir, desplegar y operar un buscador y recomendador musical multilingüe basado en letras combinando un modelo vectorial clásico TF--IDF disperso, \emph{embeddings} neuronales densos Qwen3-Embedding-0.6B y reconocimiento de voz sobre infraestructura en la nube de bajo costo. La separación entre indexación por lotes en hardware de consumo (C1, C2) y servicio de solo lectura gobernado por revisión permite mantener tiempos de respuesta bajos y estabilidad operativa, mientras que la fusión ponderada y la restricción de disjunción (C3, C4) aseguran resultados explicables y recomendaciones útiles.
+UPSpotify demuestra que un motor dual puede combinar la rapidez y precisión léxica de TF--IDF ($\mathrm{MRR@10}=0{,}8857$, $p_{50}=0{,}022$\,ms, $p_{95}=0{,}030$\,ms sobre 35 consultas; $\mathrm{Hit@1}=1{,}00$ en consultas literales y de título) con la capacidad translingüe y semántica de Qwen3-Embedding-0.6B ($\mathrm{MRR}$ de $0{,}29$ a $0{,}79$ tras fusión de instrucciones), operando sobre un catálogo propio de 7\,651 canciones indexadas a 5,90 canciones/s en GPU de 4\,GiB (C1–C3) y entrada por voz mediante Web Speech API y Whisper (C4).
 
-Como líneas de trabajo futuro se plantean tres direcciones: (i) ejecutar campañas formales de anotación con métricas Precision@10, MRR y NDCG@10 con intervalos de confianza; (ii) aplicar algoritmos de agrupamiento (\emph{clustering}) sobre los vectores densos de Qdrant para generar listas automáticas por estado de ánimo y temática; y (iii) sustituir la reconstrucción completa de matrices TF--IDF locales por estructuras incrementales en memoria.
+Como prospectivas se plantean: (i) construir un conjunto de prueba anotado por múltiples jueces sobre las 7\,651 pistas para comparar ambos modos con métricas Precision@10, MRR y NDCG@10 en el catálogo completo; (ii) medir el WER y la recuperación \emph{top} 10 de Whisper sobre clips cantados reales; y (iii) sustituir la reconstrucción completa de matrices locales por estructuras incrementales en memoria.
 
 \bibliographystyle{splncs04}
 \bibliography{referencias}

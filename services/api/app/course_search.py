@@ -1,14 +1,13 @@
-"""Cosine similarity for the UPSpotify course search.
+"""Cosine similarity and course-search assembly for UPSpotify.
 
-The read-only replica keeps no TF-IDF matrix, so the course view scores a small
-candidate set on demand: every candidate's lyrics are turned into a log-term
-vector and compared with the query (or with the parent song for recommendations).
-That yields a real, bounded cosine in ``[0, 1]`` instead of the backend's
-unbounded lexical relevance score, which is what the percentages display.
+The serving replica maintains an in-memory sparse TF-IDF inverted index via
+``tfidf_engine.py`` alongside optional Qwen3 dense embeddings. When a backend
+caller omits pre-computed similarity scores, :func:`lyrics_similarity` provides
+a bounded ``[0, 1]`` log-TF cosine fallback over candidate lyrics.
 
-* results are ranked by query ↔ lyrics cosine, at most :data:`RESULT_LIMIT`;
+* results are ranked by weighted cosine similarity, at most :data:`RESULT_LIMIT`;
 * each result carries a lyric snippet and up to :data:`RECOMMENDATION_LIMIT`
-  similar songs ranked by lyrics ↔ lyrics cosine, never repeating a result.
+  disjoint similar songs, never repeating a result in the top 10.
 """
 
 import math

@@ -1,0 +1,70 @@
+\documentclass[border=6pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{newtxtext}
+\usepackage[varvw]{newtxmath}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+
+\definecolor{upsnavy}{HTML}{0F294A}
+\definecolor{upsblue}{HTML}{1D4ED8}
+\definecolor{upsgold}{HTML}{B45309}
+\definecolor{upsemerald}{HTML}{047857}
+\definecolor{upsslate}{HTML}{475569}
+
+\begin{document}
+\begin{tikzpicture}
+% Panel (a): Nube de palabras del vocabulario frecuente (eval_retrieval.py)
+\node[draw=upsnavy!35, rounded corners=6pt, fill=upsblue!3, minimum width=6.4cm, minimum height=4.6cm] (cloud) at (0,0) {};
+\node[font=\sffamily\footnotesize\bfseries, anchor=south] at (cloud.north) {(a) Nube de términos frecuentes (corpus de 40 pistas)};
+
+\node[font=\sffamily\Large\bfseries, text=upsnavy] at (0.0, 0.35) {quiero};
+\node[font=\sffamily\large\bfseries, text=upsblue] at (-1.55, 1.05) {sol};
+\node[font=\sffamily\large\bfseries, text=upsgold] at (1.55, 1.05) {dit};
+\node[font=\sffamily\normalsize\bfseries, text=upsemerald] at (-1.75, -0.45) {corazón};
+\node[font=\sffamily\normalsize\bfseries, text=upsnavy] at (1.7, -0.35) {lights};
+\node[font=\sffamily\normalsize\bfseries, text=upsblue] at (0.1, -0.65) {stars};
+\node[font=\sffamily\small\bfseries, text=upsgold] at (-0.95, 1.65) {mar};
+\node[font=\sffamily\small\bfseries, text=upsslate] at (0.95, 1.65) {digas};
+\node[font=\sffamily\small\bfseries, text=upsnavy] at (-2.05, 0.35) {hoy};
+\node[font=\sffamily\small\bfseries, text=upsemerald] at (2.15, 0.35) {best};
+\node[font=\sffamily\footnotesize, text=upsslate] at (-1.65, -1.25) {where};
+\node[font=\sffamily\footnotesize, text=upsblue] at (0.15, -1.45) {look};
+\node[font=\sffamily\footnotesize, text=upsgold] at (1.7, -1.25) {now};
+\node[font=\sffamily\scriptsize, text=upsslate] at (-0.45, 1.15) {long};
+\node[font=\sffamily\scriptsize, text=upsslate] at (0.6, -0.1) {down};
+\node[font=\sffamily\scriptsize, text=upsemerald] at (-0.95, -0.1) {dreaming};
+\node[font=\sffamily\scriptsize, text=upsnavy] at (1.15, -0.85) {pienso};
+\node[font=\sffamily\scriptsize, text=upsslate] at (-0.85, -1.75) {beso};
+\node[font=\sffamily\scriptsize, text=upsgold] at (0.95, -1.8) {calor};
+
+% Panel (b): TF-IDF MRR@10 y NDCG@10 por categoria (35 consultas)
+\begin{axis}[
+  name=ax2,
+  at={(cloud.south east)},
+  anchor=south west,
+  xshift=1.4cm,
+  width=6.8cm,
+  height=4.7cm,
+  title={\textbf{(b) TF--IDF por categoría (35 consultas)}},
+  title style={font=\sffamily\footnotesize},
+  ybar=2pt,
+  bar width=9pt,
+  xlabel={Tipo de consulta},
+  ylabel={Métrica $[0,1]$},
+  xlabel style={font=\sffamily\scriptsize},
+  ylabel style={font=\sffamily\scriptsize},
+  tick label style={font=\sffamily\scriptsize},
+  ymin=0, ymax=1.18,
+  ymajorgrids=true,
+  grid style={gray!20},
+  symbolic x coords={Literal,Título/Art.,Translingüe,Global},
+  xtick=data,
+  legend style={at={(0.98,0.97)},anchor=north east,font=\sffamily\tiny,draw=gray!40}
+]
+\addplot[fill=upsblue!78, draw=upsnavy] coordinates {(Literal,1.00) (Título/Art.,1.00) (Translingüe,0.20) (Global,0.8857)};
+\addplot[fill=upsemerald!78, draw=upsemerald] coordinates {(Literal,1.00) (Título/Art.,1.00) (Translingüe,0.1226) (Global,0.8747)};
+\legend{MRR@10, NDCG@10}
+\end{axis}
+\end{tikzpicture}
+\end{document}
