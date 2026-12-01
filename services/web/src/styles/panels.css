@@ -449,14 +449,50 @@ body[data-queue="open"] .queue-drawer {
   position: fixed;
   inset: 0;
   z-index: 70;
-  display: none;
+  display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   background: var(--bg-0);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(28px) scale(0.985);
+  will-change: transform, opacity;
+  transition:
+    opacity 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 0.34s;
 }
 
 body[data-theater="open"] .theater {
-  display: grid;
-  animation: fade 0.3s var(--ease-out);
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translateY(0) scale(1);
+  transition:
+    opacity 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 0s;
+}
+
+.theater-video,
+.theater-side {
+  opacity: 0;
+  transform: translateY(14px);
+  transition:
+    opacity 0.22s ease,
+    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+body[data-theater="open"] .theater-video {
+  opacity: 1;
+  transform: translateY(0);
+  transition-delay: 0.05s;
+}
+
+body[data-theater="open"] .theater-side {
+  opacity: 1;
+  transform: translateY(0);
+  transition-delay: 0.09s;
 }
 
 body[data-theater="open"] .player-bar {
@@ -1233,8 +1269,16 @@ body[data-mini="on"] .toasts {
 
 /* theater is a full-bleed experience: it owns the whole viewport */
 
+.player-bar {
+  transition:
+    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.24s ease;
+}
+
 body[data-theater="open"] .player-bar {
-  display: none;
+  transform: translateY(100%);
+  opacity: 0;
+  pointer-events: none;
 }
 
 body[data-theater="open"] .toasts {
@@ -1365,4 +1409,14 @@ body[data-lyrics="open"] .mini-player {
 
 .theater-head #theater-lyrics-toggle {
   margin-right: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .theater,
+  .theater-video,
+  .theater-side,
+  .player-bar {
+    transition: none;
+    transform: none;
+  }
 }
