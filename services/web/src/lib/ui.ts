@@ -1285,10 +1285,11 @@ function bindPanels(): void {
       setPanelOpen(true, name);
     });
   }
-  $("lyrics-offset-minus")?.addEventListener("click", () => lyrics.adjustOffset(-0.25));
-  $("lyrics-offset-plus")?.addEventListener("click", () => lyrics.adjustOffset(0.25));
-  const offsetInput = $("lyrics-offset") as HTMLInputElement | null;
-  if (offsetInput) {
+  const bindOffsetControls = (minusId: string, inputId: string, plusId: string): void => {
+    $(minusId)?.addEventListener("click", () => lyrics.adjustOffset(-0.25));
+    $(plusId)?.addEventListener("click", () => lyrics.adjustOffset(0.25));
+    const offsetInput = $(inputId) as HTMLInputElement | null;
+    if (!offsetInput) return;
     offsetInput.addEventListener("focus", () => {
       offsetInput.value = String(lyrics.offset);
       offsetInput.select();
@@ -1322,7 +1323,9 @@ function bindPanels(): void {
       if (parsed !== null) lyrics.setOffset(parsed);
       else lyrics.syncOffsetInput();
     });
-  }
+  };
+  bindOffsetControls("lyrics-offset-minus", "lyrics-offset", "lyrics-offset-plus");
+  bindOffsetControls("theater-lyrics-offset-minus", "theater-lyrics-offset", "theater-lyrics-offset-plus");
   $("lyrics-follow")?.addEventListener("click", () => lyrics.follow());
   $("theater-lyrics-follow")?.addEventListener("click", () => lyrics.follow());
   on("lyrics:follow", (following: boolean) => {

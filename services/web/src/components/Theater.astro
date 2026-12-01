@@ -40,8 +40,27 @@ import Icon from "./Icon.astro";
 
     <aside class="theater-side">
       <div class="theater-side-head">
-        <h3 data-i18n-es="Letra" data-i18n-en="Lyrics">{text("Letra", "Lyrics")}</h3>
-        <p id="theater-lyrics-sync" role="status" data-i18n-es="Reproduce una canción" data-i18n-en="Play a song">{text("Reproduce una canción", "Play a song")}</p>
+        <div>
+          <h3 data-i18n-es="Letra" data-i18n-en="Lyrics">{text("Letra", "Lyrics")}</h3>
+          <p id="theater-lyrics-sync" role="status" data-i18n-es="Reproduce una canción" data-i18n-en="Play a song">{text("Reproduce una canción", "Play a song")}</p>
+        </div>
+        <div class="lyrics-offset" aria-label={text("Ajustar sincronización", "Adjust timing")} data-i18n-aria-es="Ajustar sincronización" data-i18n-aria-en="Adjust timing">
+          <button id="theater-lyrics-offset-minus" type="button" disabled aria-label={text("Atrasar letra", "Show lyrics later")} data-i18n-aria-es="Atrasar letra" data-i18n-aria-en="Show lyrics later">−</button>
+          <input
+            id="theater-lyrics-offset"
+            type="text"
+            inputmode="decimal"
+            value="0.0s"
+            disabled
+            autocomplete="off"
+            spellcheck="false"
+            aria-label={text("Desfase de sincronización en segundos", "Lyrics sync offset in seconds")}
+            data-i18n-aria-es="Desfase de sincronización en segundos"
+            data-i18n-aria-en="Lyrics sync offset in seconds"
+            title={text("Escribe segundos (ej. -2.5 o +1.5) y pulsa Enter", "Type seconds (e.g. -2.5 or +1.5) and press Enter")}
+          />
+          <button id="theater-lyrics-offset-plus" type="button" disabled aria-label={text("Adelantar letra", "Show lyrics earlier")} data-i18n-aria-es="Adelantar letra" data-i18n-aria-en="Show lyrics earlier">+</button>
+        </div>
       </div>
       <div class="theater-lyrics-body" id="theater-lyrics-body">
         <div class="lyrics-lines" id="theater-lyrics"></div>

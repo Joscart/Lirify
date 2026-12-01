@@ -177,14 +177,16 @@ class LyricsController {
   }
 
   private updateOffsetLabel(force = false): void {
-    const el = document.getElementById("lyrics-offset") as HTMLInputElement | null;
-    if (!el) return;
-    if ("value" in el) {
-      if (force || document.activeElement !== el) {
-        el.value = formatOffset(this.offset);
+    for (const id of ["lyrics-offset", "theater-lyrics-offset"]) {
+      const el = document.getElementById(id) as HTMLInputElement | null;
+      if (!el) continue;
+      if ("value" in el) {
+        if (force || document.activeElement !== el) {
+          el.value = formatOffset(this.offset);
+        }
+      } else {
+        (el as HTMLElement).textContent = formatOffset(this.offset);
       }
-    } else {
-      (el as HTMLElement).textContent = formatOffset(this.offset);
     }
   }
 
@@ -468,7 +470,14 @@ class LyricsController {
   }
 
   private setTimingControls(enabled: boolean): void {
-    for (const id of ["lyrics-offset-minus", "lyrics-offset", "lyrics-offset-plus"]) {
+    for (const id of [
+      "lyrics-offset-minus",
+      "lyrics-offset",
+      "lyrics-offset-plus",
+      "theater-lyrics-offset-minus",
+      "theater-lyrics-offset",
+      "theater-lyrics-offset-plus",
+    ]) {
       const control = document.getElementById(id) as HTMLButtonElement | HTMLInputElement | null;
       if (control) control.disabled = !enabled;
     }

@@ -534,6 +534,10 @@ body[data-theater="open"] .player-bar {
 }
 
 .theater-side-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   padding: 16px 18px 10px;
   border-bottom: 1px solid var(--line);
 }
