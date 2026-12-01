@@ -10,13 +10,14 @@ from __future__ import annotations
 
 import base64
 from datetime import datetime, timezone
+import html
 import os
 import re
 import threading
 import time
 from collections import defaultdict, deque
 from typing import Any
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote_plus, urlparse
 
 import requests
 
@@ -27,8 +28,46 @@ ALLOWED_HOSTS = {
     "music.youtube.com",
     "youtu.be",
 }
+EXTERNAL_HOSTS = {
+    "open.spotify.com": "spotify",
+    "play.spotify.com": "spotify",
+    "soundcloud.com": "soundcloud",
+    "m.soundcloud.com": "soundcloud",
+    "on.soundcloud.com": "soundcloud",
+    "music.apple.com": "apple_music",
+    "deezer.com": "deezer",
+    "www.deezer.com": "deezer",
+    "deezer.page.link": "deezer",
+}
 VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
 PLAYLIST_ID_RE = re.compile(r"^[A-Za-z0-9_-]{10,64}$")
+OG_TITLE_RE = re.compile(
+    r'<meta[^>]+property=["\']og:title["\'][^>]+content=["\']([^"\']+)["\']',
+    re.IGNORECASE,
+)
+OG_DESC_RE = re.compile(
+    r'<meta[^>]+property=["\']og:description["\'][^>]+content=["\']([^"\']+)["\']',
+    re.IGNORECASE,
+)
+HTML_TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
+
+
+class ExternalPlaylistError(ValueError):
+    """Raised when an external platform playlist/album URL is pasted."""
+
+
+class ExternalTrackNotFoundError(LookupError):
+    """Raised when an external track URL cannot be matched on YouTube."""
+
+    def __init__(self, query: str, platform: str = "external") -> None:
+        self.query = (query or "").strip()
+        self.platform = platform
+        self.youtube_search_url = (
+            f"https://www.youtube.com/results?search_query={quote_plus(self.query)}"
+            if self.query
+            else "https://www.youtube.com/"
+        )
+        super().__init__(f"No YouTube match found for '{self.query}'")
 TIME_TAG_RE = re.compile(r"\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?\]")
 UA = "Lirify v2.0 (https://github.com/Joscart/Lirify)"
 
@@ -75,6 +114,99 @@ def parse_youtube_url(raw: str) -> tuple[str, str]:
         return "playlist", playlist_id
 
     raise ValueError("Provide a valid YouTube song or playlist link")
+
+
+def parse_import_url(raw: str) -> tuple[str, str]:
+    """Return ('track', vid), ('playlist', pid), or ('external_track', url)."""
+    value = (raw or "").strip()
+    try:
+        return parse_youtube_url(value)
+    except ValueError as yt_err:
+        parsed = urlparse(value)
+        if parsed.scheme not in ("http", "https"):
+            raise ValueError("URL must start with https://") from yt_err
+        host = (parsed.netloc or "").lower().split(":")[0]
+        platform = EXTERNAL_HOSTS.get(host)
+        if not platform:
+            raise ValueError(
+                "Provide a valid YouTube, Spotify, SoundCloud, Apple Music, or Deezer song link."
+            ) from yt_err
+        path_lower = (parsed.path or "").lower()
+        if any(seg in path_lower for seg in ("/playlist", "/album", "/sets/", "/artist/")):
+            raise ExternalPlaylistError(
+                "Full playlists are only supported from YouTube; paste an individual song link from Spotify, SoundCloud, Apple Music, or Deezer."
+            ) from yt_err
+        return "external_track", value
+
+
+def _clean_external_title(raw: str) -> str:
+    text = html.unescape(raw or "").strip()
+    text = re.sub(r"\s*[|\-]\s*(Spotify|Apple Music|Deezer|SoundCloud)\s*$", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"\s*-\s*(?:Song|Canción)\s+by\s+", " ", text, flags=re.IGNORECASE)
+    return " ".join(text.split())
+
+
+def _extract_external_query(url: str) -> tuple[str, str]:
+    host = (urlparse(url).netloc or "").lower().split(":")[0]
+    platform = EXTERNAL_HOSTS.get(host, "external")
+    oembed_endpoints = {
+        "spotify": ("https://open.spotify.com/oembed", {"url": url}),
+        "soundcloud": ("https://soundcloud.com/oembed", {"format": "json", "url": url}),
+    }
+    if platform in oembed_endpoints:
+        endpoint, params = oembed_endpoints[platform]
+        try:
+            resp = requests.get(endpoint, params=params, headers={"User-Agent": UA}, timeout=6)
+            if resp.ok:
+                data = resp.json() or {}
+                title = _clean_external_title(str(data.get("title") or ""))
+                author = _clean_external_title(str(data.get("author_name") or ""))
+                query = f"{title} {author}".strip() if author and author.lower() not in title.lower() else title
+                if query:
+                    return platform, query
+        except (requests.RequestException, ValueError):
+            pass
+
+    try:
+        resp = requests.get(url, headers={"User-Agent": UA}, timeout=6)
+        if resp.ok:
+            body = resp.text[:150000]
+            og = OG_TITLE_RE.search(body)
+            title = _clean_external_title(og.group(1) if og else "")
+            if not title:
+                ht = HTML_TITLE_RE.search(body)
+                title = _clean_external_title(ht.group(1) if ht else "")
+            if title:
+                return platform, title
+    except requests.RequestException:
+        pass
+
+    raise ExternalTrackNotFoundError("", platform=platform)
+
+
+def resolve_external_to_youtube(url: str) -> tuple[str, str]:
+    """Resolve an external track URL (Spotify/SoundCloud/Apple/Deezer) to a YouTube video_id."""
+    platform, query = _extract_external_query(url)
+    try:
+        import yt_dlp
+
+        opts = {
+            "quiet": True,
+            "no_warnings": True,
+            "extract_flat": True,
+            "skip_download": True,
+            "socket_timeout": 8,
+        }
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(f"ytsearch1:{query} audio", download=False) or {}
+        entries = info.get("entries") or []
+        if entries:
+            vid = str((entries[0] or {}).get("id") or "").strip()
+            if VIDEO_ID_RE.fullmatch(vid):
+                return vid, query
+    except Exception:
+        pass
+    raise ExternalTrackNotFoundError(query, platform=platform)
 
 
 def check_rate_and_quota(client_ip: str, window_sec: int = 300, max_hits: int = 5) -> None:

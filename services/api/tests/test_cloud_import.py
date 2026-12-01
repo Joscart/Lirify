@@ -98,6 +98,55 @@ class CloudImportUnitTests(unittest.TestCase):
         hits = engine.search("Instrumental Track", 5)["results"]
         self.assertEqual(hits[0]["video_id"], "_m7G72tOZ0U")
 
+    def test_parse_import_url_accepts_external_tracks_and_rejects_external_playlists(self):
+        kind, val = cloud_import.parse_import_url("https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT")
+        self.assertEqual(kind, "external_track")
+        self.assertIn("open.spotify.com/track/", val)
+        with self.assertRaises(ValueError):
+            cloud_import.parse_import_url("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M")
+        with self.assertRaises(ValueError):
+            cloud_import.parse_import_url("https://example.com/song/123")
+
+    def test_resolve_external_to_youtube_returns_video_id(self):
+        class FakeYdl:
+            def __init__(self, opts):
+                pass
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+            def extract_info(self, q, download=False):
+                return {"entries": [{"id": "dQw4w9WgXcQ"}]}
+
+        with patch.object(cloud_import, "_extract_external_query", return_value=("spotify", "Never Gonna Give You Up Rick Astley")), \
+             patch.dict("sys.modules", {"yt_dlp": type("M", (), {"YoutubeDL": FakeYdl})()}):
+            vid, query = cloud_import.resolve_external_to_youtube("https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT")
+        self.assertEqual(vid, "dQw4w9WgXcQ")
+        self.assertIn("Never Gonna Give You Up", query)
+
+    def test_import_route_returns_youtube_search_url_when_external_match_missing(self):
+        from fastapi import HTTPException
+        import indexer_client
+
+        router = player_api.build_router(
+            lambda: {"songs": [], "ids": [], "by_id": {}},
+            lambda q, limit=20, mode="auto": {"results": []},
+            lambda vid, limit=10, mode="auto": {"recommendations": []},
+        )
+        endpoint = next(
+            r.endpoint for r in router.routes if getattr(r, "path", "") == "/api/player/import"
+        )
+        with patch.object(
+            cloud_import,
+            "resolve_external_to_youtube",
+            side_effect=cloud_import.ExternalTrackNotFoundError("Rare Song Artist", platform="spotify"),
+        ), patch.object(indexer_client, "queue_playlist"):
+            with self.assertRaises(HTTPException) as ctx:
+                endpoint(player_api.ImportIn(url="https://open.spotify.com/track/abc123"))
+        self.assertEqual(ctx.exception.status_code, 404)
+        self.assertEqual(ctx.exception.detail["code"], "youtube_match_not_found")
+        self.assertIn("youtube.com/results?search_query=", ctx.exception.detail["youtube_search_url"])
+
 
 class LocalIndexerSingleTrackUrlTests(unittest.TestCase):
     def test_ingest_validar_url_playlist_accepts_single_video(self):

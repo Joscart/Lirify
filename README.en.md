@@ -18,7 +18,7 @@
 
 **UPSpotify** is a web-based music information retrieval and recommendation platform centered on multilingual lyrical content, developed for the **Computer Science Engineering** program at **Universidad Politécnica Salesiana (UPS)** (Ecuador).
 
-It enables searching songs via literal lyric fragments, semantic paraphrases, cross-lingual queries, or voice dictation (Web Speech API + Whisper), returning a **Top 10** ranked by cosine similarity, highlighted lyric snippets, **3 strictly disjoint recommendations** per result, and gapless persistent YouTube playback with karaoke-synced lyrics (featuring per-song editable sync offsets). It also supports importing individual YouTube tracks even when no public lyrics exist (`metadata_only`).
+It enables searching songs via literal lyric fragments, semantic paraphrases, cross-lingual queries, or voice dictation (Web Speech API + Whisper), returning a **Top 10** ranked by cosine similarity, highlighted lyric snippets, **3 strictly disjoint recommendations** per result, and gapless persistent YouTube playback with karaoke-synced lyrics (featuring per-song editable sync offsets). It also supports importing individual tracks from **YouTube, YouTube Music, Spotify, SoundCloud, Apple Music, and Deezer** (resolving external track URLs to YouTube with a direct YouTube search fallback if no automatic match is found), even when no public lyrics exist (`metadata_only`).
 
 ---
 
@@ -190,7 +190,7 @@ UPSpotify provides a **real-time selectable dual engine** (`mode=auto|llm|tfidf`
 | `GET /api/player/bootstrap` | `web` / `api` | Initial catalog, auto-generated language/artist playlists, and library stats. |
 | `GET /api/player/course-search?q=...&mode=auto\|llm\|tfidf` | `web` / `api` | Main search endpoint: Top 10, highlighted snippets, similarity breakdown, and 3 disjoint recommendations. |
 | `GET /api/player/track/{video_id}/lyrics` | `web` / `api` | Line-by-line synced LRC lyrics (with on-demand enrichment). |
-| `POST /api/player/import` | `web` / `api` | Imports a single YouTube / YouTube Music track (even without public lyrics as `metadata_only`) or queues playlists on the local indexer. |
+| `POST /api/player/import` | `web` / `api` | Imports a single track from YouTube, YouTube Music, Spotify, SoundCloud, Apple Music, or Deezer (even without public lyrics as `metadata_only`), returning a direct YouTube search fallback if no automatic match is found; queues YouTube playlists on the local indexer. |
 | `POST /api/player/transcribe` | `web` / `api` | Transcribes an audio clip (up to 5 MB) via Cloudflare Workers AI Whisper. |
 | `gRPC Search / Recommend / GetTrack / MatrixPreview` | `api:50051` | High-performance gRPC contract shared by `astro-webui` and `go-webui`. |
 

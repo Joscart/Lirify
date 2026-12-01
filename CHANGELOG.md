@@ -7,9 +7,12 @@ All notable changes on branch `feat/v2-production-polish` compared to `main` (`b
 ### Added
 - **Sparse TF-IDF Cosine Engine (`services/api/app/tfidf_engine.py`):** In-memory sublinear TF-IDF inverted index with L2 normalization enabling real-time classical vector-space search and recommendations (`mode=tfidf`) alongside Qwen3 LLM embeddings (`mode=llm|auto`).
 - **Safe Single-Track Cloud Import & Whisper Transcription (`services/api/app/cloud_import.py`):**
-  - Supports individual YouTube / YouTube Music song URLs (`watch?v=`, `youtu.be/`) in addition to playlists (`services/local-indexer/ingest.py` & `/api/player/import`).
+  - Supports individual song URLs from **YouTube, YouTube Music, Spotify, SoundCloud, Apple Music, and Deezer** (resolving external metadata via `oEmbed`/HTML and `yt-dlp ytsearch1` to a YouTube `videoId`, with a structured `youtube_match_not_found` `404` fallback and direct YouTube search button in the UI), plus playlists on the local indexer (`services/local-indexer/ingest.py`).
+  - Allows importing tracks without public lyrics (`metadata_only` backend), indexing title and artist tokens in TF-IDF and embeddings.
   - Anti-abuse protection: instant $O(1)$ deduplication, `Semaphore(2)`, per-IP sliding-window rate limiting, configurable `MAX_CLOUD_IMPORTS_PER_DAY`, and optional Cloudflare Turnstile verification.
   - Added `POST /api/player/transcribe` backed by Cloudflare Workers AI (`@cf/openai/whisper`) as a universal fallback for speech/audio-clip search.
+- **Persistent Player & Per-Song Lyric Sync (`services/web/src/lib/player.ts`, `lyrics.ts`):** Gapless YouTube IFrame playback when minimizing/expanding the player, per-song lyric timing offsets stored in `localStorage` (`lirify.lyrics.offsets.v2`, range `[-120, 120]` s), and direct numeric offset input alongside `−`/`+` controls.
+- **Tooling & Full CI (`pyproject.toml`, `services/web/pnpm-lock.yaml`, `.github/workflows/quality.yml`):** Migrated Python services (`api` and `local-indexer`) to `uv` + `pyproject.toml`, migrated `services/web` to `pnpm@10.28.2`, and expanded GitHub Actions CI to 5 jobs (`api` with `uv`, `go-ui`, `proto`, `browser` with `pnpm` + Playwright, and `docker` buildx).
 - **Retrieval Benchmark (`scripts/eval_retrieval.py`):** Reproducible Precision@10, Recall@10, MRR, and NDCG@10 evaluation with 95% bootstrap confidence intervals.
 - **Security & Observability (`services/web/src/middleware.ts`, `services/api/app/main.py`):**
   - Security headers (`Strict-Transport-Security`, `Content-Security-Policy`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`).

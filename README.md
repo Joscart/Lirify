@@ -18,7 +18,7 @@
 
 **UPSpotify** es una plataforma web de recuperación de información y recomendación musical centrada en el contenido lírico multilingüe, desarrollada para la carrera de **Ingeniería en Ciencias de la Computación** de la **Universidad Politécnica Salesiana (UPS)** (Ecuador).
 
-Permite buscar canciones mediante fragmentos literales de letra, paráfrasis semánticas, consultas bilingües o dictado por voz (Web Speech API + Whisper), devolviendo un **Top 10** ordenado por similitud coseno, fragmentos líricos resaltados, **3 recomendaciones estrictamente disjuntas** por cada resultado y reproducción integrada en YouTube sin cortes con letras karaoke sincronizadas (con desfase editable por canción). Además, soporta importar pistas individuales desde YouTube aunque no cuenten con letra pública (`metadata_only`).
+Permite buscar canciones mediante fragmentos literales de letra, paráfrasis semánticas, consultas bilingües o dictado por voz (Web Speech API + Whisper), devolviendo un **Top 10** ordenado por similitud coseno, fragmentos líricos resaltados, **3 recomendaciones estrictamente disjuntas** por cada resultado y reproducción integrada en YouTube sin cortes con letras karaoke sincronizadas (con desfase editable por canción). Además, permite importar pistas individuales desde **YouTube, YouTube Music, Spotify, SoundCloud, Apple Music y Deezer** (resolviendo enlaces externos a YouTube con respaldo directo de búsqueda si no hay coincidencia automática), incluso cuando no cuentan con letra pública (`metadata_only`).
 
 ---
 
@@ -190,7 +190,7 @@ El repositorio incluye una prueba reproducible de corrección y latencia en [`sc
 | `GET /api/player/bootstrap` | `web` / `api` | Catálogo inicial, listas generadas por idioma/artista y métricas de biblioteca. |
 | `GET /api/player/course-search?q=...&mode=auto\|llm\|tfidf` | `web` / `api` | Búsqueda principal: Top 10, fragmentos resaltados, desglose de similitud y 3 recomendaciones disjuntas. |
 | `GET /api/player/track/{video_id}/lyrics` | `web` / `api` | Letras sincronizadas LRC línea por línea (o enriquecimiento bajo demanda). |
-| `POST /api/player/import` | `web` / `api` | Importa una canción individual de YouTube / YouTube Music (incluso sin letra pública como `metadata_only`) o encola una lista si el indexador local está conectado. |
+| `POST /api/player/import` | `web` / `api` | Importa una canción individual desde YouTube, YouTube Music, Spotify, SoundCloud, Apple Music o Deezer (incluso sin letra pública como `metadata_only`), o devuelve búsqueda directa en YouTube si no hay coincidencia automática; encola playlists de YouTube en el indexador local. |
 | `POST /api/player/transcribe` | `web` / `api` | Transcribe un clip de audio (hasta 5 MB) mediante Cloudflare Workers AI Whisper. |
 | `gRPC Search / Recommend / GetTrack / MatrixPreview` | `api:50051` | Contrato de alto rendimiento compartido por `astro-webui` y `go-webui`. |
 

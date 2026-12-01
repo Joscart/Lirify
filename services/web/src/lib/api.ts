@@ -27,9 +27,11 @@ export const MEDIA_BASE = API_BASE ? `${API_BASE}/api/player` : "/api/player";
 
 export class ApiError extends Error {
   status: number;
-  constructor(message: string, status = 0) {
+  detail?: Record<string, unknown>;
+  constructor(message: string, status = 0, detail?: Record<string, unknown>) {
     super(message);
     this.status = status;
+    this.detail = detail;
   }
 }
 
@@ -46,14 +48,20 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     throw new ApiError("The UPSpotify API is unreachable.", 0);
   }
   if (!response.ok) {
-    let detail = response.statusText;
+    let detailText = response.statusText;
+    let detailObj: Record<string, unknown> | undefined;
     try {
       const body = await response.json();
-      detail = body.detail || detail;
+      if (body && typeof body.detail === "object" && body.detail !== null) {
+        detailObj = body.detail as Record<string, unknown>;
+        detailText = String(detailObj.message || detailText);
+      } else if (body?.detail) {
+        detailText = String(body.detail);
+      }
     } catch {
       /* plain text body */
     }
-    throw new ApiError(String(detail), response.status);
+    throw new ApiError(detailText, response.status, detailObj);
   }
   return response.json() as Promise<T>;
 }

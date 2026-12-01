@@ -942,9 +942,29 @@ def build_router(
         import cloud_import
 
         try:
-            kind, target_id = cloud_import.parse_youtube_url(url)
+            kind, target_id = cloud_import.parse_import_url(url)
+        except cloud_import.ExternalPlaylistError as exc:
+            raise HTTPException(400, str(exc)) from exc
         except ValueError:
             kind, target_id = "", ""
+
+        if kind == "external_track":
+            if not cloud_import.enabled():
+                raise HTTPException(503, "Single-track cloud import is disabled")
+            try:
+                target_id, _resolved_query = cloud_import.resolve_external_to_youtube(url)
+            except cloud_import.ExternalTrackNotFoundError as exc:
+                raise HTTPException(
+                    404,
+                    {
+                        "code": "youtube_match_not_found",
+                        "message": f"No encontramos '{exc.query}' automáticamente en YouTube." if exc.query else "No encontramos esta canción automáticamente en YouTube.",
+                        "query": exc.query,
+                        "platform": exc.platform,
+                        "youtube_search_url": exc.youtube_search_url,
+                    },
+                ) from exc
+            kind = "track"
 
         if kind == "track":
             existing = song_by_id(target_id)

@@ -716,11 +716,11 @@ function renderImport(root: HTMLElement, token: number): void {
   section.className = "import-view";
   section.innerHTML = `<div class="page-head"><div>
     <h1>${text("Agregar canciones", "Add songs")}</h1>
-    <p>${text("Pega el enlace de una canción individual o de una lista pública/no listada de YouTube o YouTube Music.", "Paste a single song link or a public/unlisted YouTube or YouTube Music playlist.")}</p>
+    <p>${text("Pega el enlace de una canción (YouTube, YouTube Music, Spotify, SoundCloud, Apple Music o Deezer) o de una playlist de YouTube.", "Paste a song link (YouTube, YouTube Music, Spotify, SoundCloud, Apple Music, or Deezer) or a YouTube playlist.")}</p>
     </div></div>
     <form class="import-form">
       <label for="playlist-url">${text("Enlace de canción o playlist", "Song or playlist link")}</label>
-      <div class="course-form"><input id="playlist-url" type="url" required placeholder="https://music.youtube.com/watch?v=…  |  ?list=…" />
+      <div class="course-form"><input id="playlist-url" type="url" required placeholder="https://open.spotify.com/track/…  |  https://music.youtube.com/watch?v=…" />
       <button class="btn btn-primary" type="submit">${iconMarkup("plus", "", 18)} ${text("Importar", "Import")}</button></div>
       <p class="muted">${text("Si la canción ya está indexada, la detectamos al instante sin consumo extra. Las playlists completas se procesan en el indexador local.", "Already-indexed songs are detected immediately. Full playlists are processed by the local indexer.")}</p>
     </form>
@@ -812,8 +812,23 @@ function renderImport(root: HTMLElement, token: number): void {
       }
     } catch (error) {
       if (token !== renderToken) return;
-      if (error instanceof ApiError && error.status === 404) {
-        show(text("No se encontró la letra de esta canción en los proveedores públicos.", "No lyrics were found for this song in public providers."));
+      if (error instanceof ApiError && error.status === 404 && error.detail?.code === "youtube_match_not_found") {
+        const searchUrl = String(error.detail.youtube_search_url || "https://www.youtube.com/");
+        show(text(
+          "No encontramos esta canción automáticamente en YouTube. ¿Quieres buscarla en YouTube y pegar el enlace aquí?",
+          "We couldn't find this song automatically on YouTube. Want to search it on YouTube and paste the link here?",
+        ));
+        const link = document.createElement("a");
+        link.className = "btn btn-outline";
+        link.href = searchUrl;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.textContent = text("Buscar en YouTube ↗", "Search on YouTube ↗");
+        actions.replaceChildren(link);
+      } else if (error instanceof ApiError && error.status === 400) {
+        show(error.message || text("Enlace no válido.", "Invalid link."));
+      } else if (error instanceof ApiError && error.status === 404) {
+        show(text("No se encontró esta canción.", "Could not find this song."));
       } else if (error instanceof ApiError && error.status === 503) {
         show(text("Las listas completas se procesan en el indexador local; en la web puedes importar enlaces de canciones individuales.", "Full playlists run on the local indexer; on the web you can import individual song links."));
       } else if (error instanceof ApiError && error.status === 429) {
