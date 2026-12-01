@@ -103,6 +103,11 @@ class TfidfEngine:
                 if not _META_TAG_RE.match(line.strip())
             ]
             tokens = tokenize("\n".join(lyrics_lines), drop_stopwords=True)
+            if not tokens:
+                tokens = tokenize(
+                    f"{song.get('track') or song.get('title') or ''} {song.get('artist') or ''}",
+                    drop_stopwords=False,
+                )
             counts = Counter(tokens)
             doc_tfs.append(counts)
             for term in counts:

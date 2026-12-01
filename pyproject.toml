@@ -1,0 +1,19 @@
+[project]
+name = "upspotify"
+version = "2.0.0"
+description = "UPSpotify — Multilingual lyrics search & music recommendation engine."
+requires-python = ">=3.11,<3.13"
+
+[tool.uv.workspace]
+members = [
+  "services/api",
+  "services/local-indexer",
+]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+
+[tool.pytest.ini_options]
+pythonpath = ["services/api/app"]
+testpaths = ["services/api/tests"]

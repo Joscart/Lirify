@@ -316,19 +316,18 @@ def import_single_track(video_id: str, client_ip: str = "", turnstile_token: str
 
         raw_title, track, artist = _fetch_noembed(video_id)
         lyrics, backend = _fetch_lyrics_http(track, artist, video_id)
-        if not lyrics:
-            raise LookupError("No lyrics found for this track yet")
-
-        plain = TIME_TAG_RE.sub("", lyrics).strip()[:6000]
+        plain = TIME_TAG_RE.sub("", lyrics).strip()[:6000] if lyrics else ""
+        embed_text = plain or lyrics or f"{track} {artist}".strip() or raw_title
         try:
-            vector = api_main._embed_query_cloudflare(plain or lyrics)
+            vector = api_main._embed_query_cloudflare(embed_text) if embed_text else None
         except Exception:
             vector = None
         if not vector and os.environ.get("REQUIRE_CLOUD_EMBEDDING") == "1":
             raise RuntimeError("Could not compute embedding for lyrics")
 
         now = datetime.now(timezone.utc)
-        lang = _guess_language(plain or lyrics)
+        lang = _guess_language(embed_text)
+        resolved_backend = backend or ("metadata_only" if not lyrics else "cloud")
         doc = {
             "videoId": video_id,
             "title": track,
@@ -336,12 +335,21 @@ def import_single_track(video_id: str, client_ip: str = "", turnstile_token: str
             "artist": artist,
             "language": lang,
             "lyrics": lyrics,
-            "backend": backend or "cloud",
+            "backend": resolved_backend,
             "schemaVersion": 1,
             "updatedAt": now,
         }
         if api_main.STORE.backend == "memory":
-            api_main.STORE.songs_upsert([doc])
+            api_main.STORE._songs[video_id] = {
+                "video_id": video_id,
+                "track": track,
+                "title": raw_title or track,
+                "artist": artist,
+                "language": lang,
+                "lyrics": lyrics,
+                "backend": resolved_backend,
+                "duration": None,
+            }
         else:
             from pymongo import UpdateOne
 
@@ -385,7 +393,7 @@ def import_single_track(video_id: str, client_ip: str = "", turnstile_token: str
             "artist": artist,
             "language": lang,
             "lyrics": lyrics,
-            "backend": backend or "cloud",
+            "backend": resolved_backend,
         }
     finally:
         _SEMAPHORE.release()

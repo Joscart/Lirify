@@ -177,8 +177,11 @@ _EXTRA_SONG_CACHE = 512
 
 
 def _song_like(row: dict[str, Any]) -> dict[str, Any] | None:
+    backend = (row.get("backend") or "").strip().lower()
+    if backend == "instrumental":
+        return None
     letra = (row.get("lyrics") or "").strip()
-    if not letra or row.get("backend") == "instrumental":
+    if not letra and backend != "metadata_only":
         return None
     return {
         "video_id": row.get("video_id", ""),

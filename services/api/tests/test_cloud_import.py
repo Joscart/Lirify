@@ -78,6 +78,26 @@ class CloudImportUnitTests(unittest.TestCase):
         with self.assertRaises(PermissionError):
             cloud_import.check_rate_and_quota("1.2.3.4", window_sec=300, max_hits=5)
 
+    def test_import_without_lyrics_persists_metadata_only(self):
+        import main as api_main
+        from tfidf_engine import TfidfEngine
+
+        cloud_import._IP_HITS.clear()
+        with patch.object(cloud_import, "_fetch_noembed", return_value=("Instrumental Track - Artist", "Instrumental Track", "Artist")), \
+             patch.object(cloud_import, "_fetch_lyrics_http", return_value=("", "")), \
+             patch.object(api_main, "_embed_query_cloudflare", return_value=None), \
+             patch.object(api_main, "load_state", return_value=None):
+            res = cloud_import.import_single_track("_m7G72tOZ0U", client_ip="127.0.0.1")
+
+        self.assertEqual(res["video_id"], "_m7G72tOZ0U")
+        self.assertEqual(res["backend"], "metadata_only")
+        self.assertEqual(res["lyrics"], "")
+        song = api_main._song_like(res)
+        self.assertIsNotNone(song)
+        engine = TfidfEngine([song])
+        hits = engine.search("Instrumental Track", 5)["results"]
+        self.assertEqual(hits[0]["video_id"], "_m7G72tOZ0U")
+
 
 class LocalIndexerSingleTrackUrlTests(unittest.TestCase):
     def test_ingest_validar_url_playlist_accepts_single_video(self):

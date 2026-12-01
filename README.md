@@ -1,12 +1,82 @@
 🌐 **Español** | [English](README.en.md)
 
-# UPSpotify — Buscador y Recomendador Musical Inteligente por Letras
+# 🎵 UPSpotify — Buscador y Recomendador Musical Inteligente por Letras
 
-**UPSpotify** es una plataforma web de recuperación de información y recomendación musical centrada en el contenido lírico multilingüe. Permite buscar canciones mediante fragmentos de letra, descripciones semánticas, consultas translingües o dictado por voz, devolviendo un **Top 10** ordenado por similitud coseno, fragmentos líricos resaltados, **3 recomendaciones estrictamente disjuntas** por cada resultado y reproducción integrada con letras karaoke sincronizadas.
+[![Astro](https://img.shields.io/badge/Astro-4.16%2B-BC52EE?style=for-the-badge&logo=astro&logoColor=white)](https://astro.build/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
+[![uv](https://img.shields.io/badge/uv-Workspace-DE5FE9?style=for-the-badge&logo=uv&logoColor=white)](https://docs.astral.sh/uv/)
+[![pnpm](https://img.shields.io/badge/pnpm-10.28-F69220?style=for-the-badge&logo=pnpm&logoColor=white)](https://pnpm.io/)
+[![Qdrant](https://img.shields.io/badge/Qdrant-1024d%20HNSW-DC244C?style=for-the-badge)](https://qdrant.tech/)
+[![MongoDB Atlas](https://img.shields.io/badge/MongoDB-Atlas-47A248?style=for-the-badge&logo=mongodb&logoColor=white)](https://www.mongodb.com/)
+[![LaTeX](https://img.shields.io/badge/LaTeX-Springer%20LNCS-008080?style=for-the-badge&logo=latex&logoColor=white)](informe/informe.pdf)
+![Licencia](https://img.shields.io/badge/Licencia-Acad%C3%A9mica%20UPS-blue?style=for-the-badge)
 
 ---
 
-## Tabla de Contenidos
+## 📌 Descripción General
+
+**UPSpotify** es una plataforma web de recuperación de información y recomendación musical centrada en el contenido lírico multilingüe, desarrollada para la carrera de **Ingeniería en Ciencias de la Computación** de la **Universidad Politécnica Salesiana (UPS)** (Ecuador).
+
+Permite buscar canciones mediante fragmentos literales de letra, paráfrasis semánticas, consultas bilingües o dictado por voz (Web Speech API + Whisper), devolviendo un **Top 10** ordenado por similitud coseno, fragmentos líricos resaltados, **3 recomendaciones estrictamente disjuntas** por cada resultado y reproducción integrada en YouTube sin cortes con letras karaoke sincronizadas (con desfase editable por canción). Además, soporta importar pistas individuales desde YouTube aunque no cuenten con letra pública (`metadata_only`).
+
+---
+
+## 📄 Artículo Científico y Demo en Vivo
+
+* 🌐 **[Abrir UPSpotify en Producción](https://upspotify-grupo935.joscart.win)**
+* 📥 **[Descargar Informe Científico — Springer LNCS v2.25 (PDF)](informe/informe.pdf)**
+* 📝 **[Código Fuente LaTeX del Informe](informe/informe.tex)**
+
+---
+
+## 🎯 Objetivos
+
+### Objetivo General
+Diseñar e implementar un motor de recuperación y recomendación musical basado en letras multilingües, combinando el modelo vectorial clásico TF–IDF con representaciones densas de modelos de lenguaje en una arquitectura desacoplada de baja latencia.
+
+### Objetivos Específicos
+1. **Construcción de catálogo multilingüe**: Ingestar pistas de YouTube y nueve proveedores externos de letras con limpieza LRC, detección de idioma por línea y caché SQLite SHA-256 resistente a fallos de VRAM.
+2. **Motor dual seleccionable**: Implementar en paralelo un índice TF–IDF disperso en RAM ($\approx 15\text{ MiB}$) y búsqueda semántica con `Qwen3-Embedding-0.6B` (1024 dimensiones) y fusión asimétrica de instrucciones en Qdrant Cloud.
+3. **Recomendaciones disjuntas y experiencia de usuario**: Garantizar 3 recomendaciones disjuntas del *Top 10* por resultado, reproductor YouTube persistente sin cortes al minimizar, ajuste de sincronización por canción y entrada numérica directa.
+4. **Calidad e integración continua**: Automatizar pruebas unitarias Python, compilación `pnpm` + Playwright E2E, compilación Go y verificación de imágenes Docker (`uv` + `pnpm`) mediante GitHub Actions.
+
+---
+
+## 📂 Estructura del Repositorio
+
+```text
+Lirify/
+├── .github/workflows/
+│   ├── quality.yml               # CI completo: uv (API/Indexer), Go UI, pnpm/Playwright y Docker
+│   └── deploy.yml                # Despliegue automático a Google Cloud Run
+├── docs/
+│   ├── screenshots/              # Capturas reales de la interfaz (búsqueda, reproductor, importación)
+│   ├── ARCHITECTURE.md           # Detalles de arquitectura y esquema de datos
+│   ├── DEPLOYMENT.md             # Guía de despliegue en GCP + Terraform
+│   └── DOMAIN_MIGRATION.md       # Guía paso a paso de migración de dominio
+├── informe/
+│   ├── figures/                  # Diagramas TikZ/PGFPlots vectoriales (fig01..fig05)
+│   ├── informe.tex               # Artículo científico en plantilla oficial Springer LNCS v2.25
+│   ├── informe.pdf               # Documento compilado (12 páginas)
+│   └── referencias.bib           # Bibliografía verificada
+├── infra/                        # Infraestructura como código (Terraform para Cloud Run)
+├── proto/lirify.proto            # Contrato gRPC compartido entre servicios
+├── scripts/
+│   └── eval_retrieval.py         # Benchmark reproducible TF-IDF + inspección --from-mongo
+├── services/
+│   ├── api/                      # Backend FastAPI + gRPC + Caddy h2c (gestionado con uv)
+│   ├── web/                      # Frontend Astro SSR + TypeScript (gestionado con pnpm)
+│   ├── go-ui/                    # Panel operativo en Go 1.22 + gRPC
+│   └── local-indexer/            # Ingesta local GPU/CPU + Qwen3 + Mongo/Qdrant (uv)
+├── pyproject.toml                # Workspace uv, configuración Ruff y Pytest
+├── docker-compose.yml            # Orquestación local completa
+└── README.md
+```
+
+---
+
+## 📑 Tabla de Contenidos
 
 1. [Arquitectura del Sistema](#arquitectura-del-sistema)
 2. [Capturas de la Interfaz](#capturas-de-la-interfaz)
@@ -15,8 +85,9 @@
 5. [Referencia de API REST y gRPC](#referencia-de-api-rest-y-grpc)
 6. [Variables de Entorno](#variables-de-entorno)
 7. [Inicio Rápido con Docker Desktop](#inicio-rápido-con-docker-desktop)
-8. [Indexación Local (GPU / CPU)](#indexación-local-gpu--cpu)
-9. [Documentación, Informe y Autores](#documentación-informe-y-autores)
+8. [Desarrollo Local con uv y pnpm](#desarrollo-local-con-uv-y-pnpm)
+9. [Verificación, CI y Pruebas Automatizadas](#verificación-ci-y-pruebas-automatizadas)
+10. [Autores y Licencia](#autores-y-licencia)
 
 ---
 
@@ -57,10 +128,10 @@ flowchart LR
 
 | Servicio | Tecnología | Puerto local | Responsabilidad |
 | --- | --- | --- | --- |
-| `astro-webui` | Astro SSR + TypeScript | `4321` | Interfaz web UPSpotify (*Salesian Night & Vinyl Gold*), i18n ES/EN en vivo, dictado por voz, proxy SSR seguro y reproductor YouTube IFrame persistente. |
-| `python-backend` | FastAPI + gRPC + Caddy h2c | `8000` / `50051` | Índice TF-IDF disperso en RAM (`tfidf_engine.py`), búsqueda semántica Qwen3, `/api/player/course-search`, importación segura de pistas e inferencia Whisper. |
+| `astro-webui` | Astro SSR + TypeScript (`pnpm`) | `4321` | Interfaz web UPSpotify (*Salesian Night & Vinyl Gold*), i18n ES/EN en vivo, dictado por voz, reproductor YouTube IFrame persistente sin cortes y desfase de letra por canción editable manualmente. |
+| `python-backend` | FastAPI + gRPC + Caddy h2c (`uv`) | `8000` / `50051` | Índice TF-IDF disperso en RAM (`tfidf_engine.py`), búsqueda semántica Qwen3, `/api/player/course-search`, importación segura (con o sin letra pública) e inferencia Whisper. |
 | `go-webui` | Go 1.22 + gRPC | `8080` / `8090` | Panel operativo de solo lectura en producción (`8080`) o control de trabajos en el indexador local (`8090`). |
-| `local-indexer` | Python + PyTorch CUDA + `yt-dlp` | `8082` / `50052` | Extracción de YouTube y 9 proveedores de letras, NLP en 11 idiomas (Snowball + *lingua*), embeddings Qwen3 en `fp16` y publicación por lotes de 200 pistas. |
+| `local-indexer` | Python + PyTorch CUDA + `yt-dlp` (`uv`) | `8082` / `50052` | Extracción de YouTube y 9 proveedores de letras, NLP en 11 idiomas (Snowball + *lingua*), embeddings Qwen3 en `fp16` y publicación por lotes de 200 pistas. |
 
 ---
 
@@ -69,7 +140,7 @@ flowchart LR
 ### 1. Búsqueda por letra (Top 10, fragmentos y selector TF-IDF / LLM)
 ![Búsqueda por letra en UPSpotify](docs/screenshots/search-tfidf.png)
 
-### 2. Reproductor persistente con letras karaoke sincronizadas
+### 2. Reproductor persistente con letras karaoke sincronizadas y ajuste por canción
 ![Reproductor y letra sincronizada en UPSpotify](docs/screenshots/player-lyrics.png)
 
 ### 3. Importación de canciones individuales y listas de YouTube / YouTube Music
@@ -82,7 +153,7 @@ flowchart LR
 UPSpotify implementa un **motor dual seleccionable** (`mode=auto|llm|tfidf`) desde la interfaz web:
 
 1. **Modelo Vectorial Clásico TF-IDF Disperso (`services/api/app/tfidf_engine.py`):**
-   - Plegado de acentos NFKD, limpieza de marcas temporales LRC `[mm:ss.xx]` y filtrado de palabras vacías en español e inglés.
+   - Plegado de acentos NFKD, limpieza de marcas temporales LRC `[mm:ss.xx]` y filtrado de palabras vacías en español e inglés (con respaldo automático a título y artista para pistas importadas sin letra).
    - Ponderación sublineal e inversa documental suavizada con normalización $L_2$:
      $$w_{t,d} = \big(1 + \log_{10} f_{t,d}\big) \cdot \left(\log_{10}\frac{N+1}{\mathrm{df}_t + 1} + 1\right), \qquad \cos(\mathbf{q}, \mathbf{d}) = \frac{\mathbf{q}\cdot\mathbf{d}}{\|\mathbf{q}\|_2 \|\mathbf{d}\|_2}$$
    - Ocupa $\approx 15\text{ MiB}$ en RAM para $7\,651$ canciones sin dependencias externas de ML.
@@ -97,14 +168,14 @@ UPSpotify implementa un **motor dual seleccionable** (`mode=auto|llm|tfidf`) des
 
 ## Resultados Experimentales y Benchmark
 
-El repositorio incluye un benchmark reproducible en [`scripts/eval_retrieval.py`](scripts/eval_retrieval.py) sobre un corpus controlado de **40 canciones en 5 idiomas** (español, inglés, coreano, francés y portugués) y **35 consultas anotadas**:
+El repositorio incluye una prueba reproducible de corrección y latencia en [`scripts/eval_retrieval.py`](scripts/eval_retrieval.py) sobre un conjunto controlado de **40 pistas en 5 idiomas** (español, inglés, coreano, francés y portugués) y **35 consultas anotadas** (además de `--from-mongo` para inspeccionar directamente el catálogo en Atlas):
 
 | Categoría ($n$) | Hit@1 | Hit@10 | MRR@10 [IC 95 %] | NDCG@10 [IC 95 %] | Latencia $p_{50}$ | Latencia $p_{95}$ |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Literal / parcial (20) | 1,0000 | 1,0000 | 1,0000 [1,00; 1,00] | 1,0000 [1,00; 1,00] | 0,022 ms | 0,029 ms |
-| Título / artista (10) | 1,0000 | 1,0000 | 1,0000 [1,00; 1,00] | 1,0000 [1,00; 1,00] | 0,019 ms | 0,029 ms |
-| Translingüe (5) | 0,2000 | 0,2000 | 0,2000 [0,00; 0,60] | 0,1226 [0,00; 0,37] | 0,025 ms | 0,039 ms |
-| **Global TF-IDF (35)** | **0,8857** | **0,8857** | **0,8857 [0,77; 0,97]** | **0,8747 [0,75; 0,97]** | **0,022 ms** | **0,030 ms** |
+| Literal / parcial (20) | 1,0000 | 1,0000 | 1,0000 [1,00; 1,00] | 1,0000 [1,00; 1,00] | 0,022 ms | 0,032 ms |
+| Título / artista (10) | 1,0000 | 1,0000 | 1,0000 [1,00; 1,00] | 1,0000 [1,00; 1,00] | 0,019 ms | 0,028 ms |
+| Paráfrasis (5) | 0,2000 | 0,2000 | 0,2000 [0,00; 0,60] | 0,1226 [0,00; 0,37] | 0,026 ms | 0,036 ms |
+| **Global TF-IDF (35)** | **0,8857** | **0,8857** | **0,8857 [0,77; 0,97]** | **0,8747 [0,75; 0,97]** | **0,022 ms** | **0,031 ms** |
 
 - **Qwen3-Embedding-0.6B (catálogo vivo de 7 651 pistas):** la fusión de instrucciones asimétricas elevó el $\mathrm{MRR}$ de `0,29` a `0,79` y redujo el rango medio de `11,71` a `3,29`.
 - **Indexación GPU (RTX 2050, 4 GiB VRAM):** `5,90 canciones/s` en frío (`1,67 GiB` de VRAM pico) y publicación continua de `4 943` canciones en 27 lotes de 200 pistas.
@@ -119,7 +190,7 @@ El repositorio incluye un benchmark reproducible en [`scripts/eval_retrieval.py`
 | `GET /api/player/bootstrap` | `web` / `api` | Catálogo inicial, listas generadas por idioma/artista y métricas de biblioteca. |
 | `GET /api/player/course-search?q=...&mode=auto\|llm\|tfidf` | `web` / `api` | Búsqueda principal: Top 10, fragmentos resaltados, desglose de similitud y 3 recomendaciones disjuntas. |
 | `GET /api/player/track/{video_id}/lyrics` | `web` / `api` | Letras sincronizadas LRC línea por línea (o enriquecimiento bajo demanda). |
-| `POST /api/player/import` | `web` / `api` | Importa una canción individual de YouTube / YouTube Music (o encola una lista si el indexador local está conectado). |
+| `POST /api/player/import` | `web` / `api` | Importa una canción individual de YouTube / YouTube Music (incluso sin letra pública como `metadata_only`) o encola una lista si el indexador local está conectado. |
 | `POST /api/player/transcribe` | `web` / `api` | Transcribe un clip de audio (hasta 5 MB) mediante Cloudflare Workers AI Whisper. |
 | `gRPC Search / Recommend / GetTrack / MatrixPreview` | `api:50051` | Contrato de alto rendimiento compartido por `astro-webui` y `go-webui`. |
 
@@ -154,7 +225,12 @@ Copia `.env.example` a `.env` y ajusta según tu entorno:
    # O conectado directamente a MongoDB Atlas + Qdrant Cloud:
    docker compose up -d --build
    ```
-3. **Accede a los servicios:**
+3. **Indexación local opcional (GPU / CPU):**
+   ```bash
+   docker compose --profile indexer up -d --build   # CPU
+   docker compose --profile gpu up -d --build       # GPU NVIDIA (CUDA)
+   ```
+4. **Accede a los servicios:**
    - **Reproductor Web UPSpotify:** `http://localhost:4321`
    - **Panel Operativo Go:** `http://localhost:8080`
    - **Documentación Swagger API:** `http://localhost:8000/docs`
@@ -162,38 +238,52 @@ Copia `.env.example` a `.env` y ajusta según tu entorno:
 
 ---
 
-## Indexación Local (GPU / CPU)
+## Desarrollo Local con `uv` y `pnpm`
 
 ```bash
-docker compose --profile indexer up -d --build   # CPU
-docker compose --profile gpu up -d --build       # GPU NVIDIA (CUDA)
+# Python (workspace uv con pyproject.toml en raíz, api y local-indexer)
+uv sync --all-packages
+uv run pytest
+
+# Frontend web (Astro SSR con pnpm)
+cd services/web
+pnpm install --frozen-lockfile
+pnpm run dev      # http://localhost:4321
+pnpm run build    # compilación de producción
 ```
-Panel local de control y progreso de lotes: `http://localhost:8090`.
 
 ---
 
-## Verificación y Pruebas Automatizadas
+## Verificación, CI y Pruebas Automatizadas
+
+El workflow [`.github/workflows/quality.yml`](.github/workflows/quality.yml) valida en cada `push` y `pull_request` cinco trabajos independientes (`api` con `uv`, `go-ui`, `proto`, `browser` con `pnpm` + Playwright Chromium y `docker` buildx para `api`, `web` y `go-ui`).
 
 ```bash
 python3 -m py_compile services/api/app/*.py services/local-indexer/*.py scripts/eval_retrieval.py
 PYTHONPATH=services/api/app python3 -m unittest discover -s services/api/tests -p 'test_*.py' -v
-(cd services/web && npm run build)
+(cd services/web && pnpm run build)
 PYTHONPATH=services/api/app python3 scripts/eval_retrieval.py
+# Inspección opcional del catálogo completo en MongoDB Atlas:
+MONGODB_URI="mongodb+srv://..." PYTHONPATH=services/api/app python3 scripts/eval_retrieval.py --from-mongo
 ```
 
 ---
 
-## Documentación, Informe y Autores
+## Autores y Licencia
 
-- **Informe Científico (Springer LNCS v2.25):** [`informe/informe.pdf`](informe/informe.pdf) · [`informe/informe.tex`](informe/informe.tex)
-- **Arquitectura Técnica y Esquema:** [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
-- **Despliegue en la Nube (GCP + Terraform):** [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)
-- **Guía de Cambio de Dominio:** [`docs/DOMAIN_MIGRATION.md`](docs/DOMAIN_MIGRATION.md)
-- **Sistema de Diseño:** [`DESIGN.md`](DESIGN.md) · **Changelog:** [`CHANGELOG.md`](CHANGELOG.md)
+Este proyecto fue desarrollado de forma colaborativa por:
 
-**Autores (Facultad de Ingeniería — Carrera de Ingeniería en Ciencias de la Computación, Universidad Politécnica Salesiana, Ecuador):**
-- Andrés Sebastián Castro Montenegro (`acastrom4@est.ups.edu.ec`)
-- David Alejandro Cruz Palacios (`dcruzp5@est.ups.edu.ec`)
-- Elvis Paul Garcia Acevedo (`egarciaa5@est.ups.edu.ec`)
-- Jose Esteban Guallasamin Cevallos (`jguallasaminc@est.ups.edu.ec`)
-- Naim Andre Michelena Andrade (`nmichelena@est.ups.edu.ec`)
+* **Andrés Sebastián Castro Montenegro** (`acastrom4@est.ups.edu.ec`) — [@andyscar0309-sketch](https://github.com/andyscar0309-sketch)
+* **David Alejandro Cruz Palacios** (`dcruzp5@est.ups.edu.ec`) — [@aledash3](https://github.com/aledash3)
+* **Elvis Paúl García Acevedo** (`egarciaa5@est.ups.edu.ec`) — [@P1RULA1S](https://github.com/P1RULA1S)
+* **José Esteban Guallasamín Cevallos** (`jguallasaminc@est.ups.edu.ec`) — [@Joscart](https://github.com/Joscart)
+* **Naim Andre Michelena Andrade** (`nmichelena@est.ups.edu.ec`) — [@Andrexzx](https://github.com/Andrexzx)
+
+Carrera de **Ingeniería en Ciencias de la Computación** — Facultad de Ingeniería  
+**Universidad Politécnica Salesiana (UPS)** — Ecuador
+
+### Documentación Adicional
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) · [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) · [`docs/DOMAIN_MIGRATION.md`](docs/DOMAIN_MIGRATION.md) · [`DESIGN.md`](DESIGN.md) · [`CHANGELOG.md`](CHANGELOG.md)
+
+### Licencia Académica
+Este proyecto fue desarrollado con fines **académicos, educativos y de investigación** dentro de la **Universidad Politécnica Salesiana (UPS)**.

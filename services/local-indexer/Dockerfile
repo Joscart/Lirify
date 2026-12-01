@@ -21,9 +21,10 @@ RUN apt-get update \
 # (or your CUDA wheel index) once nvidia-container-toolkit is configured.
 ARG TORCH_INDEX_URL=https://download.pytorch.org/whl/cpu
 
-COPY services/local-indexer/requirements.txt /tmp/requirements.txt
-RUN pip install --no-cache-dir torch --index-url "${TORCH_INDEX_URL}" \
-    && pip install --no-cache-dir -r /tmp/requirements.txt \
+COPY --from=ghcr.io/astral-sh/uv:0.6 /uv /bin/uv
+COPY services/local-indexer/pyproject.toml /tmp/pyproject.toml
+RUN uv pip install --system --no-cache torch --index-url "${TORCH_INDEX_URL}" \
+    && uv pip install --system --no-cache -r /tmp/pyproject.toml \
     && python -c "import nltk; nltk.download('stopwords', quiet=True)"
 
 COPY services/api/app/lirifypb/ /app/lirifypb/

@@ -3,7 +3,7 @@ name: Quality checks
 on:
   pull_request:
   push:
-    branches-ignore: [main]
+    branches: ["**"]
   workflow_call:
 
 permissions:
@@ -11,16 +11,16 @@ permissions:
 
 jobs:
   api:
-    name: Python unit tests (API & Indexer)
+    name: Python unit tests & retrieval benchmark (uv)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: astral-sh/setup-uv@v5
         with:
+          enable-cache: true
           python-version: "3.11"
-          cache: pip
-          cache-dependency-path: services/api/requirements.txt
-      - run: python -m pip install -r services/api/requirements.txt pip-audit
+      - name: Install API dependencies with uv
+        run: uv pip install --system -r services/api/pyproject.toml
       - name: Run API unit tests
         env:
           PYTHONPATH: services/api/app
@@ -28,8 +28,11 @@ jobs:
       - name: Run local-indexer unit tests
         working-directory: services/local-indexer
         run: python -m unittest discover -s tests -v
-      - name: Audit Python dependencies
-        run: python -m pip_audit -r services/api/requirements.txt || true
+      - name: Run TF-IDF retrieval verification benchmark
+        env:
+          PYTHONPATH: services/api/app
+        run: |
+          python -c "import json, subprocess; out = json.loads(subprocess.check_output(['python', 'scripts/eval_retrieval.py'])); assert out['recommendations_check']['all_disjoint'] is True; assert out['tfidf_overall']['MRR@10'] >= 0.85; print('MRR@10:', out['tfidf_overall']['MRR@10'])"
 
   go-ui:
     name: Go dashboard checks
@@ -56,30 +59,62 @@ jobs:
         run: bash -n scripts/gen_proto.sh
 
   browser:
-    name: Astro build, audit and browser checks
+    name: Astro build (pnpm), audit and browser checks
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: astral-sh/setup-uv@v5
         with:
+          enable-cache: true
           python-version: "3.11"
-          cache: pip
-          cache-dependency-path: services/api/requirements.txt
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.2
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: npm
-          cache-dependency-path: services/web/package-lock.json
-      - run: python -m pip install -r services/api/requirements.txt playwright==1.57.0
-      - run: python -m playwright install --with-deps chromium
-      - run: npm ci
+          cache: pnpm
+          cache-dependency-path: services/web/pnpm-lock.yaml
+      - name: Install Python + Playwright with uv
+        run: |
+          uv pip install --system -r services/api/pyproject.toml playwright==1.57.0
+          python -m playwright install --with-deps chromium
+      - name: Install web dependencies with pnpm
         working-directory: services/web
-      - run: npm audit --audit-level=high || true
+        run: pnpm install --frozen-lockfile
+      - name: Audit web dependencies
         working-directory: services/web
-      - run: npm run build
+        run: pnpm audit --audit-level=high || true
+      - name: Build Astro SSR app
         working-directory: services/web
+        run: pnpm run build
       - name: Test search, i18n and themes in Chromium
         env:
           PYTHONPATH: services/api/app
         run: python services/web/tests/browser_search.py
+
+  docker:
+    name: Docker image build checks (api, web, go-ui)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build api image
+        uses: docker/build-push-action@v6
+        with:
+          context: services/api
+          file: services/api/Dockerfile
+          push: false
+      - name: Build web image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: services/web/Dockerfile
+          push: false
+      - name: Build go-ui image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: services/go-ui/Dockerfile
+          push: false
