@@ -128,7 +128,7 @@ flowchart LR
 
 | Servicio | Tecnología | Puerto local | Responsabilidad |
 | --- | --- | --- | --- |
-| `astro-webui` | Astro SSR + TypeScript (`pnpm`) | `4321` | Interfaz web UPSpotify (*Salesian Night & Vinyl Gold*), i18n ES/EN en vivo, dictado por voz, reproductor YouTube IFrame persistente sin cortes y desfase de letra por canción editable manualmente. |
+| `astro-webui` | Astro SSR + TypeScript (`pnpm`) | `4321` | Interfaz web UPSpotify (*Salesian Night & Vinyl Gold*), i18n ES/EN en vivo, dictado por voz, reproductor YouTube IFrame persistente sin cortes y desfase de letra por canción editable manualmente tanto en el panel lateral como en modo cine. |
 | `python-backend` | FastAPI + gRPC + Caddy h2c (`uv`) | `8000` / `50051` | Índice TF-IDF disperso en RAM (`tfidf_engine.py`), búsqueda semántica Qwen3, `/api/player/course-search`, importación segura (con o sin letra pública) e inferencia Whisper. |
 | `go-webui` | Go 1.22 + gRPC | `8080` / `8090` | Panel operativo de solo lectura en producción (`8080`) o control de trabajos en el indexador local (`8090`). |
 | `local-indexer` | Python + PyTorch CUDA + `yt-dlp` (`uv`) | `8082` / `50052` | Extracción de YouTube y 9 proveedores de letras, NLP en 11 idiomas (Snowball + *lingua*), embeddings Qwen3 en `fp16` y publicación por lotes de 200 pistas. |

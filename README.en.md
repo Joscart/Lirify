@@ -128,7 +128,7 @@ flowchart LR
 
 | Service | Stack | Local Port | Responsibility |
 | --- | --- | --- | --- |
-| `astro-webui` | Astro SSR + TypeScript (`pnpm`) | `4321` | UPSpotify web UI (*Salesian Night & Vinyl Gold*), live ES/EN i18n, voice dictation, gapless persistent YouTube IFrame player, and per-song editable lyric sync offsets. |
+| `astro-webui` | Astro SSR + TypeScript (`pnpm`) | `4321` | UPSpotify web UI (*Salesian Night & Vinyl Gold*), live ES/EN i18n, voice dictation, gapless persistent YouTube IFrame player, and per-song editable numeric lyric sync offsets in both the side lyrics panel and Theater mode. |
 | `python-backend` | FastAPI + gRPC + Caddy h2c (`uv`) | `8000` / `50051` | In-memory sparse TF-IDF index (`tfidf_engine.py`), Qwen3 semantic search, `/api/player/course-search`, safe single-track import (with or without public lyrics), and Whisper inference. |
 | `go-webui` | Go 1.22 + gRPC | `8080` / `8090` | Read-only operational dashboard in production (`8080`) or batch job control on the local indexer (`8090`). |
 | `local-indexer` | Python + PyTorch CUDA + `yt-dlp` (`uv`) | `8082` / `50052` | YouTube + 9-provider lyrics extraction, 11-language NLP (Snowball + *lingua*), `fp16` Qwen3 embeddings, and atomic 200-track batch commits. |
