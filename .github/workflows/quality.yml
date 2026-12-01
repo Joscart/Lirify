@@ -15,14 +15,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
       - uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
-          python-version: "3.11"
       - name: Install API dependencies with uv
         run: |
-          uv venv --python 3.11 .venv
-          uv pip install --python .venv -r services/api/pyproject.toml
+          uv venv .venv
+          uv pip install --python .venv/bin/python -r services/api/pyproject.toml
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - name: Run API unit tests
         env:
@@ -67,10 +69,12 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
       - uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
-          python-version: "3.11"
       - uses: pnpm/action-setup@v4
         with:
           version: 10.28.2
@@ -81,8 +85,8 @@ jobs:
           cache-dependency-path: services/web/pnpm-lock.yaml
       - name: Install Python + Playwright with uv
         run: |
-          uv venv --python 3.11 .venv
-          uv pip install --python .venv -r services/api/pyproject.toml playwright==1.57.0
+          uv venv .venv
+          uv pip install --python .venv/bin/python -r services/api/pyproject.toml playwright==1.57.0
           .venv/bin/python -m playwright install --with-deps chromium
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - name: Install web dependencies with pnpm
