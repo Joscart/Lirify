@@ -115,6 +115,19 @@ En recuperación musical existen enfoques consolidados basados en huellas acúst
 
 \section{Materiales y Métodos}\label{sec:metodos}
 
+\subsection{Metodología de desarrollo iterativo}
+
+El desarrollo de UPSpotify siguió un ciclo iterativo guiado por el método empírico (observación, formulación de hipótesis, implementación controlada, experimentación y refinamiento):
+
+\paragraph{Iteración 1: Observación e hipótesis léxica inicial.}
+Tras constatar las limitaciones de los buscadores basados en metadatos cuando el usuario solo recuerda un verso o una sensación, se planteó la hipótesis de que un modelo vectorial TF--IDF con similitud coseno sobre letras recolectadas recuperaría con alta precisión fragmentos literales. En esta fase se construyó el prototipo inicial de extracción desde YouTube y el primer índice disperso en memoria.
+
+\paragraph{Iteración 2: Evidencia empírica y desacoplamiento semántico.}
+Al escalar el corpus a miles de canciones multilingües se observaron dos limitaciones medibles: la caída de recuperación en consultas parafraseadas o translingües sin solapamiento léxico y el coste de mantener inferencia neuronal continua en servidor. Se formuló entonces una segunda hipótesis arquitectónica: desacoplar la indexación local en GPU por lotes de 200 pistas hacia MongoDB Atlas y Qdrant Cloud usando Qwen3-Embedding-0.6B, conservando TF--IDF en memoria como motor clásico paralelo.
+
+\paragraph{Iteración 3: Experimentación, refinamiento e integración final.}
+Las primeras pruebas sobre el catálogo vivo mostraron inestabilidad de rango en Qwen3 sin prefijos de tarea; mediante experimentación comparativa (Sec.~\ref{sec:experimentos}) se refinó el esquema hacia la fusión por máximo de dos instrucciones asimétricas. Finalmente, se integró la interfaz web UPSpotify (Astro SSR), el reconocimiento de voz (Web Speech API y Whisper), la importación segura de pistas individuales y una batería de 49 pruebas automatizadas junto al protocolo reproducible \texttt{eval\_retrieval.py}.
+
 \subsection{Arquitectura desacoplada de UPSpotify}\label{sec:contexto}
 
 UPSpotify separa la producción de datos de su consulta en dos pilas enlazadas por un contrato gRPC (\texttt{upspotify.proto}) y dos almacenes gestionados: MongoDB Atlas (\texttt{upspotify.songs}, \texttt{upspotify.index\_stats}) y Qdrant Cloud (\texttt{upspotify\_lyrics\_qwen3}, 1024 dimensiones, distancia coseno). Como ilustra la Fig.~\ref{fig:arquitectura}, la estación local ejecuta la ingesta y el cálculo de \emph{embeddings} en lotes durables, mientras que los servicios en Google Cloud Run (\texttt{upspotify-api}, \texttt{upspotify-web} y \texttt{upspotify-index}) operan en modo solo lectura y recargan el catálogo en memoria al detectar cambios en \texttt{index\_stats.revision}.
