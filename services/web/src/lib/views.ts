@@ -19,6 +19,7 @@ import type {
   SearchMode,
   Shelf,
   Track,
+  ViewName,
 } from "./types";
 
 export interface Route {
@@ -400,16 +401,6 @@ function renderShelf(shelf: Shelf): HTMLElement {
   section.appendChild(shelfRow(items));
   wireShelfArrows(section);
   return section;
-}
-
-function emptyState(title: string, message: string, icon = "music"): HTMLElement {
-  const el = document.createElement("div");
-  el.className = "empty-state";
-  el.innerHTML = `
-    <span class="glyph">${iconMarkup(icon, "", 24)}</span>
-    <h3>${escapeHtml(title)}</h3>
-    <p>${escapeHtml(message)}</p>`;
-  return el;
 }
 
 function errorState(message: string): HTMLElement {
@@ -1543,10 +1534,6 @@ export async function playArtist(artistId: string): Promise<void> {
   } catch (error) {
     emit("error", String((error as Error).message || error));
   }
-}
-
-export function currentBootstrap(): Bootstrap | null {
-  return bootstrap;
 }
 
 export function resetBootstrap(): void {

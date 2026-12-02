@@ -7,10 +7,10 @@ import { iconMarkup } from "./icons";
 import { lyrics, parseOffsetInput } from "./lyrics";
 import { recordPlay } from "./history";
 import { player } from "./player";
+import { createTheater } from "./theater";
 import type { Bootstrap, Playlist, Track } from "./types";
 import {
   bindViewEvents,
-  currentBootstrap,
   currentRoute,
   findTrack,
   getBootstrap,
@@ -103,7 +103,6 @@ function renderPlayerMeta(): void {
   const artist = $("pb-artist");
   const art = $<HTMLImageElement>("pb-art-img");
   const fallback = $("pb-art-fallback");
-  const like = $("btn-like");
   const miniTitle = $("mini-title");
   const miniArtist = $("mini-artist");
   const miniArt = $<HTMLImageElement>("mini-art");
@@ -166,9 +165,8 @@ function renderTransport(): void {
   const pauseIcon = play?.querySelector<SVGElement>(".icon-pause");
   if (play) {
     const playing = state.playing;
-    // `hidden` is an HTMLElement property; SVG elements need the attribute.
-    playIcon?.toggleAttribute("hidden", playing);
-    pauseIcon?.toggleAttribute("hidden", !playing);
+    playIcon?.toggleAttribute("data-hidden", playing);
+    pauseIcon?.toggleAttribute("data-hidden", !playing);
     play.setAttribute("aria-label", playing ? text("Pausar", "Pause") : text("Reproducir", "Play"));
     play.dataset.loading = String(state.loading && !state.playing);
     play.dataset.tip = state.loading ? text("Cargando…", "Loading…") : playing ? text("Pausar", "Pause") : text("Reproducir", "Play");
@@ -177,8 +175,8 @@ function renderTransport(): void {
   if (theaterPlay) {
     const iconPlay = theaterPlay.querySelector<SVGElement>(".icon-play");
     const iconPause = theaterPlay.querySelector<SVGElement>(".icon-pause");
-    iconPlay?.toggleAttribute("hidden", state.playing);
-    iconPause?.toggleAttribute("hidden", !state.playing);
+    iconPlay?.toggleAttribute("data-hidden", state.playing);
+    iconPause?.toggleAttribute("data-hidden", !state.playing);
   }
   const miniPlay = $("mini-play");
   if (miniPlay) {
@@ -307,7 +305,7 @@ function renderAllChrome(): void {
   renderPlayerMeta();
   renderTransport();
   renderProgress();
-  renderTheater();
+  theater.render();
   renderQueue();
 }
 
@@ -659,62 +657,13 @@ function toggleQueue(): void {
   setPanelOpen(!same, "queue");
 }
 
-function setTheaterOpen(open: boolean): void {
-  document.body.dataset.theater = open ? "open" : "closed";
-  $("theater")?.setAttribute("aria-hidden", String(!open));
-  if (open) {
+const theater = createTheater({
+  beforeOpen: () => {
     if (document.body.dataset.sideTab === "queue") setPanelOpen(false);
     setMini(false);
-    renderTheater();
-    lyrics.tick(true);
-    lyrics.follow();
-  }
-}
-
-function openTheater(forceVideo = false): void {
-  const track = player.state.current;
-  if (!track) {
-    addToast(text("Reproduce una canción para abrir el video.", "Play a track first to open the theater."));
-    return;
-  }
-  setTheaterOpen(true);
-  if (forceVideo) player.setMode("video");
-  else {
-    renderTheater();
-    requestAnimationFrame(() => lyrics.tick(true));
-  }
-}
-
-function closeTheater(): void {
-  if (player.state.mode === "video") {
-    player.closeVideo();
-  } else {
-    // Audio now lives in the hidden IFrame bridge; closing the theater overlay
-    // must not stop it.
-    setTheaterOpen(false);
-  }
-}
-
-function renderTheater(): void {
-  const state = player.state;
-  const track = state.current;
-  const theater = $("theater");
-  const isVideo = state.mode === "video";
-  theater?.classList.toggle("is-video", isVideo);
-  $("theater-video")?.classList.toggle("is-video", isVideo);
-  const cover = $<HTMLImageElement>("theater-cover");
-  if (cover && track) {
-    setImage(cover, null, track.thumb, track.art);
-    cover.alt = track.title;
-    theater?.style.setProperty("--cover-url", `url("${track.thumb}")`);
-  }
-  const empty = $("theater-empty");
-  if (empty) empty.hidden = true;
-  const modeLabel = $("theater-mode-label");
-  if (modeLabel) modeLabel.textContent = isVideo ? text("Modo audio", "Audio mode") : text("Ver video", "Watch video");
-  const toggle = $("theater-lyrics-toggle");
-  toggle?.setAttribute("aria-pressed", String(!theater?.classList.contains("is-lyrics-hidden")));
-}
+  },
+  setCover: setImage,
+});
 
 function setMini(enabled: boolean): void {
   player.state.mini = enabled;
@@ -1085,13 +1034,13 @@ function bindPlayer(): void {
       source: undefined,
     });
   });
-  const openNowPlaying = () => {
+  const openNowPlaying = (event: Event) => {
     if (!player.state.current) {
       addToast(text("Elige primero una canción.", "Pick a song first."));
       return;
     }
     if (window.innerWidth < 980) setLyricsOpen(true);
-    else openTheater(false);
+    else theater.open(false, event.currentTarget as HTMLElement);
   };
   $("pb-art")?.addEventListener("click", openNowPlaying);
   $("pb-title")?.addEventListener("click", openNowPlaying);
@@ -1099,22 +1048,22 @@ function bindPlayer(): void {
     element?.addEventListener("keydown", (event) => {
       if (event.key !== "Enter" && event.key !== " ") return;
       event.preventDefault();
-      openNowPlaying();
+      openNowPlaying(event);
     });
   }
   $("pb-artist")?.addEventListener("click", () => {
     const track = player.state.current;
     if (track) navigate(`/artist/${track.artist_id}`);
   });
-  $("btn-video")?.addEventListener("click", () => {
+  $("btn-video")?.addEventListener("click", (event) => {
     if (!player.state.current) return addToast(text("Elige una canción para ver el video.", "Pick a song to watch."));
     if (player.state.mode === "video") {
       player.setMode("audio");
     } else {
-      openTheater(true);
+      theater.open(true, event.currentTarget as HTMLElement);
     }
   });
-  $("btn-theater")?.addEventListener("click", () => openTheater(false));
+  $("btn-theater")?.addEventListener("click", (event) => theater.open(false, event.currentTarget as HTMLElement));
   $("btn-lyrics")?.addEventListener("click", toggleLyrics);
   $("btn-lyrics-top")?.addEventListener("click", toggleLyrics);
   $("btn-mini")?.addEventListener("click", toggleMini);
@@ -1353,18 +1302,7 @@ function bindPanels(): void {
     }
   });
 
-  $("theater-close")?.addEventListener("click", closeTheater);
-  $("theater-mode")?.addEventListener("click", () => {
-    if (player.state.mode === "video") player.setMode("audio");
-    else player.setMode("video");
-    renderTheater();
-  });
-  $("theater-lyrics-toggle")?.addEventListener("click", () => {
-    const theater = $("theater");
-    if (!theater) return;
-    const hidden = theater.classList.toggle("is-lyrics-hidden");
-    $("theater-lyrics-toggle")?.setAttribute("aria-pressed", String(!hidden));
-  });
+  theater.bind();
   $("t-play")?.addEventListener("click", () => player.toggle());
   $("t-prev")?.addEventListener("click", () => player.prev());
   $("t-next")?.addEventListener("click", () => void player.next());
@@ -1387,11 +1325,11 @@ function bindPanels(): void {
     likeButton(liked, track.id);
   });
   $("t-queue")?.addEventListener("click", () => {
-    closeTheater();
+    theater.close();
     setPanelOpen(true, "queue");
   });
   $("t-mini")?.addEventListener("click", () => {
-    closeTheater();
+    theater.close();
     toggleMini();
   });
 
@@ -1433,7 +1371,6 @@ function bindKeyboard(): void {
       if ($("ctx-menu")?.classList.contains("is-open")) return closeContext();
       if ($("search-suggest") && !$("search-suggest")!.hidden) return hideSuggestions();
       if ($("lyrics-panel")?.classList.contains("is-expanded")) return toggleLyricsExpand();
-      if (document.body.dataset.theater === "open") return closeTheater();
       if (document.body.dataset.lyrics === "open" && window.innerWidth < 900) return setLyricsOpen(false);
       if (document.body.dataset.queue === "open") return setQueueOpen(false);
       if (document.body.dataset.menu === "open") {
@@ -1483,13 +1420,13 @@ function bindKeyboard(): void {
         toggleQueue();
         break;
       case "t":
-        if (document.body.dataset.theater === "open") closeTheater();
-        else openTheater(false);
+        if (theater.isOpen()) theater.close();
+        else theater.open(false);
         break;
       case "v":
         if (player.state.current) {
           if (player.state.mode === "video") player.setMode("audio");
-          else openTheater(true);
+          else theater.open(true);
         }
         break;
       case "/":
@@ -1511,7 +1448,7 @@ function bindBus(): void {
   on("error", (message: string) => addToast(message, "error"));
   on("context", openContext);
   on("queue-open", (open: boolean) => setQueueOpen(open));
-  on("theater", (open: boolean) => setTheaterOpen(open));
+  on("theater", (open: boolean) => theater.setOpen(open));
   on("lyrics:loaded", () => lyrics.tick(true));
   on("bootstrap", (data: Bootstrap) => {
     fillSidebar(data);
@@ -1524,7 +1461,7 @@ function bindBus(): void {
     renderPlayerMeta();
     renderTransport();
     renderQueue();
-    renderTheater();
+    theater.render();
     relatedFor = "";
     if (window.innerWidth >= 1180) {
       // Loading lyrics for the new track is handled by the lyrics controller.
@@ -1547,7 +1484,6 @@ function bindBus(): void {
     lyrics.tick();
   });
   on("volume", () => renderTransport());
-  on("session", () => lyrics.tick(true));
   on("likes", () => renderPlayerMeta());
   on("duration", (payload: { id: string; duration: number }) => {
     if (player.state.current?.id === payload.id) {

@@ -4,7 +4,7 @@ const text = translator(resolveLanguage(Astro.url, Astro.cookies.get(LANGUAGE_CO
 import Icon from "./Icon.astro";
 ---
 
-<div class="theater" id="theater" aria-hidden="true" aria-label={text("Modo cine", "Theater mode")} data-i18n-aria-es="Modo cine" data-i18n-aria-en="Theater mode">
+<div class="theater" id="theater" role="dialog" aria-modal="true" aria-hidden="true" inert tabindex="-1" aria-label={text("Modo cine", "Theater mode")} data-i18n-aria-es="Modo cine" data-i18n-aria-en="Theater mode">
   <header class="theater-head">
     <button class="icon-btn round" id="theater-close" aria-label={text("Salir del modo cine", "Leave theater")} data-i18n-aria-es="Salir del modo cine" data-i18n-aria-en="Leave theater">
       <Icon name="chevron-down" size={18} />
@@ -111,7 +111,7 @@ import Icon from "./Icon.astro";
         <svg class="icon-play" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
           <path d="M8 5.15v13.7a1 1 0 0 0 1.53.85l10.6-6.85a1 1 0 0 0 0-1.7L9.53 4.3A1 1 0 0 0 8 5.15Z"></path>
         </svg>
-        <svg class="icon-pause" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" hidden>
+        <svg class="icon-pause" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" data-hidden>
           <rect x="7" y="4.5" width="3.6" height="15" rx="1.2"></rect>
           <rect x="13.4" y="4.5" width="3.6" height="15" rx="1.2"></rect>
         </svg>
