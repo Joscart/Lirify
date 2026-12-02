@@ -92,7 +92,18 @@ def _stats() -> Any:
 
 
 def _find(video_id: str) -> dict[str, Any] | None:
-    return core.STATE["by_id"].get(video_id)
+    core.ensure_fresh_index()
+    return core.song_meta(video_id)
+
+
+async def _require_song(video_id: str, context: Any) -> dict[str, Any]:
+    try:
+        song = await asyncio.to_thread(_find, video_id)
+    except core.SongLookupUnavailable:
+        await context.abort(grpc.StatusCode.UNAVAILABLE, "Catalogue storage is unavailable")
+    if song is None:
+        await context.abort(grpc.StatusCode.NOT_FOUND, "Unknown video id")
+    return song
 
 
 async def _abort(context: Any, code: grpc.StatusCode, message: str) -> None:
@@ -129,15 +140,12 @@ class LirifyServicer(pb_grpc.LirifyServiceServicer):
         )
 
     async def GetTrack(self, request, context):
-        await asyncio.to_thread(core.ensure_fresh_index)
-        song = _find(request.video_id)
-        if song is None:
-            await _abort(context, grpc.StatusCode.NOT_FOUND, "Unknown video id")
+        song = await _require_song(request.video_id, context)
         return pb.GetTrackResponse(track=_track(song, request.include_lyrics))
 
     async def ListTracks(self, request, context):
-        await asyncio.to_thread(core.ensure_fresh_index)
-        songs = list(core.STATE["songs"])
+        catalog = await asyncio.to_thread(core.catalog_state)
+        songs = catalog["songs"]
         if request.language:
             songs = [song for song in songs if song["language"] == request.language]
         offset = max(0, int(request.offset or 0))
@@ -148,9 +156,7 @@ class LirifyServicer(pb_grpc.LirifyServiceServicer):
         )
 
     async def GetLyrics(self, request, context):
-        song = _find(request.video_id)
-        if song is None:
-            await _abort(context, grpc.StatusCode.NOT_FOUND, "Unknown video id")
+        song = await _require_song(request.video_id, context)
         parsed = await asyncio.to_thread(player_api.lyrics_for, song)
         return pb.GetLyricsResponse(
             video_id=request.video_id,
@@ -167,23 +173,15 @@ class LirifyServicer(pb_grpc.LirifyServiceServicer):
         )
 
     async def Stream(self, request, context):
-        song = _find(request.video_id)
-        if song is None:
-            await _abort(context, grpc.StatusCode.NOT_FOUND, "Unknown video id")
-        return pb.StreamResponse(
-            video_id=request.video_id,
-            url=f"/api/player/proxy/{request.video_id}?kind=audio",
-            duration=float(core.DURATIONS.get(request.video_id) or 0),
-            expires_at=int(time.time()) + player_api.STREAM_TTL,
-        )
+        await _abort(context, grpc.StatusCode.UNIMPLEMENTED, "Playback uses the YouTube player in the browser")
 
     async def GetIndexStats(self, request, context):
-        return _stats()
+        return await asyncio.to_thread(_stats)
 
     async def WatchIndexStats(self, request, context):
         interval = max(2, min(int(request.interval_seconds or 5), 60))
         while True:
-            yield _stats()
+            yield await asyncio.to_thread(_stats)
             await asyncio.sleep(interval)
 
     async def GetFailedSongs(self, request, context):
@@ -234,7 +232,8 @@ async def start_server(port: int | None = None) -> grpc_aio.Server:
         )
     except Exception as exc:  # noqa: BLE001 - optional dependency
         print(f"[lirify] gRPC reflection disabled: {exc}", flush=True)
-    server.add_insecure_port(f"0.0.0.0:{port}")
+    host = os.environ.get("GRPC_HOST", "0.0.0.0")
+    server.add_insecure_port(f"{host}:{port}")
     await server.start()
     print(f"[lirify] gRPC serving on :{port} (read-only)", flush=True)
     return server

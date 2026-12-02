@@ -5,6 +5,7 @@ from fastapi import HTTPException
 
 import indexer_client
 import player_api
+from player_api import ImportIn
 
 
 def route(router, path):
@@ -17,7 +18,7 @@ class PlayerImportRouteTests(unittest.TestCase):
     def setUp(self):
         self.router = player_api.build_router(
             lambda: {"songs": [], "ids": [], "by_id": {}}, lambda q, limit=20: {"results": []},
-            lambda video_id, limit=10, seeds="": {"recommendations": []},
+            lambda video_id, limit=10, seeds="", *, mode="auto": {"recommendations": []},
         )
         self.import_playlist = route(self.router, "/api/player/import")
         self.import_status = route(self.router, "/api/player/import/{job_id}")
@@ -29,15 +30,15 @@ class PlayerImportRouteTests(unittest.TestCase):
             return_value={"job_id": "job-test", "status": "queued"},
         ) as queue:
             result = self.import_playlist(
-                player_api.ImportIn(url="https://music.youtube.com/playlist?list=PLfixture")
+                ImportIn(url="https://music.youtube.com/playlist?list=PLfixture123")
             )
         self.assertEqual(result, {"job_id": "job-test", "status": "queued"})
-        queue.assert_called_once_with("https://music.youtube.com/playlist?list=PLfixture", None)
+        queue.assert_called_once_with("https://music.youtube.com/playlist?list=PLfixture123", None)
 
     def test_empty_url_is_rejected_before_dialling(self):
         with patch.object(indexer_client, "queue_playlist") as queue:
             with self.assertRaises(HTTPException) as raised:
-                self.import_playlist(player_api.ImportIn(url="  "))
+                self.import_playlist(ImportIn(url="  "))
         self.assertEqual(raised.exception.status_code, 400)
         queue.assert_not_called()
 
@@ -51,7 +52,7 @@ class PlayerImportRouteTests(unittest.TestCase):
             ),
         ):
             with self.assertRaises(HTTPException) as raised:
-                self.import_playlist(player_api.ImportIn(url="https://youtu.be/video000001"))
+                self.import_playlist(ImportIn(url="https://youtu.be/video000001"))
         self.assertEqual(raised.exception.status_code, 503)
 
     def test_rejected_playlist_answers_400(self):
@@ -61,7 +62,7 @@ class PlayerImportRouteTests(unittest.TestCase):
             side_effect=indexer_client.IndexerRejected("playlist URL must be YouTube"),
         ):
             with self.assertRaises(HTTPException) as raised:
-                self.import_playlist(player_api.ImportIn(url="https://example.com/list"))
+                self.import_playlist(ImportIn(url="https://example.com/list"))
         self.assertEqual(raised.exception.status_code, 400)
 
     def test_status_returns_only_progress_fields(self):

@@ -24,7 +24,10 @@ from __future__ import annotations
 import os
 import re
 import time
+import threading
 import uuid
+from datetime import datetime, timezone
+from functools import cached_property
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 SCHEMA_VERSION = 1
@@ -243,6 +246,9 @@ class Store:
         raise NotImplementedError
 
     # --- bot support ------------------------------------------------------
+    def reserve_player_quota(self, key: str, limit: int, seconds: int) -> bool:
+        raise NotImplementedError
+
     def rate_limit_hit(self, key: str, limit: int, window_seconds: int) -> Tuple[bool, int, int]:
         raise NotImplementedError
 
@@ -301,20 +307,19 @@ class MongoStore(Store):
             maxPoolSize=int(os.environ.get("MONGODB_POOL_SIZE", "10")),
             retryWrites=True,
             appname="lirify-python-backend",
+            connect=False,
         )
         self.db = self.client[db_name]
         self._collection_invalid = CollectionInvalid
         # A wrong URI/password or an Atlas IP allowlist must degrade this process,
         # not kill it: an exception here would abort module import and leave Cloud
         # Run with a container that answers 502 forever.
-        try:
-            if SERVE_ONLY:
-                self.ping()
-            else:
+        if not SERVE_ONLY:
+            try:
                 self.ensure_schema()
-        except Exception as exc:  # pragma: no cover - bad credentials / network
-            self.init_error = f"{type(exc).__name__}: {exc}"
-            print(f"[lirify] MongoDB init failed: {self.init_error}", flush=True)
+            except Exception as exc:  # pragma: no cover - bad credentials / network
+                self.init_error = f"{type(exc).__name__}: {exc}"
+                print(f"[lirify] MongoDB init failed: {self.init_error}", flush=True)
 
     # -- schema -----------------------------------------------------------
     def ensure_schema(self) -> None:
@@ -693,6 +698,29 @@ class MongoStore(Store):
         )
 
     # -- bot --------------------------------------------------------------
+    @cached_property
+    def player_quotas(self):
+        quotas = self.db["player_quotas"]
+        quotas.create_index("expiresAt", expireAfterSeconds=0)
+        return quotas
+
+    def reserve_player_quota(self, key: str, limit: int, seconds: int) -> bool:
+        from pymongo.errors import DuplicateKeyError, PyMongoError
+
+        window = int(time.time()) // seconds
+        selector = {"_id": f"{key}:{window}", "count": {"$lt": limit}}
+        expires = datetime.fromtimestamp((window + 1) * seconds, tz=timezone.utc)
+        update = {"$inc": {"count": 1}, "$setOnInsert": {"expiresAt": expires}}
+        try:
+            quotas = self.player_quotas
+            try:
+                quotas.update_one(selector, update, upsert=True)
+            except DuplicateKeyError:
+                return quotas.update_one(selector, update).matched_count == 1
+        except PyMongoError as exc:
+            raise RuntimeError("Player quota storage is unavailable") from exc
+        return True
+
     def rate_limit_hit(self, key: str, limit: int, window_seconds: int) -> Tuple[bool, int, int]:
         _forbid_write("rate_limit_hit")
         from pymongo import ReturnDocument
@@ -760,6 +788,8 @@ class MemoryStore(Store):
         self._revision = 0
         self._durations: Dict[str, float] = {}
         self._rate: Dict[str, Dict[str, Any]] = {}
+        self._player_quota_lock = threading.Lock()
+        self._player_quotas: dict[str, tuple[int, int]] = {}
         self._idem: Dict[str, str] = {}
 
     def ping(self) -> bool:
@@ -913,6 +943,19 @@ class MemoryStore(Store):
     def duration_put(self, video_id: str, duration: float) -> None:
         if video_id and duration:
             self._durations[video_id] = float(duration)
+
+    def reserve_player_quota(self, key: str, limit: int, seconds: int) -> bool:
+        if self.init_error:
+            raise RuntimeError("Player quota storage is unavailable")
+        window = int(time.time()) // seconds
+        with self._player_quota_lock:
+            previous_window, count = self._player_quotas.get(key, (window, 0))
+            if previous_window != window:
+                count = 0
+            if count >= limit:
+                return False
+            self._player_quotas[key] = (window, count + 1)
+            return True
 
     def rate_limit_hit(self, key: str, limit: int, window_seconds: int) -> Tuple[bool, int, int]:
         _forbid_write("rate_limit_hit")

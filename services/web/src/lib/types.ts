@@ -53,6 +53,7 @@ export interface CourseSearchPayload {
   query: string;
   scanned: number;
   engine?: string;
+  recommendations_deferred?: boolean;
   results: CourseResult[];
 }
 
@@ -169,30 +170,4 @@ export interface PlaylistPayload {
   total: number;
   offset?: number;
   tracks: Track[];
-}
-
-export interface SessionPayload {
-  active: boolean;
-  video_id?: string;
-  position?: number;
-  duration?: number;
-  state?: "playing" | "paused";
-  synced?: boolean;
-  line_index?: number | null;
-  line?: LyricLine | null;
-  next_line?: LyricLine | null;
-  lines_total?: number;
-  server_time?: number;
-  track?: Track;
-}
-
-export interface StreamPayload {
-  video_id: string;
-  kind: "audio" | "video";
-  proxy_url: string;
-  expires_at: number;
-  duration: number;
-  resolver: string;
-  available?: boolean;
-  error?: string;
 }

@@ -1,23 +1,24 @@
 """Safe cloud single-track import and Whisper audio transcription.
 
 Enables visitors to import individual YouTube tracks directly on the cloud
-replica without yt-dlp or GPU, protected by instant O(1) deduplication,
-concurrency semaphore, per-IP sliding-window rate limiting, a hard daily
-quota, and optional Cloudflare Turnstile verification.
+replica without yt-dlp or GPU, protected by deduplication,
+a concurrency semaphore, per-IP rate limiting, a daily admission quota, and optional Cloudflare Turnstile verification.
 """
 
 from __future__ import annotations
 
 import base64
+from contextlib import contextmanager
 from datetime import datetime, timezone
+from hashlib import sha256
 import html
 import os
 import re
 import threading
-import time
-from collections import defaultdict, deque
 from typing import Any
-from urllib.parse import parse_qs, quote_plus, urlparse
+from urllib.parse import ParseResult, parse_qs, quote_plus, urljoin, urlparse
+
+from store import get_store
 
 import requests
 
@@ -70,6 +71,8 @@ class ExternalTrackNotFoundError(LookupError):
         super().__init__(f"No YouTube match found for '{self.query}'")
 TIME_TAG_RE = re.compile(r"\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?\]")
 UA = "Lirify v2.0 (https://github.com/Joscart/Lirify)"
+MAX_AUDIO_BYTES = 5 * 1024 * 1024
+AUDIO_CONTENT_TYPES = {"audio/webm", "audio/ogg", "audio/mp4", "audio/mpeg", "audio/wav", "audio/x-wav"}
 
 MAX_CLOUD_IMPORTS_PER_DAY = max(
     0, int(os.environ.get("MAX_CLOUD_IMPORTS_PER_DAY", "50"))
@@ -77,21 +80,28 @@ MAX_CLOUD_IMPORTS_PER_DAY = max(
 TURNSTILE_SECRET = (os.environ.get("TURNSTILE_SECRET_KEY") or "").strip()
 
 _SEMAPHORE = threading.Semaphore(2)
-_LOCK = threading.Lock()
-_IP_HITS: dict[str, deque[float]] = defaultdict(deque)
-_DAILY_COUNT = {"day": "", "count": 0}
+
+
+def _validated_destination(raw: str, hosts: set[str], schemes: set[str]) -> ParseResult:
+    value = (raw or "").strip()
+    if not value or len(value) > 2048 or "\\" in value or any(ord(char) <= 32 or ord(char) == 127 for char in value):
+        raise ValueError("Malformed import URL")
+    parsed = urlparse(value)
+    if (
+        parsed.scheme not in schemes
+        or parsed.hostname not in hosts
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.port not in (None, 443 if parsed.scheme == "https" else 80)
+    ):
+        raise ValueError("Provide a valid YouTube, Spotify, SoundCloud, Apple Music, or Deezer song link.")
+    return parsed
 
 
 def parse_youtube_url(raw: str) -> tuple[str, str]:
-    """Return ('track', video_id) or ('playlist', playlist_id) or raise ValueError."""
-    value = (raw or "").strip()
-    parsed = urlparse(value)
-    if parsed.scheme not in ("http", "https"):
-        raise ValueError("URL must start with https://")
-    host = (parsed.netloc or "").lower().split(":")[0]
-    if host not in ALLOWED_HOSTS:
-        raise ValueError(f"Only public YouTube URLs are accepted, got {host or 'empty'}")
-
+    """Return ('track', video_id) or ('playlist', playlist_id)."""
+    parsed = _validated_destination(raw, ALLOWED_HOSTS, {"http", "https"})
+    host = parsed.hostname
     qs = parse_qs(parsed.query)
     playlist_id = (qs.get("list") or [""])[0]
     video_id = (qs.get("v") or [""])[0]
@@ -122,15 +132,7 @@ def parse_import_url(raw: str) -> tuple[str, str]:
     try:
         return parse_youtube_url(value)
     except ValueError as yt_err:
-        parsed = urlparse(value)
-        if parsed.scheme not in ("http", "https"):
-            raise ValueError("URL must start with https://") from yt_err
-        host = (parsed.netloc or "").lower().split(":")[0]
-        platform = EXTERNAL_HOSTS.get(host)
-        if not platform:
-            raise ValueError(
-                "Provide a valid YouTube, Spotify, SoundCloud, Apple Music, or Deezer song link."
-            ) from yt_err
+        parsed = _validated_destination(value, set(EXTERNAL_HOSTS), {"https"})
         path_lower = (parsed.path or "").lower()
         if any(seg in path_lower for seg in ("/playlist", "/album", "/sets/", "/artist/")):
             raise ExternalPlaylistError(
@@ -146,9 +148,27 @@ def _clean_external_title(raw: str) -> str:
     return " ".join(text.split())
 
 
+def _external_page(url: str, hosts: set[str]) -> str:
+    for _ in range(4):
+        _validated_destination(url, hosts, {"https"})
+        with requests.get(
+            url, headers={"User-Agent": UA}, timeout=6, allow_redirects=False, stream=True
+        ) as response:
+            if response.is_redirect:
+                url = urljoin(url, response.headers["Location"])
+                continue
+            response.raise_for_status()
+            if response.status_code != 200:
+                break
+            return response.raw.read(150000, decode_content=True).decode(
+                response.encoding or "utf-8", errors="replace"
+            )
+    raise ValueError("External platform did not return an approved track page")
+
+
 def _extract_external_query(url: str) -> tuple[str, str]:
-    host = (urlparse(url).netloc or "").lower().split(":")[0]
-    platform = EXTERNAL_HOSTS.get(host, "external")
+    parsed = _validated_destination(url, set(EXTERNAL_HOSTS), {"https"})
+    platform = EXTERNAL_HOSTS[parsed.hostname]
     oembed_endpoints = {
         "spotify": ("https://open.spotify.com/oembed", {"url": url}),
         "soundcloud": ("https://soundcloud.com/oembed", {"format": "json", "url": url}),
@@ -156,8 +176,8 @@ def _extract_external_query(url: str) -> tuple[str, str]:
     if platform in oembed_endpoints:
         endpoint, params = oembed_endpoints[platform]
         try:
-            resp = requests.get(endpoint, params=params, headers={"User-Agent": UA}, timeout=6)
-            if resp.ok:
+            resp = requests.get(endpoint, params=params, headers={"User-Agent": UA}, timeout=6, allow_redirects=False)
+            if resp.status_code == 200:
                 data = resp.json() or {}
                 title = _clean_external_title(str(data.get("title") or ""))
                 author = _clean_external_title(str(data.get("author_name") or ""))
@@ -167,19 +187,14 @@ def _extract_external_query(url: str) -> tuple[str, str]:
         except (requests.RequestException, ValueError):
             pass
 
+    provider_hosts = {host for host, provider in EXTERNAL_HOSTS.items() if provider == platform}
     try:
-        resp = requests.get(url, headers={"User-Agent": UA}, timeout=6)
-        if resp.ok:
-            body = resp.text[:150000]
-            og = OG_TITLE_RE.search(body)
-            title = _clean_external_title(og.group(1) if og else "")
-            if not title:
-                ht = HTML_TITLE_RE.search(body)
-                title = _clean_external_title(ht.group(1) if ht else "")
-            if title:
-                return platform, title
-    except requests.RequestException:
-        pass
+        body = _external_page(url, provider_hosts)
+    except (requests.RequestException, ValueError) as exc:
+        raise ExternalTrackNotFoundError("", platform=platform) from exc
+    title = OG_TITLE_RE.search(body) or HTML_TITLE_RE.search(body)
+    if title and (query := _clean_external_title(title.group(1))):
+        return platform, query
 
     raise ExternalTrackNotFoundError("", platform=platform)
 
@@ -209,31 +224,28 @@ def resolve_external_to_youtube(url: str) -> tuple[str, str]:
     raise ExternalTrackNotFoundError(query, platform=platform)
 
 
-def check_rate_and_quota(client_ip: str, window_sec: int = 300, max_hits: int = 5) -> None:
-    """Enforce per-IP sliding window and hard daily cloud import cap."""
-    now = time.monotonic()
-    today = time.strftime("%Y-%m-%d", time.gmtime())
-    with _LOCK:
-        if _DAILY_COUNT["day"] != today:
-            _DAILY_COUNT["day"] = today
-            _DAILY_COUNT["count"] = 0
-        if MAX_CLOUD_IMPORTS_PER_DAY and _DAILY_COUNT["count"] >= MAX_CLOUD_IMPORTS_PER_DAY:
-            raise RuntimeError("Daily cloud import quota reached; try again tomorrow")
-        bucket = _IP_HITS[client_ip or "unknown"]
-        while bucket and now - bucket[0] > window_sec:
-            bucket.popleft()
-        if len(bucket) >= max_hits:
-            raise PermissionError("Too many import requests; wait a few minutes")
-        bucket.append(now)
+def check_rate_and_quota(client_ip: str, window_sec: int = 300, max_hits: int = 5, scope: str = "import") -> None:
+    identity = sha256((client_ip or "unknown").encode()).hexdigest()
+    store = get_store()
+    if not store.reserve_player_quota(f"{scope}:{identity}", max_hits, window_sec):
+        raise PermissionError("Too many requests; wait a few minutes")
+    if scope == "import" and MAX_CLOUD_IMPORTS_PER_DAY and not store.reserve_player_quota(
+        "import:daily", MAX_CLOUD_IMPORTS_PER_DAY, 86400
+    ):
+        raise PermissionError("Daily cloud import quota reached; try again tomorrow")
 
 
-def record_daily_import() -> None:
-    today = time.strftime("%Y-%m-%d", time.gmtime())
-    with _LOCK:
-        if _DAILY_COUNT["day"] != today:
-            _DAILY_COUNT["day"] = today
-            _DAILY_COUNT["count"] = 0
-        _DAILY_COUNT["count"] += 1
+@contextmanager
+def admit_import(client_ip: str, turnstile_token: str):
+    check_rate_and_quota(client_ip)
+    if not verify_turnstile(turnstile_token, client_ip):
+        raise PermissionError("Turnstile verification failed")
+    if not _SEMAPHORE.acquire(timeout=2):
+        raise RuntimeError("Server is busy processing other imports; try again in a moment")
+    try:
+        yield
+    finally:
+        _SEMAPHORE.release()
 
 
 def verify_turnstile(token: str, client_ip: str = "") -> bool:
@@ -247,8 +259,9 @@ def verify_turnstile(token: str, client_ip: str = "") -> bool:
             data={"secret": TURNSTILE_SECRET, "response": token, "remoteip": client_ip},
             timeout=5,
         )
-        return bool((resp.json() or {}).get("success"))
-    except requests.RequestException:
+        payload = resp.json()
+        return isinstance(payload, dict) and payload.get("success") is True
+    except (requests.RequestException, ValueError):
         return False
 
 
@@ -436,99 +449,97 @@ def _guess_language(text: str) -> str:
 
 
 def import_single_track(video_id: str, client_ip: str = "", turnstile_token: str = "") -> dict[str, Any]:
-    if not verify_turnstile(turnstile_token, client_ip):
-        raise PermissionError("Turnstile verification failed")
-    check_rate_and_quota(client_ip)
+    with admit_import(client_ip, turnstile_token):
+        return import_admitted_track(video_id)
 
-    if not _SEMAPHORE.acquire(timeout=2):
-        raise RuntimeError("Server is busy processing other imports; try again in a moment")
+
+def import_admitted_track(video_id: str) -> dict[str, Any]:
+    import main as api_main
+    from vector import point_id
+
+    raw_title, track, artist = _fetch_noembed(video_id)
+    lyrics, backend = _fetch_lyrics_http(track, artist, video_id)
+    plain = TIME_TAG_RE.sub("", lyrics).strip()[:6000] if lyrics else ""
+    embed_text = plain or lyrics or f"{track} {artist}".strip() or raw_title
     try:
-        import main as api_main
-        from vector import point_id
+        vector = api_main._embed_query_cloudflare(embed_text) if embed_text else None
+    except Exception:
+        vector = None
+    if not vector and os.environ.get("REQUIRE_CLOUD_EMBEDDING") == "1":
+        raise RuntimeError("Could not compute embedding for lyrics")
 
-        raw_title, track, artist = _fetch_noembed(video_id)
-        lyrics, backend = _fetch_lyrics_http(track, artist, video_id)
-        plain = TIME_TAG_RE.sub("", lyrics).strip()[:6000] if lyrics else ""
-        embed_text = plain or lyrics or f"{track} {artist}".strip() or raw_title
-        try:
-            vector = api_main._embed_query_cloudflare(embed_text) if embed_text else None
-        except Exception:
-            vector = None
-        if not vector and os.environ.get("REQUIRE_CLOUD_EMBEDDING") == "1":
-            raise RuntimeError("Could not compute embedding for lyrics")
+    now = datetime.now(timezone.utc)
+    lang = _guess_language(embed_text)
+    resolved_backend = backend or ("metadata_only" if not lyrics else "cloud")
+    doc = {
+        "videoId": video_id,
+        "title": track,
+        "youtubeTitle": raw_title,
+        "artist": artist,
+        "language": lang,
+        "lyrics": lyrics,
+        "backend": resolved_backend,
+        "schemaVersion": 1,
+        "updatedAt": now,
+    }
+    if vector and api_main.VECTORS.backend == "qdrant":
+        written = api_main.VECTORS.upsert_points(
+            [
+                {
+                    "id": point_id(video_id),
+                    "vector": vector,
+                    "payload": {
+                        "video_id": video_id,
+                        "title": track,
+                        "artist": artist,
+                        "language": lang,
+                    },
+                }
+            ]
+        )
+        if written != 1:
+            raise RuntimeError("Could not publish the song vector; retry the import")
 
-        now = datetime.now(timezone.utc)
-        lang = _guess_language(embed_text)
-        resolved_backend = backend or ("metadata_only" if not lyrics else "cloud")
-        doc = {
-            "videoId": video_id,
-            "title": track,
-            "youtubeTitle": raw_title,
-            "artist": artist,
-            "language": lang,
-            "lyrics": lyrics,
-            "backend": resolved_backend,
-            "schemaVersion": 1,
-            "updatedAt": now,
-        }
-        if api_main.STORE.backend == "memory":
-            api_main.STORE._songs[video_id] = {
-                "video_id": video_id,
-                "track": track,
-                "title": raw_title or track,
-                "artist": artist,
-                "language": lang,
-                "lyrics": lyrics,
-                "backend": resolved_backend,
-                "duration": None,
-            }
-        else:
-            from pymongo import UpdateOne
-
-            api_main.STORE.db["songs"].bulk_write(
-                [
-                    UpdateOne(
-                        {"videoId": video_id},
-                        {"$set": doc, "$setOnInsert": {"createdAt": now}},
-                        upsert=True,
-                    )
-                ],
-                ordered=False,
-            )
-            api_main.STORE.db["index_stats"].update_one(
-                {"_id": "global"},
-                {"$inc": {"revision": 1}, "$set": {"updatedAt": now}},
-                upsert=True,
-            )
-
-        if vector and api_main.VECTORS.backend == "qdrant":
-            api_main.VECTORS.upsert_points(
-                [
-                    {
-                        "id": point_id(video_id),
-                        "vector": vector,
-                        "payload": {
-                            "video_id": video_id,
-                            "title": track,
-                            "artist": artist,
-                            "language": lang,
-                        },
-                    }
-                ]
-            )
-        record_daily_import()
-        api_main.load_state()
-        return api_main.STATE["by_id"].get(video_id) or {
+    if api_main.STORE.backend == "memory":
+        api_main.STORE._songs[video_id] = {
             "video_id": video_id,
             "track": track,
-            "title": raw_title,
+            "title": raw_title or track,
             "artist": artist,
             "language": lang,
             "lyrics": lyrics,
             "backend": resolved_backend,
+            "duration": None,
         }
-    finally:
-        _SEMAPHORE.release()
+    else:
+        from pymongo import UpdateOne
+
+        api_main.STORE.db["songs"].bulk_write(
+            [
+                UpdateOne(
+                    {"videoId": video_id},
+                    {"$set": doc, "$setOnInsert": {"createdAt": now}},
+                    upsert=True,
+                )
+            ],
+            ordered=False,
+        )
+        api_main.STORE.db["index_stats"].update_one(
+            {"_id": "global"},
+            {"$inc": {"revision": 1}, "$set": {"updatedAt": now}},
+            upsert=True,
+        )
+
+    api_main.load_state()
+    return {
+        "video_id": video_id,
+        "track": track,
+        "title": raw_title,
+        "artist": artist,
+        "language": lang,
+        "lyrics": lyrics,
+        "backend": resolved_backend,
+    }
 
 
 def transcribe_audio(audio_bytes: bytes, client_ip: str = "") -> str:
@@ -537,19 +548,24 @@ def transcribe_audio(audio_bytes: bytes, client_ip: str = "") -> str:
     cf_tok = (os.environ.get("CF_API_TOKEN") or os.environ.get("CLOUDFLARE_API_TOKEN") or "").strip()
     if not (cf_id and cf_tok):
         raise RuntimeError("Speech transcription service is not configured")
-    if not audio_bytes or len(audio_bytes) > 5 * 1024 * 1024:
+    if not audio_bytes or len(audio_bytes) > MAX_AUDIO_BYTES:
         raise ValueError("Audio clip must be between 1 byte and 5 MB")
-    check_rate_and_quota(f"whisper:{client_ip}", window_sec=60, max_hits=8)
+    check_rate_and_quota(client_ip, window_sec=60, max_hits=8, scope="whisper")
 
-    resp = requests.post(
-        f"https://api.cloudflare.com/client/v4/accounts/{cf_id}/ai/run/@cf/openai/whisper",
-        headers={"Authorization": f"Bearer {cf_tok}"},
-        json={"audio": base64.b64encode(audio_bytes).decode("ascii")},
-        timeout=25,
-    )
-    resp.raise_for_status()
-    payload = resp.json() or {}
-    if payload.get("success") is False:
-        raise RuntimeError(str(payload.get("errors") or "Whisper transcription failed"))
-    result = payload.get("result") or {}
-    return str(result.get("text") or "").strip()
+    try:
+        response = requests.post(
+            f"https://api.cloudflare.com/client/v4/accounts/{cf_id}/ai/run/@cf/openai/whisper",
+            headers={"Authorization": f"Bearer {cf_tok}"},
+            json={"audio": base64.b64encode(audio_bytes).decode("ascii")},
+            timeout=25,
+        )
+        response.raise_for_status()
+        payload = response.json()
+    except (requests.RequestException, ValueError) as exc:
+        raise RuntimeError("Speech transcription service is unavailable") from exc
+    if not isinstance(payload, dict) or payload.get("success") is False:
+        raise RuntimeError("Speech transcription service is unavailable")
+    result = payload.get("result")
+    if not isinstance(result, dict) or not isinstance(result.get("text"), str):
+        raise RuntimeError("Speech transcription returned no transcript")
+    return result["text"].strip()

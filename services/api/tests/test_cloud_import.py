@@ -2,15 +2,23 @@ import importlib.util
 import os
 import pathlib
 import unittest
+import requests
 from unittest.mock import patch
 
 from fastapi import HTTPException
 
 import cloud_import
 import player_api
+from player_api import ImportIn
+from store import MemoryStore
 
 
 class CloudImportUnitTests(unittest.TestCase):
+    def setUp(self):
+        store = patch.object(cloud_import, "get_store", return_value=MemoryStore())
+        store.start()
+        self.addCleanup(store.stop)
+
     def test_parse_youtube_url_accepts_tracks_and_playlists(self):
         self.assertEqual(
             cloud_import.parse_youtube_url("https://www.youtube.com/watch?v=dQw4w9WgXcQ"),
@@ -61,18 +69,17 @@ class CloudImportUnitTests(unittest.TestCase):
         router = player_api.build_router(
             lambda: state,
             lambda q, limit=20, mode="auto": {"results": []},
-            lambda vid, limit=10, mode="auto": {"recommendations": []},
+            lambda vid, limit=10, seeds="", *, mode="auto": {"recommendations": []},
         )
         endpoint = next(
             r.endpoint for r in router.routes if getattr(r, "path", "") == "/api/player/import"
         )
-        res = endpoint(player_api.ImportIn(url="https://youtu.be/dQw4w9WgXcQ"))
+        res = endpoint(ImportIn(url="https://youtu.be/dQw4w9WgXcQ"))
         self.assertEqual(res["status"], "exists")
         self.assertEqual(res["added"], 0)
         self.assertEqual(res["track"]["video_id"], "dQw4w9WgXcQ")
 
     def test_rate_limit_blocks_excessive_imports(self):
-        cloud_import._IP_HITS.clear()
         for _ in range(5):
             cloud_import.check_rate_and_quota("1.2.3.4", window_sec=300, max_hits=5)
         with self.assertRaises(PermissionError):
@@ -82,7 +89,6 @@ class CloudImportUnitTests(unittest.TestCase):
         import main as api_main
         from tfidf_engine import TfidfEngine
 
-        cloud_import._IP_HITS.clear()
         with patch.object(cloud_import, "_fetch_noembed", return_value=("Instrumental Track - Artist", "Instrumental Track", "Artist")), \
              patch.object(cloud_import, "_fetch_lyrics_http", return_value=("", "")), \
              patch.object(api_main, "_embed_query_cloudflare", return_value=None), \
@@ -106,6 +112,29 @@ class CloudImportUnitTests(unittest.TestCase):
             cloud_import.parse_import_url("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M")
         with self.assertRaises(ValueError):
             cloud_import.parse_import_url("https://example.com/song/123")
+
+    def test_redirect_to_unapproved_destination_is_rejected_before_request(self):
+        redirect = requests.Response()
+        redirect.status_code = 302
+        redirect.headers["Location"] = "https://outside-provider.example/track/fixture"
+        redirect._content_consumed = True
+        with patch.object(cloud_import.requests, "get", return_value=redirect) as fetch:
+            with self.assertRaises(ValueError):
+                cloud_import._external_page("https://soundcloud.com/fixture/track", {"soundcloud.com"})
+        self.assertEqual(fetch.call_count, 1)
+        self.assertFalse(fetch.call_args.kwargs["allow_redirects"])
+
+    def test_failed_turnstile_stops_before_external_metadata_requests(self):
+        router = player_api.build_router(lambda: {"by_id": {}}, lambda **kwargs: {}, lambda **kwargs: {})
+        endpoint = next(route.endpoint for route in router.routes if getattr(route, "path", "") == "/api/player/import")
+        with (
+            patch.object(cloud_import, "verify_turnstile", return_value=False),
+            patch.object(cloud_import, "resolve_external_to_youtube") as resolve,
+            self.assertRaises(HTTPException) as failure,
+        ):
+            endpoint(ImportIn(url="https://open.spotify.com/track/fixture"))
+        self.assertEqual(failure.exception.status_code, 429)
+        resolve.assert_not_called()
 
     def test_resolve_external_to_youtube_returns_video_id(self):
         class FakeYdl:
@@ -131,7 +160,7 @@ class CloudImportUnitTests(unittest.TestCase):
         router = player_api.build_router(
             lambda: {"songs": [], "ids": [], "by_id": {}},
             lambda q, limit=20, mode="auto": {"results": []},
-            lambda vid, limit=10, mode="auto": {"recommendations": []},
+            lambda vid, limit=10, seeds="", *, mode="auto": {"recommendations": []},
         )
         endpoint = next(
             r.endpoint for r in router.routes if getattr(r, "path", "") == "/api/player/import"
@@ -142,7 +171,7 @@ class CloudImportUnitTests(unittest.TestCase):
             side_effect=cloud_import.ExternalTrackNotFoundError("Rare Song Artist", platform="spotify"),
         ), patch.object(indexer_client, "queue_playlist"):
             with self.assertRaises(HTTPException) as ctx:
-                endpoint(player_api.ImportIn(url="https://open.spotify.com/track/abc123"))
+                endpoint(ImportIn(url="https://open.spotify.com/track/abc123"))
         self.assertEqual(ctx.exception.status_code, 404)
         self.assertEqual(ctx.exception.detail["code"], "youtube_match_not_found")
         self.assertIn("youtube.com/results?search_query=", ctx.exception.detail["youtube_search_url"])

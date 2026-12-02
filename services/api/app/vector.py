@@ -167,11 +167,10 @@ class QdrantStore(VectorStore):
         written = 0
         for start in range(0, len(points), 64):
             chunk = points[start : start + 64]
-            if (
-                self._request("PUT", "/points?wait=true", json={"points": chunk})
-                is not None
-            ):
-                written += len(chunk)
+            payload = self._request("PUT", "/points?wait=true", json={"points": chunk}) or {}
+            if (payload.get("result") or {}).get("status") != "completed":
+                break
+            written += len(chunk)
         return written
 
     def delete(self, video_ids: list[str]) -> int:

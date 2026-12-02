@@ -66,12 +66,36 @@ def _scored(result: Track, score: float) -> Track:
     }
 
 
+def rank_recommendations(song: Track, candidates: Iterable[Track], excluded: Iterable[str], lookup: Lookup) -> List[Track]:
+    recommendations = []
+    seen = set(excluded) | {song.get("video_id")}
+    for candidate in candidates:
+        video_id = candidate.get("video_id") or ""
+        if not video_id or video_id in seen:
+            continue
+        other = lookup(video_id)
+        if other is None:
+            continue
+        seen.add(video_id)
+        # The backend recommendation score is a bounded semantic similarity
+        # to this song; fall back to lyrics cosine when it has no score.
+        raw = float(candidate.get("score") or 0.0)
+        rec_score = (
+            max(0.0, min(1.0, raw))
+            if raw > 0
+            else lyrics_similarity(song.get("lyrics") or "", other.get("lyrics") or "")
+        )
+        recommendations.append(_scored(candidate, rec_score))
+    recommendations.sort(key=lambda item: -item["score"])
+    return recommendations[:RECOMMENDATION_LIMIT]
+
+
 def build_payload(
     query: str,
     scanned: int,
     found: Dict[str, Any],
     lookup: Lookup,
-    similar: Similar,
+    similar: Optional[Similar],
     snippet: Snippet,
 ) -> Dict[str, Any]:
     """Assemble ``{query, scanned, results}`` from enriched search results.
@@ -106,42 +130,21 @@ def build_payload(
     top = positive[:RESULT_LIMIT]
     top_ids = {result.get("video_id") for _, result, _ in top}
 
-    def _fetch_similar(video_id: str) -> List[Track]:
-        return similar(video_id, CANDIDATE_LIMIT) or []
-
-    if len(top) > 1:
+    if similar is None:
+        all_similar = [[] for _ in top]
+    elif len(top) > 1:
         with ThreadPoolExecutor(max_workers=min(6, len(top))) as pool:
-            all_similar = list(pool.map(lambda item: _fetch_similar(item[2].get("video_id", "")), top))
+            all_similar = list(pool.map(lambda item: similar(item[2]["video_id"], CANDIDATE_LIMIT), top))
     else:
-        all_similar = [_fetch_similar(item[2].get("video_id", "")) for item in top]
+        all_similar = [similar(item[2]["video_id"], CANDIDATE_LIMIT) for item in top]
 
     results = []
     for (score, result, song), candidates_sim in zip(top, all_similar):
-        recommendations = []
-        seen = set(top_ids)
-        for candidate in candidates_sim:
-            video_id = candidate.get("video_id") or ""
-            if not video_id or video_id in seen:
-                continue
-            other = lookup(video_id)
-            if other is None:
-                continue
-            seen.add(video_id)
-            # The backend recommendation score is a bounded semantic similarity
-            # to this song; fall back to lyrics cosine when it has no score.
-            raw = float(candidate.get("score") or 0.0)
-            rec_score = (
-                max(0.0, min(1.0, raw))
-                if raw > 0
-                else lyrics_similarity(song.get("lyrics") or "", other.get("lyrics") or "")
-            )
-            recommendations.append(_scored(candidate, rec_score))
-        recommendations.sort(key=lambda item: -item["score"])
         results.append(
             {
                 **_scored(result, score),
                 "snippet": snippet(song, query),
-                "recommendations": recommendations[:RECOMMENDATION_LIMIT],
+                "recommendations": rank_recommendations(song, candidates_sim, top_ids, lookup),
             }
         )
     return {"query": query, "scanned": int(scanned or 0), "results": results}

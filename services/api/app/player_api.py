@@ -3,32 +3,26 @@
 This module is **additive**. It never touches the ranking, search, recommendation
 or indexing algorithms in ``main.py``: it only reshapes the state they already
 produce into what a player UI needs (cards, playlists, timed lyrics, stream URLs
-and a server-side playback clock).
+and playback metadata).
 
-Everything here is read-only against the committed index. Resolved durations are
-persisted through the shared store (MongoDB Atlas, or the in-memory dev store),
-never in a local file, so Cloud Run cold starts keep serving. The playback clock
-stays in process memory: a lost playhead is acceptable, a lost duration is not.
+The player reads playback metadata from the committed index and plays audio
+in the browser.
 """
 
-import bisect
 import re
-import shutil
-import subprocess
-import threading
 import time
 import unicodedata
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Protocol, Tuple
 
 import requests
 from fastapi import APIRouter, HTTPException, Query, Request
-from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel
 
-from course_search import CANDIDATE_LIMIT
+from course_search import CANDIDATE_LIMIT, RESULT_LIMIT, rank_recommendations
 from course_search import build_payload
-from store import get_store
+from pydantic import BaseModel
+from starlette.concurrency import run_in_threadpool
 
+import cloud_import
 import indexer_client
 
 
@@ -38,23 +32,11 @@ class ImportIn(BaseModel):
     turnstile_token: Optional[str] = None
 
 
-STORE = get_store()
-
-YTDLP = shutil.which("yt-dlp") or "yt-dlp"
 UA = "Lirify Player v1.0"
-
-# Resolved media URLs are short-lived on YouTube's side; cache them for a while so
-# replaying a track is instant. Keyed by (video_id, kind).
-STREAM_TTL = 90 * 60
-STREAM_CACHE: Dict[Tuple[str, str], Dict[str, Any]] = {}
-STREAM_LOCKS: Dict[Tuple[str, str], threading.Lock] = {}
-STREAM_LOCKS_GUARD = threading.Lock()
 
 DURATIONS: Dict[str, float] = {}
 _LYRIC_CACHE: Dict[Tuple[str, str], Dict[str, Any]] = {}
 _SYNC_CACHE: Dict[Tuple[str, str], Tuple[float, Dict[str, Any]]] = {}
-_SESSION_LOCK = threading.Lock()
-_SESSION: Dict[str, Any] = {}
 
 LANGUAGE_NAMES = {
     "en": "English",
@@ -86,28 +68,6 @@ LANGUAGE_NAMES = {
 # ---------------------------------------------------------------------------
 # Tiny helpers
 # ---------------------------------------------------------------------------
-
-def _load_media_cache() -> None:
-    """Durations resolved by yt-dlp are durable state: read them from the store."""
-    try:
-        for key, value in STORE.durations_all().items():
-            try:
-                DURATIONS[key] = float(value)
-            except (TypeError, ValueError):
-                continue
-    except Exception as exc:  # pragma: no cover - Atlas unreachable
-        print(f"[lirify] duration cache unavailable: {exc}", flush=True)
-
-
-def _save_media_duration(video_id: str, duration: float) -> None:
-    try:
-        STORE.duration_put(video_id, duration)
-    except Exception as exc:  # pragma: no cover
-        print(f"[lirify] duration write failed: {exc}", flush=True)
-
-
-_load_media_cache()
-
 
 def slugify(text: str) -> str:
     value = re.sub(r"[^a-z0-9]+", "-", (text or "").lower()).strip("-")
@@ -351,13 +311,6 @@ def track_brief(song: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def _track_from_index(state: Dict[str, Any], index: int) -> Optional[Dict[str, Any]]:
-    songs = _song_list(state)
-    if index < 0 or index >= len(songs):
-        return None
-    return songs[index]
-
-
 def _centrality(state: Dict[str, Any]) -> List[float]:
     songs = _song_list(state)
     matrix = (state.get("matrices") or {}).get("unified")
@@ -522,57 +475,20 @@ def playlist_by_id(state: Dict[str, Any], playlist_id: str) -> Optional[Dict[str
     return None
 
 
-def preview_matrices(current: Dict[str, Any], size: int = 12) -> Optional[Dict[str, Any]]:
-    """A tiny, centrality-ranked slice of every similarity matrix.
+class SearchEngine(Protocol):
+    def __call__(self, query: str, limit: int, /, *, mode: str = "auto") -> Dict[str, Any]:
+        ...
 
-    The full ``/matrices`` document is O(n²) per matrix (hundreds of MB on a real
-    library); the admin dashboards only need a readable heatmap. Shared by the REST
-    route and the gRPC ``MatrixPreview`` RPC.
-    """
-    songs = _song_list(current)
-    matrices = current.get("matrices") or {}
-    if not songs or not matrices:
-        return None
-    total = len(songs)
-    size = max(4, min(int(size or 12), 24, total))
-    centrality = _centrality(current)
-    indices = sorted(range(total), key=lambda index: -centrality[index])[:size]
-    out: Dict[str, Any] = {
-        "shape": [total, total],
-        "size": size,
-        "weights": (current.get("build") or {}).get("weights") or {},
-        "indices": indices,
-        "songs": [
-            {
-                "video_id": songs[i].get("video_id", ""),
-                "title": songs[i].get("track") or songs[i].get("title") or "",
-                "artist": songs[i].get("artist") or "",
-                "language": songs[i].get("language") or "",
-            }
-            for i in indices
-        ],
-        "matrices": {},
-    }
-    for name, matrix in matrices.items():
-        try:
-            if matrix.shape[0] != total:
-                continue
-            out["matrices"][name] = {
-                "shape": [total, total],
-                "values": [
-                    [round(float(matrix[row, column]), 4) for column in indices]
-                    for row in indices
-                ],
-            }
-        except Exception:
-            continue
-    return out
+
+class RecommendationEngine(Protocol):
+    def __call__(self, video_id: str, limit: int, seeds: str = "", /, *, mode: str = "auto") -> Dict[str, Any]:
+        ...
 
 
 def build_router(
     get_state: Callable[[], Dict[str, Any]],
-    search_fn: Callable[..., Dict[str, Any]],
-    recommend_fn: Callable[..., Dict[str, Any]],
+    search_fn: SearchEngine,
+    recommend_fn: RecommendationEngine,
     get_song: Optional[Callable[[str], Optional[Dict[str, Any]]]] = None,
 ) -> APIRouter:
     router = APIRouter(prefix="/api/player", tags=["player"])
@@ -885,8 +801,27 @@ def build_router(
             "scanned": len(songs),
         }
 
+    def course_candidates(video_id: str, limit: int, mode: str) -> List[Dict[str, Any]]:
+        payload = recommend_fn(video_id, max(1, min(limit, 50)), mode=mode)
+        return [
+            enrich_result(candidate, song_by_id(candidate.get("video_id", "")))
+            for candidate in payload.get("recommendations") or []
+        ]
+
+    @router.get("/course-recommendations/{video_id}")
+    def course_recommendations(video_id: str, exclude: str = Query("", max_length=119), mode: str = "auto"):
+        excluded = exclude.split(",") if exclude else []
+        if len(excluded) > RESULT_LIMIT or any(not re.fullmatch(r"[A-Za-z0-9_-]{11}", track_id) for track_id in excluded):
+            raise HTTPException(400, "Invalid excluded video ids")
+        song = song_by_id(video_id)
+        if song is None:
+            raise HTTPException(404, "Unknown video id")
+        selected_mode = mode if mode in ("tfidf", "llm", "auto") else "auto"
+        candidates = course_candidates(video_id, CANDIDATE_LIMIT, selected_mode)
+        return {"recommendations": rank_recommendations(song, candidates, excluded, song_by_id)}
+
     @router.get("/course-search")
-    def course_search(q: str = Query("", max_length=200), mode: str = "auto"):
+    def course_search(q: str = Query("", max_length=200), mode: str = "auto", include_recommendations: bool = True):
         """UPSpotify search: ranked lyrics matches with snippets and similar songs."""
         query = (q or "").strip()
         current = state()
@@ -895,10 +830,7 @@ def build_router(
             return {"query": "", "scanned": len(songs), "results": []}
 
         selected_mode = mode if mode in ("tfidf", "llm", "auto") else "auto"
-        try:
-            core = search_fn(query, CANDIDATE_LIMIT, mode=selected_mode)
-        except TypeError:
-            core = search_fn(query, CANDIDATE_LIMIT)
+        core = search_fn(query, CANDIDATE_LIMIT, mode=selected_mode)
         engine_used = core.get("engine") or ("tfidf" if selected_mode == "tfidf" else "lexical")
 
         found = {"results": []}
@@ -907,132 +839,20 @@ def build_router(
             if song is not None:
                 found["results"].append(enrich_result(result, song))
 
-        def similar(video_id: str, limit: int) -> List[Dict[str, Any]]:
-            rec_mode = "tfidf" if engine_used == "tfidf" else selected_mode
-            try:
-                payload = recommend_fn(video_id, max(1, min(limit, 50)), mode=rec_mode)
-            except TypeError:
-                payload = recommend_fn(video_id, max(1, min(limit, 50)))
-            items = []
-            for candidate in payload.get("recommendations") or []:
-                song = song_by_id(candidate.get("video_id", ""))
-                items.append(enrich_result(candidate, song))
-            return items
+        rec_mode = "tfidf" if engine_used == "tfidf" else selected_mode
 
         payload = build_payload(
             query,
             len(songs),
             found,
             lookup=song_by_id,
-            similar=similar,
+            similar=(lambda video_id, limit: course_candidates(video_id, limit, rec_mode)) if include_recommendations else None,
             snippet=snippet_for,
         )
         payload["engine"] = engine_used
+        if not include_recommendations:
+            payload["recommendations_deferred"] = True
         return payload
-
-    @router.post("/import", status_code=202)
-    def import_playlist(inp: ImportIn, request: Request = None):  # type: ignore[assignment]
-        """Queue a playlist or single track on the local indexer, or import 1 track in cloud."""
-        url = (inp.url or "").strip()
-        if not url:
-            raise HTTPException(400, "A YouTube song or playlist URL is required")
-        if inp.limit is not None and not 1 <= inp.limit <= 500:
-            raise HTTPException(400, "Invalid song limit")
-
-        import cloud_import
-
-        try:
-            kind, target_id = cloud_import.parse_import_url(url)
-        except cloud_import.ExternalPlaylistError as exc:
-            raise HTTPException(400, str(exc)) from exc
-        except ValueError:
-            kind, target_id = "", ""
-
-        if kind == "external_track":
-            if not cloud_import.enabled():
-                raise HTTPException(503, "Single-track cloud import is disabled")
-            try:
-                target_id, _resolved_query = cloud_import.resolve_external_to_youtube(url)
-            except cloud_import.ExternalTrackNotFoundError as exc:
-                raise HTTPException(
-                    404,
-                    {
-                        "code": "youtube_match_not_found",
-                        "message": f"No encontramos '{exc.query}' automáticamente en YouTube." if exc.query else "No encontramos esta canción automáticamente en YouTube.",
-                        "query": exc.query,
-                        "platform": exc.platform,
-                        "youtube_search_url": exc.youtube_search_url,
-                    },
-                ) from exc
-            kind = "track"
-
-        if kind == "track":
-            existing = song_by_id(target_id)
-            if existing is not None:
-                return {
-                    "status": "exists",
-                    "added": 0,
-                    "track": track_brief(existing),
-                }
-
-        try:
-            job = indexer_client.queue_playlist(url, inp.limit)
-        except indexer_client.IndexerRejected as error:
-            raise HTTPException(400, str(error)) from error
-        except indexer_client.IndexerUnavailable as error:
-            if kind == "track" and cloud_import.enabled():
-                client_ip = request.client.host if request and request.client else ""
-                try:
-                    song = cloud_import.import_single_track(
-                        target_id, client_ip=client_ip, turnstile_token=inp.turnstile_token or ""
-                    )
-                    return {
-                        "status": "committed",
-                        "added": 1,
-                        "track": track_brief(song),
-                    }
-                except PermissionError as exc:
-                    raise HTTPException(429, str(exc)) from exc
-                except LookupError as exc:
-                    raise HTTPException(404, str(exc)) from exc
-                except ValueError as exc:
-                    raise HTTPException(400, str(exc)) from exc
-                except RuntimeError as exc:
-                    raise HTTPException(503, str(exc)) from exc
-            if kind == "playlist":
-                raise HTTPException(
-                    503,
-                    "Full playlists run on the local indexer; on the public web you can import individual song links.",
-                ) from error
-            raise HTTPException(503, str(error)) from error
-        return {"job_id": job["job_id"], "status": job["status"]}
-
-    @router.post("/transcribe")
-    async def transcribe_clip(request: Request):
-        """Transcribe a short audio clip via Cloudflare Workers AI Whisper."""
-        import cloud_import
-
-        body = await request.body()
-        client_ip = request.client.host if request.client else ""
-        try:
-            transcript = cloud_import.transcribe_audio(body, client_ip=client_ip)
-        except ValueError as exc:
-            raise HTTPException(400, str(exc)) from exc
-        except PermissionError as exc:
-            raise HTTPException(429, str(exc)) from exc
-        except RuntimeError as exc:
-            raise HTTPException(503, str(exc)) from exc
-        return {"text": transcript}
-
-    @router.get("/import/{job_id}")
-    def import_status(job_id: str):
-        try:
-            job = indexer_client.job_status(job_id)
-        except indexer_client.IndexerRejected as error:
-            raise HTTPException(404, str(error)) from error
-        except indexer_client.IndexerUnavailable as error:
-            raise HTTPException(503, str(error)) from error
-        return {key: job.get(key) for key in ("status", "stage", "added", "error")}
 
     @router.get("/radio/{video_id}")
     def radio(video_id: str, limit: int = 16, seeds: str = ""):
@@ -1063,13 +883,6 @@ def build_router(
             "score_weights": (state().get("build") or {}).get("weights") or WEIGHTS,
             "recommendations": items,
         }
-
-    @router.get("/matrices/preview")
-    def matrices_preview(size: int = 12):
-        out = preview_matrices(state(), size)
-        if out is None:
-            raise HTTPException(404, "Nothing indexed yet")
-        return out
 
     @router.get("/artists")
     def artists():
@@ -1175,79 +988,94 @@ def build_router(
             "Server-side media proxy is retired; playback runs client-side via YouTube IFrame.",
         )
 
-    # -- playback session (server-tracked clock) --------------------------------
+    @router.post("/import", status_code=202)
+    def import_playlist(inp: ImportIn, request: Request = None):  # type: ignore[assignment]
+        url = inp.url.strip()
+        if inp.limit is not None and not 1 <= inp.limit <= 500:
+            raise HTTPException(400, "Invalid song limit")
 
-    class ProgressIn(BaseModel):
-        video_id: str
-        position: float = 0.0
-        duration: Optional[float] = None
-        state: str = "playing"
+        try:
+            kind, target_id = cloud_import.parse_import_url(url)
+            if kind == "track" and (existing := song_by_id(target_id)) is not None:
+                return {"status": "exists", "added": 0, "track": track_brief(existing)}
+            if kind == "external_track" and not cloud_import.enabled():
+                raise HTTPException(503, "Single-track cloud import is disabled")
 
-    def _session_payload(song: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-        with _SESSION_LOCK:
-            session = dict(_SESSION)
-        if not session:
-            return {"active": False}
-        elapsed = 0.0
-        if session.get("state") == "playing":
-            elapsed = max(0.0, time.monotonic() - session.get("monotonic", time.monotonic()))
-        position = max(0.0, float(session.get("position", 0.0)) + elapsed)
-        duration = session.get("duration") or 0.0
-        if duration:
-            position = min(position, float(duration))
-        song = song or song_by_id(session.get("video_id", ""))
-        parsed = lyrics_for(song) if song else {"lines": [], "synced": False}
-        synced = [
-            (i, line) for i, line in enumerate(parsed.get("lines") or [])
-            if line.get("t") is not None
-        ]
-        line_index = None
-        line = None
-        next_line = None
-        if synced:
-            times = [entry[1]["t"] for entry in synced]
-            cursor = bisect.bisect_right(times, position) - 1
-            if cursor >= 0:
-                line_index = synced[cursor][0]
-                line = synced[cursor][1]
-                if cursor + 1 < len(synced):
-                    next_line = synced[cursor + 1][1]
-        return {
-            "active": True,
-            "video_id": session.get("video_id"),
-            "position": round(position, 3),
-            "duration": duration or None,
-            "state": session.get("state"),
-            "synced": bool(synced),
-            "line_index": line_index,
-            "line": line,
-            "next_line": next_line,
-            "lines_total": len(parsed.get("lines") or []),
-            "server_time": time.time(),
-            "track": track_brief(song) if song else None,
-        }
+            client_ip = request.client.host if request and request.client else ""
+            with cloud_import.admit_import(client_ip, inp.turnstile_token or ""):
+                if kind == "external_track":
+                    target_id, _query = cloud_import.resolve_external_to_youtube(target_id)
+                    if (existing := song_by_id(target_id)) is not None:
+                        return {"status": "exists", "added": 0, "track": track_brief(existing)}
+                    url = f"https://www.youtube.com/watch?v={target_id}"
+                    kind = "track"
 
-    @router.post("/session")
-    def update_session(inp: ProgressIn):
-        if inp.video_id and not re.fullmatch(r"[A-Za-z0-9_-]{11}", inp.video_id):
-            raise HTTPException(400, "Invalid video id")
-        state_value = "paused" if inp.state == "paused" else "playing"
-        with _SESSION_LOCK:
-            _SESSION.clear()
-            _SESSION.update(
+                try:
+                    job = indexer_client.queue_playlist(url, inp.limit)
+                    return {"job_id": job["job_id"], "status": job["status"]}
+                except indexer_client.IndexerUnavailable:
+                    if indexer_client.configured():
+                        raise
+                    if kind == "playlist":
+                        raise RuntimeError("Full playlists run on the local indexer.")
+                    if not cloud_import.enabled():
+                        raise
+                    song = cloud_import.import_admitted_track(target_id)
+                    return {"status": "committed", "added": 1, "track": track_brief(song)}
+        except cloud_import.ExternalTrackNotFoundError as exc:
+            raise HTTPException(
+                404,
                 {
-                    "video_id": inp.video_id,
-                    "position": max(0.0, float(inp.position or 0.0)),
-                    "duration": float(inp.duration or 0.0),
-                    "state": state_value,
-                    "monotonic": time.monotonic(),
-                    "updated_at": time.time(),
-                }
-            )
-        return _session_payload()
+                    "code": "youtube_match_not_found",
+                    "message": f"No encontramos '{exc.query}' automáticamente en YouTube." if exc.query else "No encontramos esta canción automáticamente en YouTube.",
+                    "query": exc.query,
+                    "platform": exc.platform,
+                    "youtube_search_url": exc.youtube_search_url,
+                },
+            ) from exc
+        except (PermissionError, indexer_client.IndexerBusy) as exc:
+            raise HTTPException(429, str(exc)) from exc
+        except LookupError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except (ValueError, indexer_client.IndexerRejected) as exc:
+            raise HTTPException(400, str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(503, str(exc)) from exc
 
-    @router.get("/session")
-    def read_session():
-        return _session_payload()
+    @router.post("/transcribe")
+    async def transcribe_clip(request: Request):
+        """Transcribe a short audio clip via Cloudflare Workers AI Whisper."""
+        content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+        if content_type not in cloud_import.AUDIO_CONTENT_TYPES:
+            raise HTTPException(415, "Unsupported audio content type")
+        content_length = request.headers.get("content-length")
+        if content_length and content_length.isdecimal() and int(content_length) > cloud_import.MAX_AUDIO_BYTES:
+            raise HTTPException(413, "Audio clip exceeds 5 MiB")
 
+        audio = bytearray()
+        async for chunk in request.stream():
+            if len(audio) + len(chunk) > cloud_import.MAX_AUDIO_BYTES:
+                raise HTTPException(413, "Audio clip exceeds 5 MiB")
+            audio.extend(chunk)
+
+        client_ip = request.client.host if request.client else ""
+        try:
+            transcript = await run_in_threadpool(cloud_import.transcribe_audio, bytes(audio), client_ip=client_ip)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(429, str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(503, str(exc)) from exc
+        return {"text": transcript}
+
+    @router.get("/import/{job_id}")
+    def import_status(job_id: str):
+        try:
+            job = indexer_client.job_status(job_id)
+        except indexer_client.IndexerRejected as error:
+            raise HTTPException(404, str(error)) from error
+        except indexer_client.IndexerUnavailable as error:
+            raise HTTPException(503, str(error)) from error
+        return {key: job.get(key) for key in ("status", "stage", "added", "error")}
     return router

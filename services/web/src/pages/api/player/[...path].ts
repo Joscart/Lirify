@@ -6,10 +6,7 @@
  *   *    /api/player/<anything else>     -> server-side HTTP proxy to python-backend
  *
  * Search and recommendations are gRPC because they are the two calls that expose
- * ranking logic. The remaining player routes (course search, catalogue, import,
- * lyrics, stream resolution, byte-range video proxy, playback session) are proxied
- * server-side: the browser still only ever talks to this origin, and no database
- * driver exists in this image.
+ * player ranking. Course search, catalogue, import and lyrics use the HTTP proxy.
  */
 
 import type { APIRoute } from "astro";
@@ -27,6 +24,7 @@ const ALLOWED_PREFIXES = [
   "tracks",
   "track/",
   "course-search",
+  "course-recommendations/",
   "search",
   "radio/",
   "artists",
@@ -36,7 +34,6 @@ const ALLOWED_PREFIXES = [
   "videos",
   "import",
   "transcribe",
-  "session",
 ];
 
 function isSafePlayerPath(rawPath: string): boolean {
@@ -83,13 +80,14 @@ async function proxy(request: Request, url: URL, path: string): Promise<Response
     if (value) headers.set(name, value);
   }
 
-  const init: RequestInit = {
+  const init: RequestInit & { duplex?: "half" } = {
     method: request.method,
     headers,
     redirect: "manual",
   };
-  if (request.method !== "GET" && request.method !== "HEAD") {
-    init.body = await request.arrayBuffer();
+  if (request.method !== "GET" && request.method !== "HEAD" && request.body) {
+    init.body = request.body;
+    init.duplex = "half";
   }
 
   const upstream = await fetch(target, init);

@@ -1,7 +1,7 @@
 import { api } from "./api";
 import { emit } from "./bus";
 import { clamp } from "./format";
-import type { SessionPayload, Track } from "./types";
+import type { Track } from "./types";
 
 type Mode = "audio" | "video";
 type Repeat = "off" | "all" | "one";
@@ -26,7 +26,6 @@ export interface PlayerState {
   mini: boolean;
   automix: boolean;
   usingIframe: boolean;
-  session: SessionPayload | null;
 }
 
 const STORE_KEY = "lirify.player.v1";
@@ -81,7 +80,7 @@ class YouTubeBridge {
     this.host = host;
   }
 
-  private fit(): void {
+  fit(): void {
     if (!this.player) return;
     const rect = this.host.getBoundingClientRect();
     const width = Math.max(320, Math.round(rect.width));
@@ -276,7 +275,6 @@ export class PlayerEngine {
     mini: false,
     automix: true,
     usingIframe: false,
-    session: null,
   };
 
   private audio!: HTMLAudioElement;
@@ -285,8 +283,6 @@ export class PlayerEngine {
   private bridge: YouTubeBridge | null = null;
   private bridgeTimer: number | undefined;
   private playToken = 0;
-  private sessionTimer: number | undefined;
-  private sessionInFlight = false;
   private likes = new Set<string>();
   private started = false;
   private tickRaf = 0;
@@ -319,12 +315,10 @@ export class PlayerEngine {
     this.audio.addEventListener("play", () => {
       this.state.playing = true;
       this.state.buffering = false;
-      this.postSession();
       emit("playback", this.state);
     });
     this.audio.addEventListener("pause", () => {
       this.state.playing = false;
-      this.postSession();
       emit("playback", this.state);
     });
     this.audio.addEventListener("waiting", () => {
@@ -358,7 +352,6 @@ export class PlayerEngine {
 
     this.loadLikes();
     this.restore();
-    this.sessionTimer = window.setInterval(() => this.postSession(), 1200);
     this.updateMediaSessionActions();
     this.startTick();
   }
@@ -480,7 +473,6 @@ export class PlayerEngine {
       this.syncSurface();
       this.startBridgeTimer();
       emit("playback", this.state);
-      this.postSession();
     } catch (error) {
       this.failVideo(error instanceof Error ? error.message : "Video playback failed.");
     }
@@ -551,7 +543,6 @@ export class PlayerEngine {
     if (token !== this.playToken) return;
     this.state.loading = false;
     emit("playback", this.state);
-    this.postSession();
   }
 
   async useIframeFallback(reason?: string): Promise<void> {
@@ -657,14 +648,12 @@ export class PlayerEngine {
     if (this.state.usingIframe && this.bridge) {
       this.bridge.pause();
       this.state.playing = false;
-      this.postSession();
       emit("playback", this.state);
       return;
     }
     if (this.state.mode === "video" && this.bridge) {
       this.bridge.pause();
       this.state.playing = false;
-      this.postSession();
       emit("playback", this.state);
       return;
     }
@@ -741,7 +730,6 @@ export class PlayerEngine {
     }
     emit("seek", target);
     emit("playback", this.state);
-    this.postSession();
   }
 
   seekBy(delta: number): void {
@@ -930,45 +918,13 @@ export class PlayerEngine {
     return out;
   }
 
-  // -- playback clock / session -------------------------------------------
+  // -- playback clock -------------------------------------------
 
   alignedTime(): number {
     if (this.state.loading) return this.state.position;
     if (this.state.usingIframe && this.bridge) return this.bridge.position();
     if (this.audio?.readyState > 0 && Number.isFinite(this.audio.currentTime)) return this.audio.currentTime;
     return this.state.position;
-  }
-
-  sessionLine(): number | null {
-    const index = this.state.session?.line_index;
-    return typeof index === "number" ? index : null;
-  }
-
-  private async postSession(): Promise<void> {
-    if (!this.current) return;
-    if (this.sessionInFlight) return;
-    this.sessionInFlight = true;
-    const track = this.current;
-    const position = this.state.position;
-    const duration = this.state.duration || track.duration || 0;
-    try {
-      const session = await api.session({
-        video_id: track.id,
-        position,
-        duration,
-        state: this.state.playing ? "playing" : "paused",
-      });
-      this.state.session = session;
-      emit("session", session);
-    } catch {
-      /* keep interpolating locally */
-    } finally {
-      this.sessionInFlight = false;
-    }
-  }
-
-  async refreshSession(): Promise<void> {
-    await this.postSession();
   }
 
   // -- media session -------------------------------------------------------

@@ -70,25 +70,21 @@ class LexicalFallbackAndSnippetTests(unittest.TestCase):
                 "duration": 180.0,
             }
         ]
-        state_backup = dict(main.STATE)
-        try:
-            main.STATE.update(
-                songs=songs,
-                ids=[s["video_id"] for s in songs],
-                by_id={s["video_id"]: s for s in songs},
-            )
-            main.TFIDF.build([])
-            with patch.object(main, "QUERY_EMBEDDINGS", False), patch.object(
-                main, "ensure_fresh_index"
-            ):
-                # Force empty TFIDF to exercise the basic lexical fallback branch
-                with patch.object(main.TFIDF, "search", return_value={"query": "corazon", "results": [], "engine": "tfidf"}):
-                    out = main.search("Corazón de fuego", limit=5)
-            self.assertEqual(len(out["results"]), 1)
-            self.assertEqual(out["results"][0]["video_id"], "vid00000010")
-        finally:
-            main.STATE.clear()
-            main.STATE.update(state_backup)
+        state = {
+            "songs": songs,
+            "ids": [songs[0]["video_id"]],
+            "by_id": {songs[0]["video_id"]: songs[0]},
+        }
+        catalog = main.Catalog(state, main.TfidfEngine(songs))
+        with (
+            patch.object(main, "CATALOG", catalog),
+            patch.object(main, "QUERY_EMBEDDINGS", False),
+            patch.object(main, "ensure_fresh_index"),
+            patch.object(catalog.tfidf, "search", return_value={"query": "corazon", "results": [], "engine": "tfidf"}),
+        ):
+            out = main.search("Corazón de fuego", limit=5)
+        self.assertEqual(len(out["results"]), 1)
+        self.assertEqual(out["results"][0]["video_id"], "vid00000010")
 
     def test_course_search_always_returns_non_empty_snippet(self):
         songs = [
@@ -121,7 +117,7 @@ class LexicalFallbackAndSnippetTests(unittest.TestCase):
                     }
                 ],
             },
-            lambda vid, limit=10, mode="auto": {"recommendations": []},
+            lambda vid, limit=10, seeds="", *, mode="auto": {"recommendations": []},
         )
         endpoint = next(
             r.endpoint for r in router.routes if getattr(r, "path", "") == "/api/player/course-search"

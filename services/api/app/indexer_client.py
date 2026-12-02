@@ -34,6 +34,10 @@ class IndexerRejected(RuntimeError):
     """The indexer rejected the request (invalid URL, unknown job)."""
 
 
+class IndexerBusy(RuntimeError):
+    """The local indexer has no space for this submission."""
+
+
 def configured() -> bool:
     return bool(TARGET)
 
@@ -59,6 +63,8 @@ def _translate(error: grpc.RpcError) -> Exception:
     detail = error.details() if hasattr(error, "details") else str(error)
     if code in (grpc.StatusCode.INVALID_ARGUMENT, grpc.StatusCode.NOT_FOUND):
         return IndexerRejected(detail or "playlist rejected")
+    if code == grpc.StatusCode.RESOURCE_EXHAUSTED:
+        return IndexerBusy(detail or "Indexer queue is full")
     return IndexerUnavailable(f"local-indexer unreachable: {detail}")
 
 

@@ -1,10 +1,10 @@
 import { api } from "./api";
 import { emit } from "./bus";
-import { createDictation, dictationLanguage, dictationSupported } from "./dictation";
+import { createDictation, dictationSupported } from "./dictation";
 import { escapeHtml, highlight } from "./format";
 import { iconMarkup } from "./icons";
 import { text } from "./locale";
-import type { CourseSearchPayload, SearchMode, Track } from "./types";
+import type { CourseMatch, CourseResult, CourseSearchPayload, SearchMode, Track } from "./types";
 
 function fmtPercent(value: number): string {
   return new Intl.NumberFormat(text("es-EC", "en-US"), {
@@ -204,6 +204,76 @@ export function courseLanding(
 
 type RenderRow = (track: Track, index: number, queue: Track[], key: string) => HTMLElement;
 
+function renderRecommendations(
+  track: CourseResult,
+  open: boolean,
+  renderRow: RenderRow,
+  fetchRecommendations?: () => Promise<{ recommendations: CourseMatch[] }>,
+): HTMLElement {
+  const details = document.createElement("details");
+  details.className = "course-recommendations";
+  const summary = document.createElement("summary");
+  summary.textContent = text("Canciones similares", "Similar songs");
+  const status = document.createElement("p");
+  status.setAttribute("role", "status");
+  status.hidden = true;
+  const recommendations = document.createElement("ul");
+  details.append(summary, status, recommendations);
+
+  function show(matches: CourseMatch[]): void {
+    recommendations.replaceChildren(...matches.map((recommendation, index) => {
+      const item = document.createElement("li");
+      const row = renderRow(recommendation, index, matches, `course:similar:${track.id}`);
+      const metadata = row.querySelector(".track-artist");
+      if (metadata) {
+        const score = document.createElement("span");
+        score.className = "course-score-inline";
+        score.textContent = fmtPercent(recommendation.score);
+        score.title = scoreBreakdown(
+          recommendation,
+          text("Similitud con la canción principal", "Similarity to the main result"),
+        );
+        metadata.append(score);
+      }
+      item.append(row);
+      return item;
+    }));
+    status.hidden = matches.length > 0;
+    if (!matches.length) status.textContent = text("No hay canciones similares.", "No similar songs found.");
+    else summary.textContent = `${matches.length} ${text("canciones similares", "similar songs")}`;
+  }
+
+  if (fetchRecommendations) {
+    let loading = false;
+    let loaded = false;
+    const load = async () => {
+      if (loaded || loading || !details.open) return;
+      loading = true;
+      status.hidden = false;
+      status.textContent = text("Buscando canciones similares…", "Finding similar songs…");
+      try {
+        const response = await fetchRecommendations();
+        if (details.isConnected) show(response.recommendations);
+        loaded = true;
+      } catch {
+        status.textContent = text("No se pudieron cargar las canciones similares.", "Couldn't load similar songs.");
+        const retry = document.createElement("button");
+        retry.type = "button";
+        retry.textContent = text("Reintentar", "Retry");
+        retry.addEventListener("click", () => void load());
+        status.append(" ", retry);
+      } finally {
+        loading = false;
+      }
+    };
+    details.addEventListener("toggle", () => void load());
+  } else {
+    show(track.recommendations);
+  }
+  details.open = open;
+  return details;
+}
+
 export function courseResults(
   payload: CourseSearchPayload,
   renderRow: RenderRow,
@@ -249,6 +319,8 @@ export function courseResults(
   }
   const list = document.createElement("ol");
   list.className = "course-result-list";
+  const excluded = payload.results.map((track) => track.id);
+  const recommendationMode = payload.engine === "tfidf" ? "tfidf" : activeMode;
   payload.results.forEach((track, index) => {
     const row = document.createElement("li");
     row.className = "course-result";
@@ -263,32 +335,11 @@ export function courseResults(
       </div>
       ${track.snippet ? `<blockquote class="course-lyric" lang="${track.language === "es" ? "es" : "en"}">“${highlight(track.snippet, payload.query)}”</blockquote>` : ""}`;
     article.append(meta);
-    if (track.recommendations.length) {
-      const details = document.createElement("details");
-      details.className = "course-recommendations";
-      details.open = index === 0;
-      const summary = document.createElement("summary");
-      summary.textContent = `${track.recommendations.length} ${text("canciones similares", "similar songs")}`;
-      const recommendations = document.createElement("ul");
-      track.recommendations.forEach((recommendation, i) => {
-        const item = document.createElement("li");
-        const recRow = renderRow(recommendation, i, track.recommendations, `course:similar:${track.id}`);
-        const recMeta = recRow.querySelector(".track-artist");
-        if (recMeta) {
-          const chip = document.createElement("span");
-          chip.className = "course-score-inline";
-          chip.textContent = fmtPercent(recommendation.score);
-          chip.title = scoreBreakdown(
-            recommendation,
-            text("Similitud con la canción principal", "Similarity to the main result"),
-          );
-          recMeta.append(chip);
-        }
-        item.append(recRow);
-        recommendations.append(item);
-      });
-      details.append(summary, recommendations);
-      article.append(details);
+    if (track.recommendations.length || payload.recommendations_deferred) {
+      const request = payload.recommendations_deferred
+        ? () => api.courseRecommendations(track.id, excluded, recommendationMode)
+        : undefined;
+      article.append(renderRecommendations(track, index === 0, renderRow, request));
     }
     row.append(article);
     list.append(row);

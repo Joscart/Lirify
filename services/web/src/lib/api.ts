@@ -1,12 +1,12 @@
 import type {
   ArtistPayload,
   Bootstrap,
+  CourseMatch,
   CourseSearchPayload,
   LyricsPayload,
   PlaylistPayload,
+  SearchMode,
   SearchPayload,
-  SessionPayload,
-  StreamPayload,
   Track,
 } from "./types";
 
@@ -89,10 +89,16 @@ export const api = {
     }),
   search: (query: string, limit = 24) =>
     request<SearchPayload>(`/search?q=${encodeURIComponent(query)}&limit=${limit}`),
-  courseSearch: (query: string, mode: "auto" | "llm" | "tfidf" = "auto") =>
+  courseSearch: (query: string, mode: SearchMode = "auto") =>
     request<CourseSearchPayload>(
-      `/course-search?q=${encodeURIComponent(query)}${mode !== "auto" ? `&mode=${mode}` : ""}`,
+      `/course-search?q=${encodeURIComponent(query)}&mode=${mode}&include_recommendations=false`,
     ),
+  courseRecommendations: (id: string, excluded: string[], mode: SearchMode) => {
+    const params = new URLSearchParams({ exclude: excluded.join(","), mode });
+    return request<{ recommendations: CourseMatch[] }>(
+      `/course-recommendations/${encodeURIComponent(id)}?${params}`,
+    );
+  },
   radio: (id: string, limit = 16, seeds: string[] = []) =>
     request<{ seed: Track; recommendations: Track[]; engine?: string }>(
       `/radio/${id}?limit=${limit}${seeds.length ? `&seeds=${encodeURIComponent(seeds.join(","))}` : ""}`,
@@ -105,21 +111,7 @@ export const api = {
     ),
   videos: (offset = 0, limit = 60) =>
     request<{ total: number; videos: Track[] }>(`/videos?offset=${offset}&limit=${limit}`),
-  stream: (id: string, probe = false) =>
-    request<StreamPayload>(`/stream/${id}${probe ? "?probe=1" : ""}`),
-  session: (body: {
-    video_id: string;
-    position: number;
-    duration?: number;
-    state?: string;
-  }) =>
-    request<SessionPayload>("/session", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    }),
-  sessionNow: () => request<SessionPayload>("/session"),
-  proxy: (id: string) => `${MEDIA_BASE}/proxy/${id}`,
+
 };
 
 export function thumbFor(id: string, size: "hq" | "maxres" | "mq" = "hq"): string {
