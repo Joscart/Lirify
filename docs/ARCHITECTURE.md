@@ -185,8 +185,8 @@ works against either target (`DASHBOARD_MODE=local` adds the controls).
 | --- | --- |
 | `GET/POST/PUT/DELETE /db/songsâ€¦` | Atlas song CRUD (keeps the in-memory index and the Qdrant point in sync) |
 | `GET /db/vectors`, `DELETE /db/vectors/{id}`, `POST /db/vectors/{id}/embed` | Qdrant point CRUD / single re-embed |
-| `POST /db/vectors/rebuild` | Re-embed every Atlas song over the current collection |
-| `POST /db/vectors/reset` | Drop the collection, reload from Atlas, re-embed from zero |
+| `POST /db/vectors/rebuild` | Re-embed from Atlas, verify a staging collection and switch the active alias |
+| `POST /db/vectors/reset` | Rebuild and switch the active alias while keeping the previous collection |
 | `POST /db/index/reload` | Drop the in-memory index and rehydrate terms from Atlas |
 
 go-ui proxies these under `/api/db/*` in local mode (`ADMIN_API_URL`). The admin
@@ -462,13 +462,12 @@ port 8080 (host `127.0.0.1:8082`).
 1. Start the local stack:
 
    ```bash
-   docker compose -f docker-compose.yml -f docker-compose.local-indexer.yml \
+   docker compose --profile indexer \
      up -d local-indexer local-ui
    ```
 
-   The overlay already sets `QUERY_EMBED_URL=http://local-indexer:8080` on the
-   `api` service, so inside Compose there is nothing else to configure. If your
-   `.env` defines `QUERY_EMBED_URL` explicitly, it wins.
+   In `.env`, set `QUERY_EMBED_URL=http://local-indexer:8080`. For the
+   `gpu` profile use `http://local-indexer-gpu:8080`.
 
 2. For an API running on the host (not in Compose), point it at the published
    admin port instead:
@@ -483,7 +482,7 @@ port 8080 (host `127.0.0.1:8082`).
 3. Recreate the API so it reads the new value:
 
    ```bash
-   docker compose -f docker-compose.yml -f docker-compose.local-indexer.yml \
+   docker compose --profile indexer \
      up -d --force-recreate api
    ```
 
