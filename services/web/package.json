@@ -3,6 +3,7 @@
   "type": "module",
   "version": "1.0.0",
   "private": true,
+  "packageManager": "pnpm@10.28.2",
   "scripts": {
     "dev": "astro dev --host",
     "build": "astro build",
@@ -11,9 +12,14 @@
     "check": "astro check"
   },
   "dependencies": {
-    "@astrojs/node": "^8.3.4",
+    "@astrojs/node": "^11.1.15",
     "@grpc/grpc-js": "^1.12.2",
     "@grpc/proto-loader": "^0.7.13",
-    "astro": "^4.16.0"
+    "astro": "^7.4.14"
+  },
+  "devDependencies": {
+    "@astrojs/check": "0.9.12",
+    "@types/node": "^22.20.7",
+    "typescript": "~5.9.3"
   }
 }

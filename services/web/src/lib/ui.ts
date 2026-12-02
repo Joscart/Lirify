@@ -1,18 +1,20 @@
 import { api } from "./api";
 import { createDictation, dictationLanguage, dictationSupported } from "./dictation";
-import { inLanguage, language, text } from "./locale";
+import { getLanguage, setLanguage, text } from "./locale";
 import { emit, on } from "./bus";
 import { clamp, debounce, escapeHtml, fmtTime, seededBars } from "./format";
 import { iconMarkup } from "./icons";
-import { lyrics } from "./lyrics";
+import { lyrics, parseOffsetInput } from "./lyrics";
 import { recordPlay } from "./history";
 import { player } from "./player";
+import { createTheater } from "./theater";
 import type { Bootstrap, Playlist, Track } from "./types";
 import {
   bindViewEvents,
-  currentBootstrap,
+  currentRoute,
   findTrack,
   getBootstrap,
+  localizePlaylist,
   navigate,
   parseRoute,
   playPlaylist,
@@ -101,7 +103,6 @@ function renderPlayerMeta(): void {
   const artist = $("pb-artist");
   const art = $<HTMLImageElement>("pb-art-img");
   const fallback = $("pb-art-fallback");
-  const like = $("btn-like");
   const miniTitle = $("mini-title");
   const miniArtist = $("mini-artist");
   const miniArt = $<HTMLImageElement>("mini-art");
@@ -122,10 +123,13 @@ function renderPlayerMeta(): void {
     if (miniFallback) miniFallback.style.display = "grid";
   }
 
-  if (like && track) {
+  if (track) {
     const liked = player.isLiked(track.id);
-    like.classList.toggle("is-liked", liked);
-    like.setAttribute("aria-pressed", String(liked));
+    for (const id of ["btn-like", "t-like"]) {
+      const btn = $(id);
+      btn?.classList.toggle("is-liked", liked);
+      btn?.setAttribute("aria-pressed", String(liked));
+    }
   }
 
   const theaterTitle = $("theater-title");
@@ -161,9 +165,8 @@ function renderTransport(): void {
   const pauseIcon = play?.querySelector<SVGElement>(".icon-pause");
   if (play) {
     const playing = state.playing;
-    // `hidden` is an HTMLElement property; SVG elements need the attribute.
-    playIcon?.toggleAttribute("hidden", playing);
-    pauseIcon?.toggleAttribute("hidden", !playing);
+    playIcon?.toggleAttribute("data-hidden", playing);
+    pauseIcon?.toggleAttribute("data-hidden", !playing);
     play.setAttribute("aria-label", playing ? text("Pausar", "Pause") : text("Reproducir", "Play"));
     play.dataset.loading = String(state.loading && !state.playing);
     play.dataset.tip = state.loading ? text("Cargando…", "Loading…") : playing ? text("Pausar", "Pause") : text("Reproducir", "Play");
@@ -172,20 +175,23 @@ function renderTransport(): void {
   if (theaterPlay) {
     const iconPlay = theaterPlay.querySelector<SVGElement>(".icon-play");
     const iconPause = theaterPlay.querySelector<SVGElement>(".icon-pause");
-    iconPlay?.toggleAttribute("hidden", state.playing);
-    iconPause?.toggleAttribute("hidden", !state.playing);
+    iconPlay?.toggleAttribute("data-hidden", state.playing);
+    iconPause?.toggleAttribute("data-hidden", !state.playing);
   }
   const miniPlay = $("mini-play");
   if (miniPlay) {
     miniPlay.innerHTML = iconMarkup(state.playing ? "pause" : "play", "", 16);
   }
 
-  const shuffle = $("btn-shuffle");
-  shuffle?.classList.toggle("is-on", state.shuffle);
-  shuffle?.setAttribute("aria-pressed", String(state.shuffle));
+  for (const id of ["btn-shuffle", "t-shuffle"]) {
+    const shuffle = $(id);
+    shuffle?.classList.toggle("is-on", state.shuffle);
+    shuffle?.setAttribute("aria-pressed", String(state.shuffle));
+  }
 
-  const repeat = $("btn-repeat");
-  if (repeat) {
+  for (const id of ["btn-repeat", "t-repeat"]) {
+    const repeat = $(id);
+    if (!repeat) continue;
     const isOn = state.repeat !== "off";
     repeat.classList.toggle("is-on", isOn);
     repeat.setAttribute("aria-pressed", String(isOn));
@@ -196,16 +202,22 @@ function renderTransport(): void {
     repeat.innerHTML = iconMarkup(state.repeat === "one" ? "repeat-one" : "repeat", "", 16);
   }
 
-  const mute = $("btn-mute");
-  if (mute) {
-    const icon = state.muted || state.volume === 0 ? "volume-mute" : state.volume < 0.45 ? "volume-low" : "volume-high";
-    mute.innerHTML = iconMarkup(icon, "", 17);
-    mute.setAttribute("aria-label", state.muted ? text("Activar sonido", "Unmute") : text("Silenciar", "Mute"));
+  const volPct = Math.round((state.muted ? 0 : state.volume) * 100);
+  const volIcon = state.muted || state.volume === 0 ? "volume-mute" : state.volume < 0.45 ? "volume-low" : "volume-high";
+  const volLabel = state.muted ? text("Activar sonido", "Unmute") : text("Silenciar", "Mute");
+  for (const id of ["btn-mute", "t-mute"]) {
+    const mute = $(id);
+    if (!mute) continue;
+    mute.innerHTML = iconMarkup(volIcon, "", 17);
+    mute.setAttribute("aria-label", volLabel);
   }
-  const fill = $("volume-fill");
-  if (fill) fill.style.setProperty("--v", `${Math.round((state.muted ? 0 : state.volume) * 100)}%`);
-  const volume = $("volume");
-  volume?.setAttribute("aria-valuenow", String(Math.round((state.muted ? 0 : state.volume) * 100)));
+  for (const id of ["volume-fill", "t-volume-fill"]) {
+    const fill = $(id);
+    if (fill) fill.style.setProperty("--v", `${volPct}%`);
+  }
+  for (const id of ["volume", "t-volume"]) {
+    $(id)?.setAttribute("aria-valuenow", String(volPct));
+  }
 
   const video = $("btn-video");
   video?.classList.toggle("is-on", state.mode === "video");
@@ -293,7 +305,7 @@ function renderAllChrome(): void {
   renderPlayerMeta();
   renderTransport();
   renderProgress();
-  renderTheater();
+  theater.render();
   renderQueue();
 }
 
@@ -312,12 +324,13 @@ function fillSidebar(data: Bootstrap): void {
     list.innerHTML = picks
       .map((playlist) => {
         const cover = playlist.covers?.[0] || playlist.cover;
+        const localized = localizePlaylist(playlist);
         return `<li>
           <a class="sidebar-playlist" href="#/playlist/${encodeURIComponent(playlist.id)}" data-sidebar-playlist="${escapeHtml(
             playlist.id,
           )}">
             ${cover ? `<img src="${cover}" alt="" loading="lazy" />` : `<span class="mosaic"></span>`}
-            <span class="meta"><b>${escapeHtml(playlist.title)}</b><span>${playlist.count} ${
+            <span class="meta"><b>${escapeHtml(localized.title)}</b><span>${playlist.count} ${
               playlist.count === 1 ? text("canción", "track") : text("canciones", "tracks")
             }</span></span>
           </a>
@@ -644,62 +657,13 @@ function toggleQueue(): void {
   setPanelOpen(!same, "queue");
 }
 
-function setTheaterOpen(open: boolean): void {
-  document.body.dataset.theater = open ? "open" : "closed";
-  $("theater")?.setAttribute("aria-hidden", String(!open));
-  if (open) {
+const theater = createTheater({
+  beforeOpen: () => {
     if (document.body.dataset.sideTab === "queue") setPanelOpen(false);
     setMini(false);
-    renderTheater();
-    lyrics.tick(true);
-    lyrics.follow();
-  }
-}
-
-function openTheater(forceVideo = false): void {
-  const track = player.state.current;
-  if (!track) {
-    addToast(text("Reproduce una canción para abrir el video.", "Play a track first to open the theater."));
-    return;
-  }
-  setTheaterOpen(true);
-  if (forceVideo) player.setMode("video");
-  else {
-    renderTheater();
-    requestAnimationFrame(() => lyrics.tick(true));
-  }
-}
-
-function closeTheater(): void {
-  if (player.state.mode === "video") {
-    player.closeVideo();
-  } else {
-    // Audio now lives in the hidden IFrame bridge; closing the theater overlay
-    // must not stop it.
-    setTheaterOpen(false);
-  }
-}
-
-function renderTheater(): void {
-  const state = player.state;
-  const track = state.current;
-  const theater = $("theater");
-  const isVideo = state.mode === "video";
-  theater?.classList.toggle("is-video", isVideo);
-  $("theater-video")?.classList.toggle("is-video", isVideo);
-  const cover = $<HTMLImageElement>("theater-cover");
-  if (cover && track) {
-    setImage(cover, null, track.thumb, track.art);
-    cover.alt = track.title;
-    theater?.style.setProperty("--cover-url", `url("${track.thumb}")`);
-  }
-  const empty = $("theater-empty");
-  if (empty) empty.hidden = true;
-  const modeLabel = $("theater-mode-label");
-  if (modeLabel) modeLabel.textContent = isVideo ? text("Modo audio", "Audio mode") : text("Ver video", "Watch video");
-  const toggle = $("theater-lyrics-toggle");
-  toggle?.setAttribute("aria-pressed", String(!theater?.classList.contains("is-lyrics-hidden")));
-}
+  },
+  setCover: setImage,
+});
 
 function setMini(enabled: boolean): void {
   player.state.mini = enabled;
@@ -1070,13 +1034,13 @@ function bindPlayer(): void {
       source: undefined,
     });
   });
-  const openNowPlaying = () => {
+  const openNowPlaying = (event: Event) => {
     if (!player.state.current) {
       addToast(text("Elige primero una canción.", "Pick a song first."));
       return;
     }
     if (window.innerWidth < 980) setLyricsOpen(true);
-    else openTheater(false);
+    else theater.open(false, event.currentTarget as HTMLElement);
   };
   $("pb-art")?.addEventListener("click", openNowPlaying);
   $("pb-title")?.addEventListener("click", openNowPlaying);
@@ -1084,22 +1048,22 @@ function bindPlayer(): void {
     element?.addEventListener("keydown", (event) => {
       if (event.key !== "Enter" && event.key !== " ") return;
       event.preventDefault();
-      openNowPlaying();
+      openNowPlaying(event);
     });
   }
   $("pb-artist")?.addEventListener("click", () => {
     const track = player.state.current;
     if (track) navigate(`/artist/${track.artist_id}`);
   });
-  $("btn-video")?.addEventListener("click", () => {
+  $("btn-video")?.addEventListener("click", (event) => {
     if (!player.state.current) return addToast(text("Elige una canción para ver el video.", "Pick a song to watch."));
     if (player.state.mode === "video") {
       player.setMode("audio");
     } else {
-      openTheater(true);
+      theater.open(true, event.currentTarget as HTMLElement);
     }
   });
-  $("btn-theater")?.addEventListener("click", () => openTheater(false));
+  $("btn-theater")?.addEventListener("click", (event) => theater.open(false, event.currentTarget as HTMLElement));
   $("btn-lyrics")?.addEventListener("click", toggleLyrics);
   $("btn-lyrics-top")?.addEventListener("click", toggleLyrics);
   $("btn-mini")?.addEventListener("click", toggleMini);
@@ -1110,7 +1074,8 @@ function bindPlayer(): void {
 
   bindWaveform($("seek"), $("seek-wave"));
   bindWaveform($("t-seek"), $("t-wave"));
-  bindVolume();
+  bindVolume("volume");
+  bindVolume("t-volume");
   bindMobileSeek();
 }
 
@@ -1151,9 +1116,11 @@ function bindMobileSeek(): void {
 }
 
 function likeButton(liked: boolean, trackId: string): void {
-  const button = $("btn-like");
-  button?.classList.toggle("is-liked", liked);
-  button?.setAttribute("aria-pressed", String(liked));
+  for (const id of ["btn-like", "t-like"]) {
+    const button = $(id);
+    button?.classList.toggle("is-liked", liked);
+    button?.setAttribute("aria-pressed", String(liked));
+  }
   syncLikeButtons(trackId, liked);
   renderPlayerMeta();
   addToast(liked ? text("Canción añadida a tus favoritos", "Added to your liked songs") : text("Canción quitada de tus favoritos", "Removed from liked songs"));
@@ -1227,8 +1194,8 @@ function bindWaveform(container: HTMLElement | null, wave: HTMLElement | null): 
   });
 }
 
-function bindVolume(): void {
-  const volume = $("volume");
+function bindVolume(sliderId = "volume"): void {
+  const volume = $(sliderId);
   if (!volume) return;
   let dragging = false;
   const percent = (event: PointerEvent) => {
@@ -1282,8 +1249,47 @@ function bindPanels(): void {
       setPanelOpen(true, name);
     });
   }
-  $("lyrics-offset-minus")?.addEventListener("click", () => lyrics.adjustOffset(-0.25));
-  $("lyrics-offset-plus")?.addEventListener("click", () => lyrics.adjustOffset(0.25));
+  const bindOffsetControls = (minusId: string, inputId: string, plusId: string): void => {
+    $(minusId)?.addEventListener("click", () => lyrics.adjustOffset(-0.25));
+    $(plusId)?.addEventListener("click", () => lyrics.adjustOffset(0.25));
+    const offsetInput = $(inputId) as HTMLInputElement | null;
+    if (!offsetInput) return;
+    offsetInput.addEventListener("focus", () => {
+      offsetInput.value = String(lyrics.offset);
+      offsetInput.select();
+    });
+    offsetInput.addEventListener("keydown", (event) => {
+      event.stopPropagation();
+      if (event.key === "Enter") {
+        event.preventDefault();
+        const parsed = parseOffsetInput(offsetInput.value);
+        if (parsed !== null) lyrics.setOffset(parsed);
+        else lyrics.syncOffsetInput();
+        offsetInput.blur();
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        lyrics.syncOffsetInput();
+        offsetInput.blur();
+      } else if (event.key === "ArrowUp") {
+        event.preventDefault();
+        lyrics.adjustOffset(0.25);
+        offsetInput.value = String(lyrics.offset);
+        offsetInput.select();
+      } else if (event.key === "ArrowDown") {
+        event.preventDefault();
+        lyrics.adjustOffset(-0.25);
+        offsetInput.value = String(lyrics.offset);
+        offsetInput.select();
+      }
+    });
+    offsetInput.addEventListener("blur", () => {
+      const parsed = parseOffsetInput(offsetInput.value);
+      if (parsed !== null) lyrics.setOffset(parsed);
+      else lyrics.syncOffsetInput();
+    });
+  };
+  bindOffsetControls("lyrics-offset-minus", "lyrics-offset", "lyrics-offset-plus");
+  bindOffsetControls("theater-lyrics-offset-minus", "theater-lyrics-offset", "theater-lyrics-offset-plus");
   $("lyrics-follow")?.addEventListener("click", () => lyrics.follow());
   $("theater-lyrics-follow")?.addEventListener("click", () => lyrics.follow());
   on("lyrics:follow", (following: boolean) => {
@@ -1296,21 +1302,36 @@ function bindPanels(): void {
     }
   });
 
-  $("theater-close")?.addEventListener("click", closeTheater);
-  $("theater-mode")?.addEventListener("click", () => {
-    if (player.state.mode === "video") player.setMode("audio");
-    else player.setMode("video");
-    renderTheater();
-  });
-  $("theater-lyrics-toggle")?.addEventListener("click", () => {
-    const theater = $("theater");
-    if (!theater) return;
-    const hidden = theater.classList.toggle("is-lyrics-hidden");
-    $("theater-lyrics-toggle")?.setAttribute("aria-pressed", String(!hidden));
-  });
+  theater.bind();
   $("t-play")?.addEventListener("click", () => player.toggle());
   $("t-prev")?.addEventListener("click", () => player.prev());
   $("t-next")?.addEventListener("click", () => void player.next());
+  $("t-shuffle")?.addEventListener("click", () => {
+    player.toggleShuffle();
+    renderTransport();
+  });
+  $("t-repeat")?.addEventListener("click", () => {
+    player.cycleRepeat();
+    renderTransport();
+  });
+  $("t-mute")?.addEventListener("click", () => {
+    player.toggleMute();
+    renderTransport();
+  });
+  $("t-like")?.addEventListener("click", () => {
+    const track = player.state.current;
+    if (!track) return;
+    const liked = player.toggleLike(track.id);
+    likeButton(liked, track.id);
+  });
+  $("t-queue")?.addEventListener("click", () => {
+    theater.close();
+    setPanelOpen(true, "queue");
+  });
+  $("t-mini")?.addEventListener("click", () => {
+    theater.close();
+    toggleMini();
+  });
 
   $("btn-menu")?.addEventListener("click", () => {
     setMobileMenu(document.body.dataset.menu !== "open");
@@ -1350,7 +1371,6 @@ function bindKeyboard(): void {
       if ($("ctx-menu")?.classList.contains("is-open")) return closeContext();
       if ($("search-suggest") && !$("search-suggest")!.hidden) return hideSuggestions();
       if ($("lyrics-panel")?.classList.contains("is-expanded")) return toggleLyricsExpand();
-      if (document.body.dataset.theater === "open") return closeTheater();
       if (document.body.dataset.lyrics === "open" && window.innerWidth < 900) return setLyricsOpen(false);
       if (document.body.dataset.queue === "open") return setQueueOpen(false);
       if (document.body.dataset.menu === "open") {
@@ -1400,13 +1420,13 @@ function bindKeyboard(): void {
         toggleQueue();
         break;
       case "t":
-        if (document.body.dataset.theater === "open") closeTheater();
-        else openTheater(false);
+        if (theater.isOpen()) theater.close();
+        else theater.open(false);
         break;
       case "v":
         if (player.state.current) {
           if (player.state.mode === "video") player.setMode("audio");
-          else openTheater(true);
+          else theater.open(true);
         }
         break;
       case "/":
@@ -1428,7 +1448,7 @@ function bindBus(): void {
   on("error", (message: string) => addToast(message, "error"));
   on("context", openContext);
   on("queue-open", (open: boolean) => setQueueOpen(open));
-  on("theater", (open: boolean) => setTheaterOpen(open));
+  on("theater", (open: boolean) => theater.setOpen(open));
   on("lyrics:loaded", () => lyrics.tick(true));
   on("bootstrap", (data: Bootstrap) => {
     fillSidebar(data);
@@ -1441,7 +1461,7 @@ function bindBus(): void {
     renderPlayerMeta();
     renderTransport();
     renderQueue();
-    renderTheater();
+    theater.render();
     relatedFor = "";
     if (window.innerWidth >= 1180) {
       // Loading lyrics for the new track is handled by the lyrics controller.
@@ -1464,7 +1484,6 @@ function bindBus(): void {
     lyrics.tick();
   });
   on("volume", () => renderTransport());
-  on("session", () => lyrics.tick(true));
   on("likes", () => renderPlayerMeta());
   on("duration", (payload: { id: string; duration: number }) => {
     if (player.state.current?.id === payload.id) {
@@ -1498,7 +1517,7 @@ function bindTheme(): void {
   function applyTheme(theme: "light" | "dark"): void {
     root.dataset.theme = theme;
     button?.setAttribute("aria-pressed", String(theme === "dark"));
-    if (themeColor) themeColor.content = theme === "dark" ? "#171b29" : "#f6f2e9";
+    if (themeColor) themeColor.content = theme === "dark" ? "#0b1220" : "#f7f4ec";
   }
 
   applyTheme(root.dataset.theme === "light" ? "light" : "dark");
@@ -1519,14 +1538,51 @@ function bindTheme(): void {
   });
 }
 
+function applyChromeLocale(): void {
+  const lang = getLanguage();
+  document.title = text(
+    "UPSpotify · Busca canciones por su letra",
+    "UPSpotify · Find songs by lyrics",
+  );
+  for (const el of document.querySelectorAll<HTMLElement>("[data-i18n-es]")) {
+    const val = el.getAttribute(lang === "en" ? "data-i18n-en" : "data-i18n-es");
+    if (val !== null) el.textContent = val;
+  }
+  for (const el of document.querySelectorAll<HTMLElement>("[data-i18n-aria-es]")) {
+    const val = el.getAttribute(lang === "en" ? "data-i18n-aria-en" : "data-i18n-aria-es");
+    if (val !== null) el.setAttribute("aria-label", val);
+  }
+  for (const el of document.querySelectorAll<HTMLElement>("[data-i18n-tip-es]")) {
+    const val = el.getAttribute(lang === "en" ? "data-i18n-tip-en" : "data-i18n-tip-es");
+    if (val !== null) el.setAttribute("data-tip", val);
+  }
+  const toggle = $("language-toggle");
+  const code = $("language-code");
+  if (code) code.textContent = lang.toUpperCase();
+  if (toggle) {
+    toggle.dataset.lang = lang;
+    toggle.setAttribute(
+      "aria-label",
+      text("Cambiar idioma a inglés", "Switch language to Spanish"),
+    );
+    toggle.setAttribute(
+      "data-tip",
+      text("Idioma: Español", "Language: English"),
+    );
+  }
+  renderAllChrome();
+}
+
 function boot(): void {
   bindTheme();
-  for (const id of ["language-select", "language-select-mobile"]) {
-    const locale = $<HTMLSelectElement>(id);
-    locale?.addEventListener("change", () => {
-      location.assign(inLanguage(location.href, locale.value === "en" ? "en" : "es"));
-    });
-  }
+  const langBtn = $("language-toggle");
+  langBtn?.addEventListener("click", () => {
+    const next = getLanguage() === "en" ? "es" : "en";
+    setLanguage(next);
+    applyChromeLocale();
+    getBootstrap().then(fillSidebar).catch(() => {});
+    void renderRoute(currentRoute());
+  });
   const indexer = $<HTMLAnchorElement>("indexer-link");
   if (indexer) indexer.href = "#/library";
   document.body.dataset.lyrics = "closed";
@@ -1565,6 +1621,10 @@ function boot(): void {
       if (label) label.textContent = text("Catálogo no disponible", "Catalogue unavailable");
       $("sidebar-playlists")?.replaceChildren();
     });
+
+  window.addEventListener("upspotify:catalogue-updated", () => {
+    getBootstrap(true).then(fillSidebar).catch(() => {});
+  });
 
   window.addEventListener("pagehide", () => player.persistPosition());
   document.addEventListener("visibilitychange", () => {

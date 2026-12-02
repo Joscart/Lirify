@@ -78,6 +78,12 @@ export const ICONS: Record<string, string> = {
   headphones:
     '<path d="M4 14v-2a8 8 0 0 1 16 0v2"/><path d="M4 14h2.5a1 1 0 0 1 1 1v3.5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM20 14h-2.5a1 1 0 0 0-1 1v3.5a1 1 0 0 0 1 1H19a1 1 0 0 0 1-1z"/>',
   'wave': '<path d="M3 12h2M8 7v10M12 4v16M16 8v8M20 10v4"/>',
+  globe:
+    '<circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8M12 3a13.5 13.5 0 0 1 0 18M12 3a13.5 13.5 0 0 0 0 18"/>',
+  sliders:
+    '<path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.2" fill="currentColor" stroke="none"/><circle cx="15" cy="17" r="2.2" fill="currentColor" stroke="none"/>',
+  upload:
+    '<path d="M12 15.5V4M7.5 8.5 12 4l4.5 4.5M4.5 20h15"/>',
 };
 
 export const SOLID = new Set(['play', 'pause', 'play-fill']);

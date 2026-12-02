@@ -226,6 +226,9 @@ export async function recommend(
       seedVideoIds: seeds,
     }),
   ]);
+  if (!seedResponse.track) {
+    throw new Error("The API returned no track for the recommendation seed");
+  }
   return {
     seed: toTrack(seedResponse.track),
     // The backend now returns the weights on Recommend, so the player can

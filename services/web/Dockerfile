@@ -1,18 +1,19 @@
 # ---------------------------------------------------------------------------
 # astro-webui: server-rendered player (SSR). The browser only talks to this origin.
 # ---------------------------------------------------------------------------
-FROM node:22-alpine AS build
+FROM node:24-alpine AS build
 WORKDIR /app
+RUN corepack enable
 
 # Build context is the repository root so the gRPC contract can be copied in.
-COPY services/web/package.json services/web/package-lock.json* ./
-RUN npm install --no-audit --no-fund
+COPY services/web/package.json services/web/pnpm-lock.yaml services/web/pnpm-workspace.yaml ./
+RUN pnpm install --frozen-lockfile --strict-peer-dependencies
 
 COPY services/web/ .
 # astro.config.mjs is `output: server`; the build emits dist/server + dist/client.
-RUN npm run build
+RUN pnpm run build
 
-FROM node:22-alpine AS runtime
+FROM node:24-alpine AS runtime
 WORKDIR /app
 # All three images listen on 8080: that is Cloud Run's container port and the
 # default the rest of the stack assumes. Docker/published host ports differ

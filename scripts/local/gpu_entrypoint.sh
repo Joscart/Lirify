@@ -15,8 +15,7 @@ fi
 
 if [[ ! -f "$VENV/.requirements" || "$(cat "$VENV/.requirements")" != "$HASH" ]]; then
   echo "[lirify] installing app dependencies into $VENV"
-  "$VENV/bin/pip" install --no-cache-dir --upgrade pip
-  "$VENV/bin/pip" install --no-cache-dir -r "$REQ"
+  "$VENV/bin/pip" install --no-cache-dir --no-deps -r "$REQ"
   echo "$HASH" > "$VENV/.requirements"
 else
   echo "[lirify] dependencies already staged in $VENV"
@@ -24,7 +23,7 @@ fi
 
 export NLTK_DATA="${NLTK_DATA:-/data/nltk}"
 mkdir -p "$NLTK_DATA"
-"$VENV/bin/python" -c "import nltk; nltk.download('stopwords', quiet=True)" || true
+"$VENV/bin/python" -c "from nltk import download; assert download('stopwords', quiet=True, raise_on_error=True)"
 
 export PATH="$VENV/bin:$PATH"
 cd /app

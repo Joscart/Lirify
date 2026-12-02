@@ -23,7 +23,7 @@ import Icon from "./Icon.astro";
       <button class="icon-btn tiny" id="mini-next" aria-label={text("Siguiente canción", "Next track")}>
         <Icon name="skip-forward" size={16} />
       </button>
-      <button class="icon-btn tiny" id="mini-expand" aria-label="Restore player">
+      <button class="icon-btn tiny" id="mini-expand" aria-label={text("Restaurar reproductor", "Restore player")} data-i18n-aria-es="Restaurar reproductor" data-i18n-aria-en="Restore player">
         <Icon name="expand" size={15} />
       </button>
     </div>

@@ -40,7 +40,7 @@ import Icon from "./Icon.astro";
         <svg class="icon-play" width="19" height="19" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
           <path d="M8 5.15v13.7a1 1 0 0 0 1.53.85l10.6-6.85a1 1 0 0 0 0-1.7L9.53 4.3A1 1 0 0 0 8 5.15Z"></path>
         </svg>
-        <svg class="icon-pause" width="19" height="19" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" hidden>
+        <svg class="icon-pause" width="19" height="19" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" data-hidden>
           <rect x="7" y="4.5" width="3.6" height="15" rx="1.2"></rect>
           <rect x="13.4" y="4.5" width="3.6" height="15" rx="1.2"></rect>
         </svg>
@@ -74,19 +74,19 @@ import Icon from "./Icon.astro";
         <div class="volume-rail"><div class="volume-fill" id="volume-fill" style="--v: 100%"></div></div>
       </div>
     </div>
-    <button class="icon-btn desktop-only" id="btn-video" aria-label={text("Ver el video musical", "Watch the music video")} data-tip="Video">
+    <button class="icon-btn desktop-only" id="btn-video" aria-label={text("Ver el video musical", "Watch the music video")} data-tip={text("Video", "Video")}>
       <Icon name="video" />
     </button>
-    <button class="icon-btn" id="btn-theater" aria-label={text("Abrir video", "Open theater")} data-tip="Theater">
+    <button class="icon-btn" id="btn-theater" aria-label={text("Abrir modo cine", "Open theater")} data-tip={text("Cine", "Theater")} data-i18n-tip-es="Cine" data-i18n-tip-en="Theater">
       <Icon name="theater" />
     </button>
-    <button class="icon-btn" id="btn-lyrics" aria-label={text("Mostrar u ocultar letra", "Toggle lyrics")} aria-pressed="false" data-tip={text("Letra", "Lyrics")}>
+    <button class="icon-btn" id="btn-lyrics" aria-label={text("Mostrar u ocultar letra", "Toggle lyrics")} aria-pressed="false" data-tip={text("Letra", "Lyrics")} data-i18n-tip-es="Letra" data-i18n-tip-en="Lyrics">
       <Icon name="mic" />
     </button>
-    <button class="icon-btn" id="btn-queue" aria-label={text("Mostrar u ocultar cola", "Toggle queue")} aria-pressed="false" data-tip={text("Cola", "Queue")}>
+    <button class="icon-btn" id="btn-queue" aria-label={text("Mostrar u ocultar cola", "Toggle queue")} aria-pressed="false" data-tip={text("Cola", "Queue")} data-i18n-tip-es="Cola" data-i18n-tip-en="Queue">
       <Icon name="queue" />
     </button>
-    <button class="icon-btn desktop-only" id="btn-mini" aria-label={text("Minirreproductor", "Mini player")} aria-pressed="false" data-tip={text("Minirreproductor", "Mini player")}>
+    <button class="icon-btn desktop-only" id="btn-mini" aria-label={text("Minirreproductor", "Mini player")} aria-pressed="false" data-tip={text("Minirreproductor", "Mini player")} data-i18n-tip-es="Minirreproductor" data-i18n-tip-en="Mini player">
       <Icon name="mini" />
     </button>
   </div>

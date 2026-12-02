@@ -182,7 +182,8 @@ ol {
   display: none !important;
 }
 
-[hidden] {
+[hidden],
+svg[data-hidden] {
   display: none !important;
 }
 

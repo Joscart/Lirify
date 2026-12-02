@@ -1,4 +1,4 @@
-import { api } from "./api";
+import { api, ApiError } from "./api";
 import { courseLanding, courseResults } from "./course-view";
 import { emit } from "./bus";
 import {
@@ -16,6 +16,7 @@ import type {
   Artist,
   Bootstrap,
   Playlist,
+  SearchMode,
   Shelf,
   Track,
   ViewName,
@@ -162,6 +163,49 @@ export function trackCard(track: Track, sourceKey: string, options: RenderOption
   return card;
 }
 
+let currentSearchMode: SearchMode = "auto";
+
+export function localizePlaylist(playlist: Playlist): { title: string; subtitle: string; tag: string } {
+  const key = playlist.i18n_key || playlist.id;
+  if (key === "for-you") {
+    return {
+      title: text("Hecho para ti", "Made for you"),
+      subtitle: text("El centro de tu biblioteca indexada", "The centre of your indexed library"),
+      tag: text("Mix", "Mix"),
+    };
+  }
+  if (key === "deep-cuts") {
+    return {
+      title: text("Joyas ocultas", "Deep cuts"),
+      subtitle: text("Canciones menos conectadas del índice", "Least connected songs in the index"),
+      tag: text("Descubrir", "Discover"),
+    };
+  }
+  if (key === "fresh") {
+    return {
+      title: text("Recién añadidas", "Fresh in the index"),
+      subtitle: text("Las canciones añadidas más recientemente", "The most recently committed tracks"),
+      tag: text("Nuevo", "New"),
+    };
+  }
+  if (key === "lang" || playlist.id.startsWith("lang-")) {
+    const langName = playlist.lang_name || playlist.tag || "";
+    return {
+      title: text(`Esenciales en ${langName}`, `${langName} essentials`),
+      subtitle: `${playlist.count} ${playlist.count === 1 ? text("canción indexada", "indexed song") : text("canciones indexadas", "indexed songs")}`,
+      tag: langName || playlist.tag,
+    };
+  }
+  if (key === "artist" || playlist.id.startsWith("artist-")) {
+    return {
+      title: playlist.artist_name || playlist.title,
+      subtitle: `${text("Radio de artista", "Artist radio")} · ${playlist.count} ${playlist.count === 1 ? text("canción", "track") : text("canciones", "tracks")}`,
+      tag: text("Artista", "Artist"),
+    };
+  }
+  return { title: playlist.title, subtitle: playlist.subtitle, tag: playlist.tag };
+}
+
 export function artistCard(artist: Artist): HTMLElement {
   const card = cloneTemplate("tpl-artist-card");
   card.dataset.artistId = artist.id;
@@ -175,12 +219,13 @@ export function artistCard(artist: Artist): HTMLElement {
   const title = card.querySelector<HTMLElement>('[data-el="title"]');
   if (title) title.textContent = artist.name;
   const meta = card.querySelector<HTMLElement>('[data-el="meta"]');
-  if (meta) meta.textContent = `Artist · ${artist.count} ${artist.count === 1 ? "track" : "tracks"}`;
+  if (meta) meta.textContent = `${text("Artista", "Artist")} · ${artist.count} ${artist.count === 1 ? text("canción", "track") : text("canciones", "tracks")}`;
   return card;
 }
 
 export function playlistCard(playlist: Playlist): HTMLElement {
   playlistsById.set(playlist.id, playlist);
+  const localized = localizePlaylist(playlist);
   const card = cloneTemplate("tpl-playlist-card");
   card.dataset.playlistId = playlist.id;
   card.dataset.action = "open-playlist";
@@ -206,13 +251,13 @@ export function playlistCard(playlist: Playlist): HTMLElement {
     }
   }
   const title = card.querySelector<HTMLElement>('[data-el="title"]');
-  if (title) title.textContent = playlist.title;
+  if (title) title.textContent = localized.title;
   const meta = card.querySelector<HTMLElement>('[data-el="meta"]');
-  if (meta) meta.textContent = playlist.subtitle || `${playlist.count} tracks`;
+  if (meta) meta.textContent = localized.subtitle || `${playlist.count} ${text("canciones", "tracks")}`;
   const tag = card.querySelector<HTMLElement>('[data-el="tag"]');
-  if (tag && playlist.tag) {
+  if (tag && localized.tag) {
     tag.hidden = false;
-    tag.textContent = playlist.tag;
+    tag.textContent = localized.tag;
   }
   return card;
 }
@@ -329,14 +374,15 @@ function wireShelfArrows(section: HTMLElement): void {
 function renderShelf(shelf: Shelf): HTMLElement {
   const section = document.createElement("section");
   section.className = "shelf";
+  const seeAllLabel = text("Ver todo", "See all");
   const seeAll =
     shelf.kind === "tracks"
-      ? { label: "See all", href: "#/library" }
+      ? { label: seeAllLabel, href: "#/library" }
       : shelf.kind === "artists"
-        ? { label: "See all", href: "#/library/artists" }
+        ? { label: seeAllLabel, href: "#/library/artists" }
         : shelf.kind === "playlists"
-          ? { label: "See all", href: "#/library/playlists" }
-          : { label: "See all", href: "#/videos" };
+          ? { label: seeAllLabel, href: "#/library/playlists" }
+          : { label: seeAllLabel, href: "#/library/videos" };
   section.appendChild(sectionHead(shelf.title, shelf.subtitle, seeAll));
 
   let items: HTMLElement[] = [];
@@ -357,22 +403,12 @@ function renderShelf(shelf: Shelf): HTMLElement {
   return section;
 }
 
-function emptyState(title: string, message: string, icon = "music"): HTMLElement {
-  const el = document.createElement("div");
-  el.className = "empty-state";
-  el.innerHTML = `
-    <span class="glyph">${iconMarkup(icon, "", 24)}</span>
-    <h3>${escapeHtml(title)}</h3>
-    <p>${escapeHtml(message)}</p>`;
-  return el;
-}
-
 function errorState(message: string): HTMLElement {
   const el = document.createElement("div");
   el.className = "error-state";
   el.innerHTML = `
     <span class="glyph">${iconMarkup("wave", "", 24)}</span>
-    <h3>The API did not answer</h3>
+    <h3>${text("No se pudo conectar con la API", "The API did not answer")}</h3>
     <p>${escapeHtml(message)}</p>
     <button class="btn btn-ghost btn-sm" data-retry>${text("Reintentar", "Try again")}</button>`;
   el.querySelector("[data-retry]")?.addEventListener("click", () => renderRoute(currentRoute()));
@@ -396,7 +432,18 @@ function skeletonView(target: HTMLElement) {
 // ---------------------------------------------------------------------------
 
 function showCourseLanding(root: HTMLElement): void {
-  root.replaceChildren(courseLanding((query) => navigate(`/search/${encodeURIComponent(query)}`)));
+  root.replaceChildren(
+    courseLanding(
+      (query, mode) => {
+        if (mode) currentSearchMode = mode;
+        navigate(`/search/${encodeURIComponent(query)}`);
+      },
+      currentSearchMode,
+      (mode) => {
+        currentSearchMode = mode;
+      },
+    ),
+  );
 }
 
 /** A "because you listened" shelf built purely from browser-owned seeds. */
@@ -408,8 +455,8 @@ async function historyShelf(token: number): Promise<HTMLElement | null> {
     if (token !== renderToken || !payload.recommendations.length) return null;
     return renderShelf({
       id: "history-radio",
-      title: "Because you listened",
-      subtitle: "Seeded by your browser history",
+      title: text("Porque escuchaste", "Because you listened"),
+      subtitle: text("Recomendaciones según tu historial local", "Seeded by your browser history"),
       kind: "tracks",
       items: payload.recommendations,
     });
@@ -435,9 +482,7 @@ async function renderHome(root: HTMLElement, token: number): Promise<void> {
   pageHead.innerHTML = `
     <div>
       <h1>${greeting()}.</h1>
-      <p>${fmtCount(data.library.songs)} songs, ${fmtCount(data.library.artists)} artists and ${fmtCount(
-        data.library.tokens,
-      )} lyric tokens, ready to play.</p>
+      <p>${fmtCount(data.library.songs)} ${text("canciones", "songs")}, ${fmtCount(data.library.artists)} ${text("artistas", "artists")} · ${fmtCount(data.library.synced)} ${text("con letra sincronizada", "with synced lyrics")}.</p>
     </div>
     <div class="page-actions">
       <button class="icon-btn round" data-refresh aria-label="${text("Actualizar catálogo", "Refresh the index")}" data-tip="${text("Actualizar catálogo", "Refresh index")}">${iconMarkup(
@@ -454,7 +499,7 @@ async function renderHome(root: HTMLElement, token: number): Promise<void> {
     resetBootstrap();
     try {
       await getBootstrap(true);
-      emit("toast", "Library refreshed");
+      emit("toast", text("Biblioteca actualizada", "Library refreshed"));
       await renderRoute(currentRoute());
     } catch (error) {
       emit("error", String((error as Error).message || error));
@@ -478,12 +523,12 @@ async function renderHome(root: HTMLElement, token: number): Promise<void> {
       </div>
       <div class="hero-body">
 
-        <h1 class="hero-title">${escapeHtml(data.hero.title)}</h1>
+        <h2 class="hero-title">${escapeHtml(data.hero.title)}</h2>
         <a class="hero-artist" href="${artistHref(data.hero.artist_id)}">${escapeHtml(data.hero.artist)}</a>
         <div class="hero-blurb">
-          <span>${escapeHtml(data.hero.language_name || "Unknown")}</span>
+          <span>${escapeHtml(data.hero.language_name || text("Desconocido", "Unknown"))}</span>
           <span class="sep"></span>
-          <span>${data.hero.synced_lyrics ? "Synced lyrics" : "Lyrics indexed"}</span>
+          <span>${data.hero.synced_lyrics ? text("Letra sincronizada", "Synced lyrics") : text("Letra indexada", "Lyrics indexed")}</span>
           <span class="sep"></span>
           <span>${escapeHtml(data.hero.blurb || "")}</span>
         </div>
@@ -494,8 +539,8 @@ async function renderHome(root: HTMLElement, token: number): Promise<void> {
         <div class="hero-stats">
           <div class="hero-stat"><b>${fmtCount(data.library.songs)}</b><span>${text("Canciones", "Songs")}</span></div>
           <div class="hero-stat"><b>${fmtCount(data.library.artists)}</b><span>${text("Artistas", "Artists")}</span></div>
-          <div class="hero-stat"><b>${fmtCount(data.library.terms)}</b><span>Terms</span></div>
-          <div class="hero-stat"><b>${fmtCount(data.library.synced)}</b><span>Synced</span></div>
+          <div class="hero-stat"><b>${fmtCount(data.library.languages)}</b><span>${text("Idiomas", "Languages")}</span></div>
+          <div class="hero-stat"><b>${fmtCount(data.library.synced)}</b><span>${text("Sincronizadas", "Synced")}</span></div>
         </div>
       </div>`;
     const heroArt = hero.querySelector<HTMLImageElement>('[data-el="art"]');
@@ -545,8 +590,8 @@ async function renderHome(root: HTMLElement, token: number): Promise<void> {
       });
     const videos = document.createElement("a");
     videos.className = "chip";
-    videos.href = "#/videos";
-    videos.innerHTML = `${iconMarkup("video", "", 13)} Music videos`;
+    videos.href = "#/library/videos";
+    videos.innerHTML = `${iconMarkup("video", "", 13)} ${text("Videos musicales", "Music videos")}`;
     chips.appendChild(videos);
     fragment.appendChild(chips);
   }
@@ -566,16 +611,15 @@ async function renderHome(root: HTMLElement, token: number): Promise<void> {
     head.innerHTML = `
       <div>
         <div class="shelf-title"><h2>${text("Todas las canciones", "Everything in the index")}</h2></div>
-        <div class="shelf-sub">${fmtCount(data.library.songs)} tracks · sorted by how central they are to the lyric graph</div>
+        <div class="shelf-sub">${fmtCount(data.library.songs)} ${text("canciones indexadas en el catálogo", "indexed tracks in the catalogue")}</div>
       </div>
-      <div class="shelf-tools"><a class="shelf-link" href="#/library">Open library ${iconMarkup("chevron-right", "", 13)}</a></div>`;
+      <div class="shelf-tools"><a class="shelf-link" href="#/library">${text("Abrir biblioteca", "Open library")} ${iconMarkup("chevron-right", "", 13)}</a></div>`;
     section.appendChild(head);
     section.appendChild(trackTable(data.top_tracks.slice(0, 30), "home:top"));
     const more = document.createElement("a");
-    more.className = "btn btn-ghost btn-sm";
+    more.className = "btn btn-ghost btn-sm load-more-btn";
     more.href = "#/library";
-    more.style.marginTop = "14px";
-    more.innerHTML = `Browse all ${fmtCount(data.library.songs)} songs ${iconMarkup("chevron-right", "", 14)}`;
+    more.innerHTML = `${text(`Explorar las ${fmtCount(data.library.songs)} canciones`, `Browse all ${fmtCount(data.library.songs)} songs`)} ${iconMarkup("chevron-right", "", 14)}`;
     section.appendChild(more);
     fragment.appendChild(section);
   }
@@ -620,12 +664,18 @@ async function renderSearch(root: HTMLElement, token: number, query: string): Pr
   root.replaceChildren(status);
 
   try {
-    const payload = await api.courseSearch(query);
+    const payload = await api.courseSearch(query, currentSearchMode);
     if (token !== renderToken) return;
     recordSearch(query);
     const focusHeading = document.activeElement === document.body;
-    const results = courseResults(payload, (track, index, queue, key) =>
-      trackRow(track, index, registerSource(key, queue)),
+    const results = courseResults(
+      payload,
+      (track, index, queue, key) => trackRow(track, index, registerSource(key, queue)),
+      currentSearchMode,
+      (nextMode) => {
+        currentSearchMode = nextMode;
+        void renderSearch(root, token, query);
+      },
     );
     root.replaceChildren(results);
     if (focusHeading) {
@@ -657,15 +707,16 @@ function renderImport(root: HTMLElement, token: number): void {
   section.className = "import-view";
   section.innerHTML = `<div class="page-head"><div>
     <h1>${text("Agregar canciones", "Add songs")}</h1>
-    <p>${text("Importa una lista pública o no listada de YouTube o YouTube Music.", "Import a public or unlisted playlist from YouTube or YouTube Music.")}</p>
+    <p>${text("Pega el enlace de una canción (YouTube, YouTube Music, Spotify, SoundCloud, Apple Music o Deezer) o de una playlist de YouTube.", "Paste a song link (YouTube, YouTube Music, Spotify, SoundCloud, Apple Music, or Deezer) or a YouTube playlist.")}</p>
     </div></div>
     <form class="import-form">
-      <label for="playlist-url">${text("Enlace de la playlist", "Playlist link")}</label>
-      <div class="course-form"><input id="playlist-url" type="url" required placeholder="https://music.youtube.com/playlist?list=…" />
+      <label for="playlist-url">${text("Enlace de canción o playlist", "Song or playlist link")}</label>
+      <div class="course-form"><input id="playlist-url" type="url" required placeholder="https://open.spotify.com/track/…  |  https://music.youtube.com/watch?v=…" />
       <button class="btn btn-primary" type="submit">${iconMarkup("plus", "", 18)} ${text("Importar", "Import")}</button></div>
-      <p class="muted">${text("Las letras se recuperan e indexan antes de que las canciones aparezcan en la biblioteca. Las listas privadas de Me gusta no se pueden importar directamente.", "Lyrics are retrieved and indexed before tracks appear in your library. Private Liked Songs playlists cannot be imported directly.")}</p>
+      <p class="muted">${text("Si la canción ya está indexada, la detectamos al instante sin consumo extra. Las playlists completas se procesan en el indexador local.", "Already-indexed songs are detected immediately. Full playlists are processed by the local indexer.")}</p>
     </form>
     <section class="import-progress" hidden><h2>${text("Importación", "Import progress")}</h2><p role="status" id="import-status"></p>
+      <div id="import-actions"></div>
       <button class="btn btn-outline" type="button" id="import-check" hidden>${text("Revisar estado", "Check status")}</button>
     </section>
     <a class="btn btn-outline" href="#/library">${text("Ver biblioteca", "View library")}</a>`;
@@ -675,6 +726,7 @@ function renderImport(root: HTMLElement, token: number): void {
   const submit = form.querySelector<HTMLButtonElement>("button")!;
   const progress = section.querySelector<HTMLElement>(".import-progress")!;
   const status = section.querySelector<HTMLElement>("#import-status")!;
+  const actions = section.querySelector<HTMLElement>("#import-actions")!;
   const check = section.querySelector<HTMLButtonElement>("#import-check")!;
   let jobId = sessionStorage.getItem("upspotify-import-job") || "";
   const stages: Record<string, string> = {
@@ -683,9 +735,13 @@ function renderImport(root: HTMLElement, token: number): void {
     matrix_pending: text("Calculando el índice y las matrices.", "Building the index and matrices."),
     retry_wait: text("Esperando antes de reintentar.", "Waiting before retrying."),
   };
-  function show(message: string): void {
+  function show(message: string, track?: Track): void {
     progress.hidden = false;
     status.textContent = message;
+    actions.replaceChildren();
+    if (track) {
+      actions.appendChild(trackTable([track], "import:track", [track]));
+    }
   }
   async function poll(): Promise<void> {
     if (token !== renderToken || !jobId) return;
@@ -722,15 +778,55 @@ function renderImport(root: HTMLElement, token: number): void {
     if (!input.value.trim()) return;
     submit.disabled = true;
     check.hidden = true;
-    show(text("Añadiendo la playlist a la cola…", "Adding the playlist to the queue…"));
+    show(text("Procesando enlace…", "Processing link…"));
     try {
       const result = await api.importPlaylist(input.value.trim());
-      jobId = result.job_id;
-      sessionStorage.setItem("upspotify-import-job", jobId);
-      if (token === renderToken) void poll();
-    } catch {
+      if (result.status === "exists" && result.track) {
+        show(text("Esta canción ya está en el catálogo. Puedes reproducirla aquí mismo.", "This song is already in the catalogue. You can play it right here."), result.track);
+        submit.disabled = false;
+        return;
+      }
+      if (result.status === "committed" && result.track) {
+        show(text("Canción añadida e indexada con éxito.", "Song added and indexed successfully."), result.track);
+        void getBootstrap(true)
+          .then(() => window.dispatchEvent(new CustomEvent("upspotify:catalogue-updated")))
+          .catch(() => {});
+        submit.disabled = false;
+        return;
+      }
+      if (result.job_id) {
+        jobId = result.job_id;
+        sessionStorage.setItem("upspotify-import-job", jobId);
+        if (token === renderToken) void poll();
+      } else {
+        submit.disabled = false;
+      }
+    } catch (error) {
       if (token !== renderToken) return;
-      show(text("No se pudo importar. Verifica el enlace y que la playlist sea pública o no listada.", "Could not import. Verify the link and that the playlist is public or unlisted."));
+      if (error instanceof ApiError && error.status === 404 && error.detail?.code === "youtube_match_not_found") {
+        const searchUrl = String(error.detail.youtube_search_url || "https://www.youtube.com/");
+        show(text(
+          "No encontramos esta canción automáticamente en YouTube. ¿Quieres buscarla en YouTube y pegar el enlace aquí?",
+          "We couldn't find this song automatically on YouTube. Want to search it on YouTube and paste the link here?",
+        ));
+        const link = document.createElement("a");
+        link.className = "btn btn-outline";
+        link.href = searchUrl;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.textContent = text("Buscar en YouTube ↗", "Search on YouTube ↗");
+        actions.replaceChildren(link);
+      } else if (error instanceof ApiError && error.status === 400) {
+        show(error.message || text("Enlace no válido.", "Invalid link."));
+      } else if (error instanceof ApiError && error.status === 404) {
+        show(text("No se encontró esta canción.", "Could not find this song."));
+      } else if (error instanceof ApiError && error.status === 503) {
+        show(text("Las listas completas se procesan en el indexador local; en la web puedes importar enlaces de canciones individuales.", "Full playlists run on the local indexer; on the web you can import individual song links."));
+      } else if (error instanceof ApiError && error.status === 429) {
+        show(text("Demasiados intentos seguidos. Espera un momento antes de volver a importar.", "Too many import attempts. Wait a moment before retrying."));
+      } else {
+        show(text("No se pudo importar. Verifica que el enlace sea público y válido.", "Could not import. Verify that the link is public and valid."));
+      }
       submit.disabled = false;
     }
   });
@@ -908,7 +1004,7 @@ async function renderLibrary(root: HTMLElement, token: number, tab: LibraryTab):
     }
     let shown = 120;
     const paint = () => {
-      controls.innerHTML = `<span class="chip small">${iconMarkup("headphones", "", 12)} ${artists.length} artists</span>`;
+      controls.innerHTML = `<span class="chip small">${iconMarkup("headphones", "", 12)} ${artists.length} ${text("artistas", "artists")}</span>`;
       const grid = document.createElement("div");
       grid.className = "grid-cards";
       artists.slice(0, shown).forEach((artist) => grid.appendChild(artistCard(artist)));
@@ -916,9 +1012,9 @@ async function renderLibrary(root: HTMLElement, token: number, tab: LibraryTab):
       holder.appendChild(grid);
       if (shown < artists.length) {
         const more = document.createElement("button");
-        more.className = "btn btn-ghost btn-sm";
-        more.style.marginTop = "16px";
-        more.textContent = `Load ${Math.min(120, artists.length - shown)} more of ${artists.length}`;
+        more.className = "btn btn-ghost btn-sm load-more-btn";
+        const nextCount = Math.min(120, artists.length - shown);
+        more.textContent = text(`Cargar ${nextCount} más de ${artists.length}`, `Load ${nextCount} more of ${artists.length}`);
         more.addEventListener("click", () => {
           shown += 120;
           paint();
@@ -932,7 +1028,7 @@ async function renderLibrary(root: HTMLElement, token: number, tab: LibraryTab):
   }
 
   if (tab === "playlists") {
-    controls.innerHTML = `<span class="chip small">${iconMarkup("list", "", 12)} ${boot.playlists.length} playlists</span>`;
+    controls.innerHTML = `<span class="chip small">${iconMarkup("list", "", 12)} ${boot.playlists.length} ${text("listas", "playlists")}</span>`;
     const grid = document.createElement("div");
     grid.className = "grid-cards";
     boot.playlists.forEach((playlist) => grid.appendChild(playlistCard(playlist)));
@@ -941,13 +1037,12 @@ async function renderLibrary(root: HTMLElement, token: number, tab: LibraryTab):
   }
 
   try {
-    let offset = 0;
     let total = 0;
     const videos: Track[] = [];
     const sourceKey = "library:videos";
     const paintVideos = () => {
       registerSource(sourceKey, videos);
-      controls.innerHTML = `<span class="chip small">${iconMarkup("video", "", 12)} ${total || videos.length} videos · showing ${videos.length}</span>`;
+      controls.innerHTML = `<span class="chip small">${iconMarkup("video", "", 12)} ${total || videos.length} ${text("videos", "videos")} · ${text("mostrando", "showing")} ${videos.length}</span>`;
       const holder = document.createElement("div");
       const grid = document.createElement("div");
       grid.className = "grid-cards";
@@ -955,9 +1050,9 @@ async function renderLibrary(root: HTMLElement, token: number, tab: LibraryTab):
       holder.appendChild(grid);
       if (videos.length < total) {
         const more = document.createElement("button");
-        more.className = "btn btn-ghost btn-sm";
-        more.style.marginTop = "16px";
-        more.textContent = `Load ${Math.min(120, total - videos.length)} more of ${total}`;
+        more.className = "btn btn-ghost btn-sm load-more-btn";
+        const nextCount = Math.min(120, total - videos.length);
+        more.textContent = text(`Cargar ${nextCount} más de ${total}`, `Load ${nextCount} more of ${total}`);
         more.addEventListener("click", async () => {
           more.disabled = true;
           try {
@@ -1011,17 +1106,17 @@ async function renderArtist(root: HTMLElement, token: number, artistId: string):
         <img data-el="art" alt="${escapeHtml(artist.name)}" />
       </div>
       <div class="collection-body">
-        <div class="collection-kicker">Artist</div>
+        <div class="collection-kicker">${text("Artista", "Artist")}</div>
         <h1 class="collection-title is-round">${escapeHtml(artist.name)}</h1>
-        <div class="collection-desc">${artist.count} indexed ${artist.count === 1 ? "track" : "tracks"} · ${escapeHtml(
+        <div class="collection-desc">${artist.count} ${artist.count === 1 ? text("canción indexada", "indexed track") : text("canciones indexadas", "indexed tracks")} · ${escapeHtml(
           artist.language_name || "",
-        )} · lyrics similarity graph</div>
+        )}</div>
         <div class="collection-meta">
-          <b>${fmtCount(artist.count)}</b> songs
+          <b>${fmtCount(artist.count)}</b> ${text("canciones", "songs")}
           <span class="dot"></span>
           <span>${fmtDuration(tracks.reduce((sum, track) => sum + (track.duration || 0), 0))}</span>
           <span class="dot"></span>
-          <span>${tracks.filter((track) => track.synced_lyrics).length} synced</span>
+          <span>${tracks.filter((track) => track.synced_lyrics).length} ${text("sincronizadas", "synced")}</span>
         </div>
         <div class="collection-actions">
           <button class="btn btn-primary" data-play-artist>${iconMarkup("play", "", 17)} ${text("Reproducir", "Play")}</button>
@@ -1048,14 +1143,14 @@ async function renderArtist(root: HTMLElement, token: number, artistId: string):
   const trackSection = document.createElement("section");
   trackSection.className = "shelf";
   trackSection.innerHTML = `<div class="shelf-head"><div><div class="shelf-title"><h2>${text("Canciones destacadas", "Popular tracks")}</h2></div>
-    <div class="shelf-sub">Ordered by centrality in the lyric similarity model</div></div></div>`;
+    <div class="shelf-sub">${text("Ordenadas según el catálogo indexado", "Ordered from the indexed catalogue")}</div></div></div>`;
   trackSection.appendChild(trackTable(tracks, sourceKey));
   wrap.appendChild(trackSection);
 
   if (similar.length) {
     const section = document.createElement("section");
     section.className = "shelf";
-    section.appendChild(sectionHead("Fans also like", "Artists connected through the lyric graph"));
+    section.appendChild(sectionHead(text("Artistas similares", "Fans also like"), text("Artistas conectados por similitud de letras", "Artists connected through the lyric graph")));
     section.appendChild(shelfRow(similar.map((item) => artistCard(item))));
     wireShelfArrows(section);
     wrap.appendChild(section);
@@ -1078,6 +1173,7 @@ async function renderPlaylist(root: HTMLElement, token: number, playlistId: stri
   }
   if (token !== renderToken) return;
   const playlist = data.playlist;
+  const localized = localizePlaylist(playlist);
   const total = data.total || data.tracks.length;
   const tracks: Track[] = [...data.tracks];
   playlistsById.set(playlist.id, playlist);
@@ -1108,7 +1204,7 @@ async function renderPlaylist(root: HTMLElement, token: number, playlistId: stri
       .join("")}</div>`;
   } else {
     mosaic.innerHTML = `<img data-el="art" alt="" />`;
-    setArt(mosaic.querySelector("img"), null, playlist.covers?.[0] || playlist.cover, playlist.title);
+    setArt(mosaic.querySelector("img"), null, playlist.covers?.[0] || playlist.cover, localized.title);
   }
   wrap.innerHTML = `
     <div class="collection-hero">
@@ -1119,15 +1215,15 @@ async function renderPlaylist(root: HTMLElement, token: number, playlistId: stri
   const body = document.createElement("div");
   body.className = "collection-body";
   body.innerHTML = `
-    <div class="collection-kicker">${escapeHtml(playlist.tag || "Playlist")}</div>
-    <h1 class="collection-title">${escapeHtml(playlist.title)}</h1>
-    <div class="collection-desc">${escapeHtml(playlist.subtitle || "")}</div>
+    <div class="collection-kicker">${escapeHtml(localized.tag || text("Lista", "Playlist"))}</div>
+    <h1 class="collection-title">${escapeHtml(localized.title)}</h1>
+    <div class="collection-desc">${escapeHtml(localized.subtitle || "")}</div>
     <div class="collection-meta">
-      <b>${playlist.count}</b> tracks
+      <b>${playlist.count}</b> ${text("canciones", "tracks")}
       <span class="dot"></span>
       <span>${fmtDuration(playlist.duration)}</span>
       <span class="dot"></span>
-      <span>${playlist.synced ?? "—"} synced</span>
+      <span>${playlist.synced ?? "—"} ${text("sincronizadas", "synced")}</span>
     </div>
     <div class="collection-actions">
       <button class="btn btn-primary" data-play-playlist>${iconMarkup("play", "", 17)} ${text("Reproducir", "Play")}</button>
@@ -1157,7 +1253,7 @@ async function renderPlaylist(root: HTMLElement, token: number, playlistId: stri
   const section = document.createElement("section");
   section.className = "shelf";
   section.innerHTML = `<div class="shelf-head"><div><div class="shelf-title"><h2>${text("Canciones", "Tracklist")}</h2></div>
-    <div class="shelf-sub">${playlist.subtitle || "Built from your indexed library"}</div></div></div>`;
+    <div class="shelf-sub">${escapeHtml(localized.subtitle || text("Generada desde tu biblioteca indexada", "Built from your indexed library"))}</div></div></div>`;
   const tableHolder = document.createElement("div");
   section.appendChild(tableHolder);
   const paint = () => {
@@ -1168,9 +1264,9 @@ async function renderPlaylist(root: HTMLElement, token: number, playlistId: stri
     if (tracks.length < total) {
       const more = document.createElement("button");
       more.dataset.playlistMore = "1";
-      more.className = "btn btn-ghost btn-sm";
-      more.style.marginTop = "16px";
-      more.textContent = `Load ${Math.min(250, total - tracks.length)} more of ${total}`;
+      more.className = "btn btn-ghost btn-sm load-more-btn";
+      const nextCount = Math.min(250, total - tracks.length);
+      more.textContent = text(`Cargar ${nextCount} más de ${total}`, `Load ${nextCount} more of ${total}`);
       more.addEventListener("click", async () => {
         more.disabled = true;
         try {
@@ -1191,65 +1287,17 @@ async function renderPlaylist(root: HTMLElement, token: number, playlistId: stri
 }
 
 // ---------------------------------------------------------------------------
-// Videos
+// Videos (unified with Library -> Videos tab)
 // ---------------------------------------------------------------------------
 
 async function renderVideos(root: HTMLElement, token: number): Promise<void> {
-  skeletonView(root);
-  let payload;
-  try {
-    payload = await api.videos(0, 120);
-  } catch (error) {
-    if (token === renderToken) root.replaceChildren(errorState(String((error as Error).message || error)));
-    return;
-  }
-  if (token !== renderToken) return;
-  const videos: Track[] = [...payload.videos];
-  const total = payload.total;
-  const sourceKey = "videos";
-  const wrap = document.createElement("div");
-  wrap.innerHTML = `
-    <div class="page-head">
-      <div><h1>${text("Videos musicales", "Press play, watch it")}</h1>
-      <p>Every indexed track also streams as video. Theater mode keeps the lyrics beside it.</p></div>
-    </div>`;
-  const grid = document.createElement("div");
-  grid.className = "grid-cards";
-  const paint = () => {
-    registerSource(sourceKey, videos);
-    grid.innerHTML = "";
-    videos.forEach((video) => grid.appendChild(trackCard(video, sourceKey, { video: true })));
-    const old = wrap.querySelector("[data-video-more]");
-    old?.remove();
-    if (videos.length < total) {
-      const more = document.createElement("button");
-      more.dataset.videoMore = "1";
-      more.className = "btn btn-ghost btn-sm";
-      more.style.margin = "16px 2px 0";
-      more.textContent = `Load ${Math.min(120, total - videos.length)} more of ${total}`;
-      more.addEventListener("click", async () => {
-        more.disabled = true;
-        try {
-          const page = await api.videos(videos.length, 120);
-          videos.push(...page.videos);
-          paint();
-        } catch (error) {
-          more.disabled = false;
-          emit("error", String((error as Error).message || error));
-        }
-      });
-      wrap.appendChild(more);
-    }
-  };
-  wrap.appendChild(grid);
-  paint();
-  root.replaceChildren(wrap);
+  await renderLibrary(root, token, "videos");
 }
 // ---------------------------------------------------------------------------
 // Router
 // ---------------------------------------------------------------------------
 
-let lastRoute: Route = { name: "home" };
+let lastRoute: Route = { name: "search" };
 
 export function currentRoute(): Route {
   return lastRoute;
@@ -1486,10 +1534,6 @@ export async function playArtist(artistId: string): Promise<void> {
   } catch (error) {
     emit("error", String((error as Error).message || error));
   }
-}
-
-export function currentBootstrap(): Bootstrap | null {
-  return bootstrap;
 }
 
 export function resetBootstrap(): void {

@@ -27,6 +27,8 @@ docker run -d --name "$NAME" \
   --network "$NETWORK" \
   --network-alias local-indexer \
   --env-file "$ROOT/.env" \
+  -e GRPC_HOST=0.0.0.0 \
+  -e ADMIN_HOST=0.0.0.0 \
   -e GRPC_PORT=50051 \
   -e ADMIN_PORT=8080 \
   -e EMBEDDING_DEVICE=cuda \
@@ -42,7 +44,7 @@ docker run -d --name "$NAME" \
   -e PUBLISH_BATCH_SIZE="${PUBLISH_BATCH_SIZE:-200}" \
   -e PYTHONPATH=/app:/repo/services/api/app \
   -e PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
-  -p "50052:50051" \
+  -p "127.0.0.1:50052:50051" \
   -p "127.0.0.1:8082:8080" \
   -v "$ROOT/services/local-indexer:/app:ro" \
   -v "$ROOT:/repo:ro" \

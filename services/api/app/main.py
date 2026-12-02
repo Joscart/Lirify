@@ -8,20 +8,31 @@ writes index state. Indexing lives in `services/local-indexer`.
 
 from __future__ import annotations
 
+import asyncio
+import json
 import math
 import os
 import re
 import threading
 import time
 import unicodedata
+import uuid
+from collections import OrderedDict, defaultdict, deque
 from collections.abc import Callable, Iterable
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
+from dataclasses import dataclass, field
 from typing import Any
 
 import requests
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from pymongo.errors import PyMongoError
+
+import player_api
 from store import get_store
+from tfidf_engine import TfidfEngine
 from vector import get_vector_store
 
 WEIGHTS = {"name": 0.10, "artist": 0.05, "lyrics": 0.85}
@@ -35,6 +46,9 @@ READ_ONLY_DETAIL = (
 
 STORE = get_store()
 VECTORS = get_vector_store()
+_QUERY_CACHE: OrderedDict[str, tuple[float, list[list[float]]]] = OrderedDict()
+_QUERY_CACHE_MAX = 256
+_QUERY_CACHE_TTL = float(os.environ.get("QUERY_EMBED_CACHE_TTL", "600"))
 
 MAX_INDEXED_SONGS = int(os.environ.get("MAX_INDEXED_SONGS", "-1"))
 REFRESH_SECONDS = float(os.environ.get("INDEX_REFRESH_SECONDS", "60"))
@@ -74,30 +88,83 @@ QUERY_EMBEDDING_PROVIDER = (
     else ("cloudflare" if CF_ACCOUNT_ID and CF_API_TOKEN else "none")
 )
 
-DURATIONS: dict[str, float] = {}
-STATE: dict[str, Any] = {
-    "songs": [],
-    "ids": [],
-    "by_id": {},
-    "stats": {},
-    "matrices": {},
-    "build": {},
-}
-INDEX_LOADED = False
-MONGO_ERROR = ""
-STATE_REV = 0
-_ERROR = ""
-_LOADED_AT = 0.0
-_CHECKED_AT = 0.0
-_LOCK = threading.RLock()
+@dataclass(frozen=True)
+class Catalog:
+    state: dict[str, Any]
+    tfidf: TfidfEngine
+    revision: int = 0
+    loaded: bool = False
+    loaded_at: float = 0.0
+    extra_songs: dict[str, dict[str, Any] | None] = field(default_factory=dict)
 
-app = FastAPI(title="Lirify API", version="2.0.0")
+
+DURATIONS = player_api.DURATIONS
+CATALOG = Catalog(
+    {"songs": [], "ids": [], "by_id": {}, "stats": {}, "matrices": {}, "build": {}},
+    TfidfEngine(),
+)
+_CHECKED_AT = 0.0
+_LOCK = threading.Lock()
+_CATALOG_LOCK = threading.RLock()
+
+
+_CORS_RAW = os.environ.get(
+    "CORS_ORIGINS",
+    "https://upspotify-grupo935.joscart.win,http://localhost:4321,http://127.0.0.1:4321",
+)
+CORS_ORIGINS = [origin.strip() for origin in _CORS_RAW.split(",") if origin.strip()]
+_RATE_BUCKETS: dict[str, deque[float]] = defaultdict(deque)
+_RATE_LOCK = threading.Lock()
+
+app = FastAPI(title="Lirify API", version="2.1.0")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=CORS_ORIGINS or ["http://localhost:4321"],
     allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def _observability_and_rate_limit(request: Request, call_next):
+    request_id = request.headers.get("x-request-id") or uuid.uuid4().hex[:12]
+    started = time.perf_counter()
+    path = request.url.path
+
+    course_read = path == "/api/player/course-search" or path.startswith("/api/player/course-recommendations/")
+    if PUBLIC_RATE_LIMIT > 0 and course_read:
+        client_ip = request.client.host if request.client else "unknown"
+        now = time.monotonic()
+        with _RATE_LOCK:
+            bucket = _RATE_BUCKETS[client_ip]
+            while bucket and now - bucket[0] > 60.0:
+                bucket.popleft()
+            if len(bucket) >= PUBLIC_RATE_LIMIT:
+                return JSONResponse(
+                    {"detail": "Rate limit exceeded; slow down and retry shortly."},
+                    status_code=429,
+                    headers={"X-Request-ID": request_id},
+                )
+            bucket.append(now)
+
+    response = await call_next(request)
+    latency_ms = round((time.perf_counter() - started) * 1000.0, 2)
+    response.headers["X-Request-ID"] = request_id
+    if path not in ("/health", "/readyz"):
+        print(
+            json.dumps(
+                {
+                    "event": "http_request",
+                    "request_id": request_id,
+                    "method": request.method,
+                    "path": path,
+                    "status": response.status_code,
+                    "latency_ms": latency_ms,
+                }
+            ),
+            flush=True,
+        )
+    return response
 
 
 # ---------------------------------------------------------------------------
@@ -114,13 +181,15 @@ def _stats_counts(songs: list[dict[str, Any]]) -> dict[str, int]:
     return {"languages": languages, "backends": backends}
 
 
-_EXTRA_SONGS: dict[str, dict[str, Any] | None] = {}
 _EXTRA_SONG_CACHE = 512
 
 
 def _song_like(row: dict[str, Any]) -> dict[str, Any] | None:
+    backend = (row.get("backend") or "").strip().lower()
+    if backend == "instrumental":
+        return None
     letra = (row.get("lyrics") or "").strip()
-    if not letra or row.get("backend") == "instrumental":
+    if not letra and backend != "metadata_only":
         return None
     return {
         "video_id": row.get("video_id", ""),
@@ -134,115 +203,118 @@ def _song_like(row: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
-def hydrate_songs(video_ids: Iterable[str]) -> None:
-    """Bulk-load rows outside the capped STATE window in one Mongo query."""
+class SongLookupUnavailable(RuntimeError):
+    pass
+
+
+@app.exception_handler(SongLookupUnavailable)
+async def song_lookup_unavailable(_request: Request, _error: SongLookupUnavailable):
+    return JSONResponse({"detail": "Catalogue storage is unavailable"}, status_code=503)
+
+
+def _remember_songs(catalog: Catalog, songs: dict[str, dict[str, Any] | None]) -> None:
+    with _LOCK:
+        catalog.extra_songs.update(songs)
+        while len(catalog.extra_songs) > _EXTRA_SONG_CACHE:
+            catalog.extra_songs.pop(next(iter(catalog.extra_songs)))
+
+
+def hydrate_songs(video_ids: Iterable[str], catalog: Catalog | None = None) -> None:
+    """Bulk-load rows outside the capped catalogue in one Mongo query."""
+    catalog = catalog or CATALOG
     missing = [
         video_id
-        for video_id in dict.fromkeys(video_ids or [])
-        if video_id and video_id not in STATE["by_id"] and video_id not in _EXTRA_SONGS
+        for video_id in dict.fromkeys(video_ids)
+        if video_id and video_id not in catalog.state["by_id"] and video_id not in catalog.extra_songs
     ]
     if not missing:
         return
-    rows: dict[str, dict[str, Any]] = {}
     try:
         rows = STORE.songs_get(missing)
-    except Exception as exc:  # noqa: BLE001 - Atlas boundary
-        print(f"[lirify] bulk hydration failed: {exc}", flush=True)
-    for video_id in missing:
-        row = rows.get(video_id)
-        song = _song_like(row) if row else None
-        if len(_EXTRA_SONGS) >= _EXTRA_SONG_CACHE:
-            _EXTRA_SONGS.clear()
-        _EXTRA_SONGS[video_id] = song
+    except (PyMongoError, OSError) as exc:
+        raise SongLookupUnavailable from exc
+    _remember_songs(catalog, {video_id: _song_like(rows[video_id]) if video_id in rows else None for video_id in missing})
 
 
-def song_meta(video_id: str) -> dict[str, Any] | None:
-    """Return the song, hydrating from Atlas when a capped load skipped it.
-
-    Cloud Run keeps at most ``MAX_INDEXED_SONGS`` rows in STATE, while Qdrant
-    holds every vector. Without this fallback a legitimate result outside the
-    window would be silently dropped from search and recommendations.
-    """
-    song = STATE["by_id"].get(video_id)
-    if song is not None:
-        return song
-    if video_id in _EXTRA_SONGS:
-        return _EXTRA_SONGS[video_id]
-    row = None
+def song_meta(video_id: str, catalog: Catalog | None = None) -> dict[str, Any] | None:
+    """Resolve a song in the snapshot or load it from MongoDB if the snapshot was capped."""
+    catalog = catalog or CATALOG
+    if video_id in catalog.state["by_id"]:
+        return catalog.state["by_id"][video_id]
+    with _LOCK:
+        if video_id in catalog.extra_songs:
+            return catalog.extra_songs[video_id]
+    if not video_id:
+        return None
     try:
         row = STORE.song_get(video_id)
-    except Exception as exc:  # noqa: BLE001 - Atlas boundary
-        print(f"[lirify] could not hydrate {video_id}: {exc}", flush=True)
+    except (PyMongoError, OSError) as exc:
+        raise SongLookupUnavailable from exc
     song = _song_like(row) if row else None
-    if len(_EXTRA_SONGS) >= _EXTRA_SONG_CACHE:
-        _EXTRA_SONGS.clear()
-    _EXTRA_SONGS[video_id] = song
+    _remember_songs(catalog, {video_id: song})
     return song
 
 
-def load_state() -> None:
-    """Hydrate metadata from Atlas. No matrices, no embeddings, no writes."""
-    global INDEX_LOADED, MONGO_ERROR, STATE_REV, _LOADED_AT
-    limite = MAX_INDEXED_SONGS if MAX_INDEXED_SONGS >= 0 else None
-    try:
-        stored = STORE.load_songs(limit=limite)
-    except Exception as exc:  # noqa: BLE001 - Atlas boundary
-        MONGO_ERROR = f"{type(exc).__name__}: {exc}"
-        print(f"[lirify] could not load songs: {exc}", flush=True)
-        return
+def load_state() -> bool:
+    """Build off-thread and publish catalog, TF-IDF and revision together."""
+    global CATALOG
+    if getattr(STORE, "init_error", ""):
+        return False
+    with _CATALOG_LOCK:
+        limit = MAX_INDEXED_SONGS if MAX_INDEXED_SONGS >= 0 else None
+        try:
+            revision = STORE.stats_revision()
+            stored = STORE.load_songs(limit=limit)
+            stats = STORE.stats_get() or {}
+            songs = [song for row in stored if (song := _song_like(row)) is not None]
+            index = TfidfEngine(songs)
+            if STORE.stats_revision() != revision:
+                return False
+        except (PyMongoError, OSError) as exc:
+            print(f"[lirify] catalogue load failed ({type(exc).__name__})", flush=True)
+            return False
 
-    songs = []
-    for row in stored:
-        song = _song_like(row)
-        if song is not None:
-            songs.append(song)
-
-    try:
-        DURATIONS.update(
-            {key: float(value) for key, value in STORE.durations_all().items()}
-        )
-    except Exception as exc:  # noqa: BLE001 - optional cache
-        print(f"[lirify] duration cache unavailable: {exc}", flush=True)
-
-    try:
-        stats = STORE.stats_get() or {}
-        revision = STORE.stats_revision()
-    except Exception:  # noqa: BLE001 - Atlas boundary
-        stats = {}
-        revision = 0
-
-    with _LOCK:
-        STATE.update(
-            songs=songs,
-            ids=[song["video_id"] for song in songs],
-            by_id={song["video_id"]: song for song in songs},
-            stats=stats,
-            build={},
-            matrices={},
-            revision=int(revision),
-        )
-        INDEX_LOADED = True
-        MONGO_ERROR = ""
-        STATE_REV = int(revision)
-        _LOADED_AT = time.time()
-    print(
-        f"[lirify] serving {len(songs)} committed songs (rev {STATE_REV}, "
-        f"vectors={VECTORS.backend})",
-        flush=True,
-    )
+        try:
+            DURATIONS.update({key: float(value) for key, value in STORE.durations_all().items()})
+        except (PyMongoError, OSError, ValueError, TypeError) as exc:
+            print(f"[lirify] duration cache unavailable ({type(exc).__name__})", flush=True)
+        state = {
+            "songs": songs,
+            "ids": [song["video_id"] for song in songs],
+            "by_id": {song["video_id"]: song for song in songs},
+            "stats": stats,
+            "build": {},
+            "matrices": {},
+            "revision": revision,
+        }
+        CATALOG = Catalog(state, index, revision, loaded=True, loaded_at=time.monotonic())
+        print(f"[lirify] serving {len(songs)} committed songs (rev {revision}, vectors={VECTORS.backend})", flush=True)
+        return True
 
 
-def ensure_fresh_index(force: bool = False) -> None:
+def ensure_fresh_index() -> None:
     global _CHECKED_AT
-    if not force and (time.time() - _CHECKED_AT) < FRESHNESS_CHECK_SECONDS:
+    if time.monotonic() - _CHECKED_AT < FRESHNESS_CHECK_SECONDS:
         return
-    _CHECKED_AT = time.time()
+    if not _CATALOG_LOCK.acquire(blocking=False):
+        return
     try:
-        revision = STORE.stats_revision()
-    except Exception:  # noqa: BLE001 - Atlas boundary
-        return
-    if force or revision != STATE_REV:
-        load_state()
+        if time.monotonic() - _CHECKED_AT < FRESHNESS_CHECK_SECONDS:
+            return
+        _CHECKED_AT = time.monotonic()
+        revision_changed = STORE.stats_revision() != CATALOG.revision
+        refresh_due = time.monotonic() - CATALOG.loaded_at >= REFRESH_SECONDS
+        if revision_changed or refresh_due:
+            load_state()
+    except (PyMongoError, OSError) as exc:
+        print(f"[lirify] catalogue revision unavailable ({type(exc).__name__})", flush=True)
+    finally:
+        _CATALOG_LOCK.release()
+
+
+def catalog_state() -> dict[str, Any]:
+    ensure_fresh_index()
+    return CATALOG.state
 
 
 # ---------------------------------------------------------------------------
@@ -325,28 +397,51 @@ def _embed_query_cloudflare(prefixed: str) -> list[float] | None:
     return [float(value) for value in data[0]]
 
 
-def _query_vectors(texto: str) -> list[list[float]]:
-    """Embed the query once per instruction task.
+def _embed_single_task(texto: str, instruct: str) -> list[float] | None:
+    prefixed = query_text(texto, instruct)
+    vector: list[float] | None = None
+    if QUERY_EMBED_URL:
+        try:
+            vector = _embed_query_local(prefixed)
+        except requests.RequestException as exc:
+            print(f"[lirify] local query embedding failed: {exc}", flush=True)
+    if not vector and CF_ACCOUNT_ID and CF_API_TOKEN:
+        try:
+            vector = _embed_query_cloudflare(prefixed)
+        except (requests.RequestException, RuntimeError, ValueError, KeyError) as exc:
+            print(f"[lirify] Cloudflare query embedding failed: {exc}", flush=True)
+    return vector
 
-    The local indexer is preferred (free, exact checkpoint); Cloudflare Workers
-    AI is the fallback. A failing task is skipped so the other one still works.
-    """
-    vectors: list[list[float]] = []
-    for instruct in QUERY_INSTRUCTS:
-        prefixed = query_text(texto, instruct)
-        vector: list[float] | None = None
-        if QUERY_EMBED_URL:
-            try:
-                vector = _embed_query_local(prefixed)
-            except requests.RequestException as exc:
-                print(f"[lirify] local query embedding failed: {exc}", flush=True)
-        if not vector and CF_ACCOUNT_ID and CF_API_TOKEN:
-            try:
-                vector = _embed_query_cloudflare(prefixed)
-            except (requests.RequestException, RuntimeError, ValueError, KeyError) as exc:
-                print(f"[lirify] Cloudflare query embedding failed: {exc}", flush=True)
-        if vector:
-            vectors.append(vector)
+
+def _query_vectors(texto: str) -> list[list[float]]:
+    """Embed the query once per instruction task (in parallel when multiple)."""
+    if not QUERY_INSTRUCTS:
+        return []
+    if len(QUERY_INSTRUCTS) == 1:
+        vec = _embed_single_task(texto, QUERY_INSTRUCTS[0])
+        return [vec] if vec else []
+    with ThreadPoolExecutor(max_workers=len(QUERY_INSTRUCTS)) as pool:
+        results = list(pool.map(lambda inst: _embed_single_task(texto, inst), QUERY_INSTRUCTS))
+    return [vec for vec in results if vec]
+
+
+def _cached_query_vectors(texto: str) -> list[list[float]]:
+    if _QUERY_CACHE_TTL <= 0:
+        return _query_vectors(texto)
+    key = f"{QUERY_EMBED_URL}|{CF_ACCOUNT_ID}|{QUERY_INSTRUCTS}|{texto}"
+    now = time.monotonic()
+    with _LOCK:
+        cached = _QUERY_CACHE.get(key)
+        if cached and now - cached[0] < _QUERY_CACHE_TTL:
+            _QUERY_CACHE.move_to_end(key)
+            return cached[1]
+    vectors = _query_vectors(texto)
+    if vectors and len(vectors) == len(QUERY_INSTRUCTS):
+        with _LOCK:
+            _QUERY_CACHE[key] = (now, vectors)
+            _QUERY_CACHE.move_to_end(key)
+            while len(_QUERY_CACHE) > _QUERY_CACHE_MAX:
+                _QUERY_CACHE.popitem(last=False)
     return vectors
 
 
@@ -378,40 +473,39 @@ def _cosine(left: list[float], right: list[float]) -> float:
     return max(0.0, min(1.0, dot / (norm_left * norm_right)))
 
 
-def search(q: str, limit: int = 20) -> dict[str, Any]:
-    """Hybrid search: lyrics vectors plus the weighted title/artist comparison."""
+def search(q: str, limit: int = 20, mode: str = "auto") -> dict[str, Any]:
+    """Hybrid search: Qwen3 embeddings or classical sparse TF-IDF cosine."""
     ensure_fresh_index()
+    catalog = CATALOG
     query = (q or "").strip()
     limite = max(1, min(int(limit or 20), 100))
     if not query:
         return {"query": q, "results": []}
 
-    # Exact normalized titles are guaranteed candidates (they may be outside
-    # the vector top-K), but they still get the same weighted score: the title
-    # term is worth 0.10, so a 100 % score would still require the artist match.
+    if mode == "tfidf":
+        return catalog.tfidf.search(query, limite)
+
     clave = _norm_phrase(query)
     exactas = [
         song
-        for song in STATE["songs"]
+        for song in catalog.state["songs"]
         if clave and _norm_phrase(song["track"]) == clave
     ]
 
     if QUERY_EMBEDDINGS and VECTORS.backend != "none":
         try:
-            # One vector per instruction task; keep the best weighted score per
-            # song (fusion by max) so either task can surface the right track.
             best: dict[str, dict[str, Any]] = {}
             consulta_tokens = _tokens(query)
-            vectors = _query_vectors(query)
+            vectors = _cached_query_vectors(query)
             vector_hits = [
                 VECTORS.search_vector(vector, limite * 4) for vector in vectors
             ]
             hydrate_songs(
-                meta.get("video_id", "") for hits in vector_hits for meta, _ in hits
+                (meta.get("video_id", "") for hits in vector_hits for meta, _ in hits), catalog
             )
             for hits in vector_hits:
                 for meta, similitud in hits:
-                    song = song_meta(meta.get("video_id", ""))
+                    song = song_meta(meta.get("video_id", ""), catalog)
                     if song is None:
                         continue
                     # Weighted comparison: lyrics from the Qwen3 vectors in
@@ -468,9 +562,15 @@ def search(q: str, limit: int = 20) -> dict[str, Any]:
         except requests.RequestException as exc:
             print(f"[lirify] query embedding failed: {exc}", flush=True)
 
+    if catalog.tfidf.songs:
+        tfidf_out = catalog.tfidf.search(query, limite)
+        if tfidf_out.get("results"):
+            return tfidf_out
+
     consulta = _tokens(query)
+    frase = query.lower()
     resultados: list[dict[str, Any]] = []
-    for song in STATE["songs"]:
+    for song in catalog.state["songs"]:
         titulo = _tokens(song["track"])
         artista = _tokens(song["artist"])
         letra = song["lyrics"].lower()
@@ -491,46 +591,58 @@ def search(q: str, limit: int = 20) -> dict[str, Any]:
     return {"query": query, "results": resultados[:limite]}
 
 
-def recommend_songs(seed_video_ids: list[str], limit: int = 10) -> dict[str, Any]:
-    """Vector recommendation over the embeddings the local indexer published."""
+def recommend_songs(seed_video_ids: list[str], limit: int = 10, mode: str = "auto") -> dict[str, Any]:
+    """Vector recommendation over Qdrant embeddings or sparse TF-IDF."""
     ensure_fresh_index()
+    catalog = CATALOG
     limite = max(1, min(int(limit or 10), 50))
-    hydrate_songs(seed_video_ids or [])
+    hydrate_songs(seed_video_ids or [], catalog)
     seeds = [
         video_id
         for video_id in dict.fromkeys(seed_video_ids or [])
-        if song_meta(video_id) is not None
+        if song_meta(video_id, catalog) is not None
     ]
     if not seeds:
         return {"seed_video_id": "", "recommendations": [], "engine": "none"}
 
-    semilla = song_meta(seeds[0])
+    if mode == "tfidf" or VECTORS.backend == "none":
+        if catalog.tfidf.songs:
+            return catalog.tfidf.recommend(seeds[0], limite)
+        if VECTORS.backend == "none":
+            return {
+                "seed_video_id": seeds[0],
+                "seed_video_ids": seeds,
+                "recommendations": [],
+                "engine": "none",
+                "weights": WEIGHTS,
+            }
+
+    semilla = song_meta(seeds[0], catalog)
     if semilla is None:
         return {"seed_video_id": "", "recommendations": [], "engine": "none"}
-    if VECTORS.backend == "none":
-        return {
-            "seed_video_id": seeds[0],
-            "seed_video_ids": seeds,
-            "recommendations": [],
-            "engine": "none",
-            "weights": WEIGHTS,
-        }
 
+    seed_set = set(seeds)
     totales: dict[str, float] = {}
+    peso_total = 0.0
     for posicion, seed in enumerate(seeds[:5]):
         peso = 1.0 / (1 + posicion)
+        peso_total += peso
         for candidate_id, similitud in VECTORS.neighbours(seed, limite * 3):
-            if candidate_id in seeds or song_meta(candidate_id) is None:
+            if candidate_id in seed_set:
                 continue
             totales[candidate_id] = totales.get(candidate_id, 0.0) + peso * float(
                 similitud
             )
 
-    ranked = sorted(totales.items(), key=lambda item: -item[1])[:limite]
-    hydrate_songs(candidate_id for candidate_id, _ in ranked)
+    if peso_total > 0:
+        for candidate_id in list(totales.keys()):
+            totales[candidate_id] = max(0.0, min(1.0, totales[candidate_id] / peso_total))
+
+    pool = sorted(totales.items(), key=lambda item: -item[1])[: limite * 2]
+    hydrate_songs((candidate_id for candidate_id, _ in pool), catalog)
     recomendaciones = []
-    for candidate_id, similitud in ranked:
-        candidato = song_meta(candidate_id)
+    for candidate_id, similitud in pool:
+        candidato = song_meta(candidate_id, catalog)
         if candidato is None:
             continue
         name_jaccard = _jaccard(_tokens(semilla["track"]), _tokens(candidato["track"]))
@@ -548,6 +660,9 @@ def recommend_songs(seed_video_ids: list[str], limit: int = 10) -> dict[str, Any
         fila["artist_similarity"] = round(artist_jaccard, 6)
         fila["weights"] = WEIGHTS
         recomendaciones.append(fila)
+        if len(recomendaciones) >= limite:
+            break
+    recomendaciones.sort(key=lambda row: -row["score"])
     return {
         "seed_video_id": seeds[0],
         "seed_video_ids": seeds,
@@ -557,9 +672,9 @@ def recommend_songs(seed_video_ids: list[str], limit: int = 10) -> dict[str, Any
     }
 
 
-def recommend(video_id: str, limit: int = 10, seeds: str = "") -> dict[str, Any]:
+def recommend(video_id: str, limit: int = 10, seeds: str = "", mode: str = "auto") -> dict[str, Any]:
     seed_list = [video_id] + [seed.strip() for seed in seeds.split(",") if seed.strip()]
-    payload = recommend_songs(seed_list, limit)
+    payload = recommend_songs(seed_list, limit, mode=mode)
     if not payload["recommendations"] and song_meta(video_id) is None:
         raise HTTPException(404, "Unknown video id")
     return {"video_id": video_id, **payload}
@@ -570,9 +685,10 @@ def recommend(video_id: str, limit: int = 10, seeds: str = "") -> dict[str, Any]
 # ---------------------------------------------------------------------------
 def stats_payload() -> dict[str, Any]:
     ensure_fresh_index()
-    songs = STATE["songs"]
+    catalog = CATALOG
+    songs = catalog.state["songs"]
     counts = _stats_counts(songs)
-    build = STATE.get("stats") or {}
+    build = catalog.state.get("stats") or {}
     return {
         "indexed_songs": len(songs),
         "video_ids": len(songs),
@@ -603,7 +719,7 @@ def stats_payload() -> dict[str, Any]:
         "local_vocabulary_terms": 0,
         "local_inverted_terms": 0,
         "local_index_dir": "",
-        "revision": STATE_REV,
+        "revision": catalog.revision,
         "embedding_model": build.get("embedding_model", ""),
         "embedding_dim": build.get("embedding_dim", 0),
         "query_embeddings": QUERY_EMBEDDINGS,
@@ -613,12 +729,13 @@ def stats_payload() -> dict[str, Any]:
 
 @app.get("/health")
 def health():
+    catalog = CATALOG
     return {
         "status": "ok",
         "mode": SERVING_MODE,
         "serve_only": True,
-        "revision": STATE_REV,
-        "indexed_songs": len(STATE["songs"]),
+        "revision": catalog.revision,
+        "indexed_songs": len(catalog.state["songs"]),
         "query_embeddings": QUERY_EMBEDDINGS,
         "query_embedding_provider": QUERY_EMBEDDING_PROVIDER,
     }
@@ -626,15 +743,18 @@ def health():
 
 @app.get("/readyz")
 def readyz():
+    catalog = CATALOG
+    grpc_required = os.environ.get("GRPC_INPROCESS", "1") != "0"
+    grpc_ready = not grpc_required or getattr(app.state, "grpc_server", None) is not None
     checks = {
-        "index_loaded": INDEX_LOADED,
+        "index_loaded": catalog.loaded,
         "store": STORE.backend,
-        "mongo_error": MONGO_ERROR,
+        "grpc": grpc_ready,
         "vectors": VECTORS.backend,
-        "revision": STATE_REV,
+        "revision": catalog.revision,
     }
-    if not INDEX_LOADED:
-        return JSONResponse({"status": "loading", **checks}, status_code=503)
+    if not (catalog.loaded and grpc_ready):
+        return JSONResponse({"status": "unavailable", **checks}, status_code=503)
     return {"status": "ready", **checks}
 
 
@@ -664,34 +784,30 @@ def matrices():
     return {"matrices": [], "mode": SERVING_MODE}
 
 
-@app.post("/admin/reload")
-def admin_reload():
-    load_state()
-    return {"status": "reloaded", "revision": STATE_REV, "songs": len(STATE["songs"])}
-
-
 @app.get("/search")
-def search_route(q: str, limit: int = 20):
-    return search(q, limit)
+def search_route(q: str, limit: int = 20, mode: str = "auto"):
+    return search(q, limit, mode=mode)
 
 
 @app.get("/recommend/{video_id}")
-def recommend_route(video_id: str, limit: int = 10, seeds: str = ""):
-    return recommend(video_id, limit, seeds)
+def recommend_route(video_id: str, limit: int = 10, seeds: str = "", mode: str = "auto"):
+    return recommend(video_id, limit, seeds, mode=mode)
 
 
 @app.get("/song/{video_id}")
 def song(video_id: str):
-    if video_id not in STATE["by_id"]:
+    ensure_fresh_index()
+    song = song_meta(video_id)
+    if song is None:
         raise HTTPException(404, "Unknown video id")
-    return STATE["by_id"][video_id]
+    return song
 
 
 @app.get("/songs")
 @app.get("/tracks")
 def songs(offset: int = 0, limit: int = 50, language: str = ""):
     ensure_fresh_index()
-    rows = STATE["songs"]
+    rows = CATALOG.state["songs"]
     if language:
         rows = [row for row in rows if row["language"] == language]
     return {"total": len(rows), "songs": rows[offset : offset + limit]}
@@ -733,9 +849,15 @@ async def bot_surface(path: str):
 # ---------------------------------------------------------------------------
 # Lifecycle
 # ---------------------------------------------------------------------------
+async def load_initial_catalog() -> None:
+    while not CATALOG.loaded:
+        await asyncio.to_thread(load_state)
+        if not CATALOG.loaded:
+            await asyncio.sleep(REFRESH_SECONDS)
+
+
 @app.on_event("startup")
 async def _startup() -> None:
-    load_state()
     if os.environ.get("GRPC_INPROCESS", "1") != "0":
         try:
             import grpc_server
@@ -744,10 +866,15 @@ async def _startup() -> None:
         except Exception as exc:  # noqa: BLE001 - gRPC is optional at boot
             app.state.grpc_server = None
             print(f"[lirify] gRPC server not started: {exc}", flush=True)
+    app.state.initial_catalog_load = asyncio.create_task(load_initial_catalog())
 
 
 @app.on_event("shutdown")
 async def _shutdown() -> None:
+    initial_load = app.state.initial_catalog_load
+    initial_load.cancel()
+    with suppress(asyncio.CancelledError):
+        await initial_load
     server = getattr(app.state, "grpc_server", None)
     if server is not None:
         import grpc_server
@@ -755,13 +882,4 @@ async def _shutdown() -> None:
         await grpc_server.stop_server(server)
 
 
-# Player routes are read-only shapers of STATE.
-from player_api import build_router as _build_player_router
-
-app.include_router(_build_player_router(lambda: STATE, search, recommend, song_meta))
-
-
-def refresh_loop(stop: Callable[[], bool]) -> None:
-    while not stop():
-        time.sleep(max(REFRESH_SECONDS, 5))
-        ensure_fresh_index(force=True)
+app.include_router(player_api.build_router(catalog_state, search, recommend, song_meta))

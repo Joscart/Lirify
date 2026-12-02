@@ -480,7 +480,7 @@ def fetch_lyrics(
     album: Optional[str] = None,
     duration: Optional[float] = None,
 ) -> tuple[str, Optional[str]]:
-    """Try every Limusic source in order; return (lyrics, provider id)."""
+    """Try every configured lyrics provider in order; return (lyrics, provider id)."""
     for name, provider in PROVIDERS:
         try:
             raw = provider(

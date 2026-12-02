@@ -1,0 +1,76 @@
+\documentclass[border=6pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{newtxtext}
+\usepackage[varvw]{newtxmath}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+
+\definecolor{upsnavy}{HTML}{0F294A}
+\definecolor{upsblue}{HTML}{1D4ED8}
+\definecolor{upsgold}{HTML}{B45309}
+\definecolor{upsemerald}{HTML}{047857}
+
+\begin{document}
+\begin{tikzpicture}
+\begin{axis}[
+  name=ax1,
+  width=6.2cm,
+  height=4.8cm,
+  title={\textbf{(a) Tasa de publicación por lotes}},
+  title style={font=\sffamily\footnotesize},
+  ybar,
+  bar width=9pt,
+  xlabel={Revisión muestreada (no equiespaciada)},
+  ylabel={Tasa (canciones/s)},
+  xlabel style={font=\sffamily\scriptsize},
+  ylabel style={font=\sffamily\scriptsize},
+  tick label style={font=\sffamily\scriptsize},
+  ymin=0, ymax=1.28,
+  ymajorgrids=true,
+  grid style={gray!20},
+  symbolic x coords={12,13,14,17,30,35,37,38},
+  xtick=data,
+  legend style={at={(0.98,0.96)},anchor=north east,font=\sffamily\tiny,draw=gray!40}
+]
+\addplot[fill=upsblue!78, draw=upsnavy] coordinates {
+  (12,0.40) (13,0.81) (14,1.11) (17,0.43) (30,0.39) (35,0.10) (37,0.05) (38,0.05)
+};
+\addlegendentry{Lote (hasta 200)}
+\addplot[color=upsgold, dashed, very thick, sharp plot] coordinates {
+  (12,0.23) (38,0.23)
+};
+\addlegendentry{Media (0,23/s)}
+\end{axis}
+
+\begin{axis}[
+  name=ax2,
+  at={(ax1.south east)},
+  anchor=south west,
+  xshift=1.4cm,
+  width=7.1cm,
+  height=4.8cm,
+  title={\textbf{(b) Posición relevante (menor es mejor)}},
+  title style={font=\sffamily\footnotesize},
+  ybar=1.2pt,
+  bar width=4.2pt,
+  xlabel={Consulta de prueba (Qwen3)},
+  ylabel={Posición (rango)},
+  xlabel style={font=\sffamily\scriptsize},
+  ylabel style={font=\sffamily\scriptsize},
+  tick label style={font=\sffamily\scriptsize},
+  ymin=0, ymax=50,
+  ymajorgrids=true,
+  grid style={gray!20},
+  symbolic x coords={Q1,Q2,Q3,Q4,Q5,Q6,Q7},
+  xtick=data,
+  legend style={at={(0.02,0.97)},anchor=north west,font=\sffamily\tiny,draw=gray!40,legend columns=2}
+]
+\addplot[fill=gray!55, draw=gray!75] coordinates {(Q1,39) (Q2,6) (Q3,3) (Q4,8) (Q5,3) (Q6,1) (Q7,22)};
+\addplot[fill=upsblue!75, draw=upsnavy] coordinates {(Q1,1) (Q2,1) (Q3,1) (Q4,1) (Q5,2) (Q6,1) (Q7,46)};
+\addplot[fill=upsgold!80, draw=upsgold] coordinates {(Q1,3) (Q2,1) (Q3,1) (Q4,1) (Q5,3) (Q6,1) (Q7,4)};
+\addplot[fill=upsemerald!80, draw=upsemerald] coordinates {(Q1,1) (Q2,1) (Q3,1) (Q4,1) (Q5,2) (Q6,1) (Q7,16)};
+\legend{Sin \emph{instruct}, Fragmento, Orden, Fusión}
+\end{axis}
+\end{tikzpicture}
+\end{document}

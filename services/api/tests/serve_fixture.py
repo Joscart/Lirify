@@ -5,12 +5,16 @@ Astro app against it. Ranking is a local lexical stand-in for the Qwen3/Qdrant
 path so the test is offline: same response shapes, no Atlas, no network.
 """
 
+import os
 import re
+from contextlib import asynccontextmanager
 
 import uvicorn
 from fastapi import FastAPI
 
 import indexer_client
+import main
+from store import MemoryStore
 import player_api
 
 
@@ -56,7 +60,7 @@ def _jaccard(left, right):
 WEIGHTS = {"name": 0.10, "artist": 0.05, "lyrics": 0.85}
 
 
-def search(query, limit=20):
+def search(query, limit=20, *, mode="auto"):
     words = [word for word in _words(query) if len(word) > 2]
     if not words:
         return {"query": query, "results": []}
@@ -91,7 +95,7 @@ def search(query, limit=20):
     return {"query": query, "results": results[:limit]}
 
 
-def recommend(video_id, limit=10, seeds=""):
+def recommend(video_id, limit=10, seeds="", *, mode="auto"):
     seed = STATE["by_id"].get(video_id)
     if seed is None:
         return {"video_id": video_id, "recommendations": [], "engine": "fixture"}
@@ -141,7 +145,23 @@ def job_status(job_id):
     return {"job_id": job_id, **_JOBS[job_id]}
 
 
-app = FastAPI(title="UPSpotify fixture")
+class FixtureStore(MemoryStore):
+    def load_songs(self, limit=None):
+        return SONGS[-limit:] if limit else SONGS
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    main.STORE = FixtureStore()
+    await main._startup()
+    try:
+        yield
+    finally:
+        await main._shutdown()
+
+
+app = FastAPI(title="UPSpotify fixture", lifespan=lifespan)
+app.add_api_route("/readyz", main.readyz)
 app.include_router(player_api.build_router(lambda: STATE, search, recommend))
 
 
@@ -155,4 +175,4 @@ indexer_client.job_status = job_status
 
 
 if __name__ == "__main__":
-    uvicorn.run(app, host="127.0.0.1", port=8000, lifespan="off")
+    uvicorn.run(app, host="127.0.0.1", port=int(os.environ["FIXTURE_HTTP_PORT"]))

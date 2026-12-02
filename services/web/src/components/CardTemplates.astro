@@ -34,7 +34,7 @@ import Icon from "./Icon.astro";
         <span class="card-tag" data-el="tag">MV</span>
         <span class="card-duration" data-el="duration" hidden></span>
         <button class="card-menu" data-action="menu" aria-label={text("Más opciones", "More options")}><Icon name="more" size={16} /></button>
-        <button class="card-play" data-action="playvideo" aria-label="Watch video"><Icon name="play" size={18} /></button>
+        <button class="card-play" data-action="playvideo" aria-label={text("Ver video", "Watch video")}><Icon name="play" size={18} /></button>
       </div>
       <div class="card-info">
         <div class="card-title" data-el="title"></div>
@@ -52,7 +52,7 @@ import Icon from "./Icon.astro";
       <div class="card-art">
         <img data-el="art" alt="" loading="lazy" decoding="async" hidden />
         <div class="art-fallback" data-el="fallback"><Icon name="headphones" size={30} /></div>
-        <button class="card-play" data-action="artist" aria-label="Play artist"><Icon name="play" size={18} /></button>
+        <button class="card-play" data-action="artist" aria-label={text("Reproducir artista", "Play artist")}><Icon name="play" size={18} /></button>
       </div>
       <div class="card-info">
         <div class="card-title" data-el="title"></div>
@@ -100,7 +100,7 @@ import Icon from "./Icon.astro";
       <div class="track-lang" data-el="lang"></div>
       <div class="track-duration" data-el="duration"></div>
       <div class="track-actions">
-        <button class="icon-btn tiny" data-action="like" aria-label="Like">
+        <button class="icon-btn tiny" data-action="like" aria-label={text("Me gusta", "Like")}>
           <Icon name="heart" size={15} />
         </button>
         <button class="icon-btn tiny" data-action="menu" aria-label={text("Más opciones", "More options")}>

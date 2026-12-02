@@ -33,7 +33,7 @@ Progreso = Callable[..., None] | None
 
 
 def validar_url_playlist(raw: str) -> str:
-    """Return the canonical playlist URL or raise ValueError."""
+    """Return a canonical YouTube playlist or single-track URL, or raise ValueError."""
     value = (raw or "").strip()
     parsed = urlparse(value)
     if parsed.scheme not in ("http", "https"):
@@ -43,12 +43,25 @@ def validar_url_playlist(raw: str) -> str:
         raise ValueError(
             f"Only public YouTube hosts are accepted, got {host or 'nothing'}"
         )
-    playlist_id = (parse_qs(parsed.query).get("list") or [""])[0]
-    if not playlist_id:
-        raise ValueError("The URL has no list= parameter; a playlist id is required")
-    if not PLAYLIST_ID_RE.fullmatch(playlist_id):
-        raise ValueError("Malformed playlist id")
-    return f"https://www.youtube.com/playlist?list={playlist_id}"
+    qs = parse_qs(parsed.query)
+    playlist_id = (qs.get("list") or [""])[0]
+    if playlist_id:
+        if not PLAYLIST_ID_RE.fullmatch(playlist_id):
+            raise ValueError("Malformed playlist id")
+        return f"https://www.youtube.com/playlist?list={playlist_id}"
+
+    # Support single-track YouTube / YouTube Music URLs as well
+    video_id = (qs.get("v") or [""])[0]
+    if not video_id and host == "youtu.be":
+        video_id = parsed.path.lstrip("/").split("/")[0]
+    if not video_id and parsed.path.startswith(("/shorts/", "/embed/", "/live/")):
+        parts = [p for p in parsed.path.split("/") if p]
+        if len(parts) >= 2:
+            video_id = parts[1]
+    if video_id and VIDEO_ID_RE.fullmatch(video_id):
+        return f"https://www.youtube.com/watch?v={video_id}"
+
+    raise ValueError("A YouTube playlist (?list=...) or video URL is required")
 
 
 def _ytdlp() -> list[str]:

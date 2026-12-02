@@ -1,33 +1,35 @@
-# Lirify — application stack.
+# UPSpotify (Lirify) — unified application stack.
 #
-# The three services are stateless and read their configuration from `.env`,
-# including MONGODB_URI and QDRANT_URL:
+# Default (cloud Atlas + Qdrant Cloud):
+#   docker compose up -d --build
 #
-#   * cloud databases (Atlas + Qdrant Cloud) — the default for this checkout:
-#       docker compose up -d --build
+# Containerised local databases (no cloud account needed):
+#   docker compose --profile local-db up -d --build
 #
-#   * containerised databases (no cloud account needed):
-#       docker compose -f docker-compose.yml -f docker-compose.local-db.yml up -d --build
+# Local laptop indexer (CPU) + local dashboard:
+#   docker compose --profile indexer up -d --build
 #
-# Local tuning in .env: no rate limits, unlimited index capacity.
+# Local laptop indexer with NVIDIA GPU:
+#   docker compose --profile gpu up -d --build
+
 services:
   api:
     build: ./services/api
     container_name: lirify-api
-    # Single source of truth: MONGODB_URI / QDRANT_URL / limits, all from .env.
     env_file:
       - .env
     environment:
-      # The compose api is the read-only serving replica. Indexing lives in the
-      # local-indexer stack (docker-compose.local-indexer.yml).
       SERVE_ONLY: "true"
+      CLOUD_SINGLE_IMPORT: ${CLOUD_SINGLE_IMPORT:-true}
+      QUERY_EMBED_URL: ${QUERY_EMBED_URL:-}
+      LOCAL_INDEXER_TARGET: ${LOCAL_INDEXER_TARGET:-}
     ports:
-      - "8000:8080"    # REST + gRPC h2c behind the in-container mux
-      - "50051:50051"  # direct gRPC, handy for grpcurl
-    # No database dependency: with cloud databases this stack starts standalone.
-    # docker-compose.local-db.yml adds the ordering for containerised databases.
+      - "8000:8080"
+      - "50051:50051"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health')"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -42,10 +44,10 @@ services:
       GRPC_TARGET: api:50051
       GRPC_TLS: "false"
       PYTHON_BACKEND_URL: http://api:8080
-      PUBLIC_PLAYER_URL: https://${LIRIFY_DOMAIN}
+      PUBLIC_PLAYER_URL: ${PUBLIC_PLAYER_URL:-http://localhost:4321}
       DASHBOARD_MODE: readonly
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     depends_on:
       api:
         condition: service_healthy
@@ -63,21 +65,171 @@ services:
       GRPC_INSECURE: "true"
       PYTHON_BACKEND_URL: http://api:8080
       PROTO_PATH: /app/proto/lirify.proto
-      # Cloudflare Workers AI understands the web search query. Either a Worker
-      # URL or ACCOUNT_ID + API_TOKEN; unset keeps the local lexical search.
       CF_WORKER_URL: ${CF_WORKER_URL:-}
       CF_ACCOUNT_ID: ${CF_ACCOUNT_ID:-}
       CF_API_TOKEN: ${CF_API_TOKEN:-}
       CF_AI_MODEL: ${CF_AI_MODEL:-@cf/meta/llama-3.1-8b-instruct}
+      SEMANTIC_SEARCH: ${SEMANTIC_SEARCH:-true}
     ports:
-      - "4321:8080"   # host 4321 -> container 8080 (Cloud Run's port)
+      - "4321:8080"
     depends_on:
       api:
         condition: service_healthy
     restart: unless-stopped
 
-  # Optional public edge: https://lirify.joscart.win and the index domain.
-  # Start with: docker compose --profile public up -d --build
+  # --- Optional profile: local-db -----------------------------------------
+  mongo:
+    image: mongo:7
+    container_name: lirify-mongo
+    profiles: ["local-db"]
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER:-root}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:-rootpass}
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          'mongosh --quiet --username "$$MONGO_INITDB_ROOT_USERNAME" --password "$$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval "db.adminCommand({ping:1}).ok" | grep -q 1',
+        ]
+      interval: 10s
+      timeout: 8s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped
+
+  db-init:
+    image: mongo:7
+    container_name: lirify-db-init
+    profiles: ["local-db"]
+    depends_on:
+      mongo:
+        condition: service_healthy
+    env_file:
+      - .env
+    volumes:
+      - ./infra/mongo/init.js:/scripts/init.js:ro
+    entrypoint:
+      - mongosh
+      - ${MONGO_ROOT_URI:-mongodb://root:rootpass@mongo:27017/admin}
+      - --file
+      - /scripts/init.js
+    restart: "no"
+
+  qdrant:
+    image: qdrant/qdrant:v1.12.4
+    container_name: lirify-qdrant
+    profiles: ["local-db"]
+    ports:
+      - "6333:6333"
+    volumes:
+      - qdrant_data:/qdrant/storage
+    restart: unless-stopped
+
+  # --- Optional profile: indexer (CPU) & gpu -------------------------------
+  local-indexer:
+    build:
+      context: .
+      dockerfile: services/local-indexer/Dockerfile
+    container_name: lirify-local-indexer
+    profiles: ["indexer"]
+    env_file:
+      - .env
+    environment:
+      GRPC_PORT: "50051"
+      EMBEDDING_MODEL: Qwen/Qwen3-Embedding-0.6B
+      EMBEDDING_DIM: "1024"
+      QDRANT_COLLECTION: ${QDRANT_COLLECTION:-lirify_lyrics_qwen3}
+      PUBLISH_ON_INDEX: "1"
+      PUBLISH_BATCH_SIZE: ${PUBLISH_BATCH_SIZE:-200}
+      LOAD_ON_START: "1"
+      ADMIN_PORT: "8080"
+      EMBEDDING_DEVICE: ${EMBEDDING_DEVICE:-auto}
+      EMBEDDING_BATCH_SIZE: ${EMBEDDING_BATCH_SIZE:-4}
+      EMBEDDING_DTYPE: ${EMBEDDING_DTYPE:-float16}
+      EMBEDDING_MAX_CHARS: ${EMBEDDING_MAX_CHARS:-6000}
+      EMBEDDING_MAX_TOKENS: ${EMBEDDING_MAX_TOKENS:-1024}
+      EMBEDDING_CACHE_DIR: /data/embedding-cache
+      PYTORCH_CUDA_ALLOC_CONF: expandable_segments:True
+    volumes:
+      - hf_cache:/root/.cache/huggingface
+      - embedding_cache:/data/embedding-cache
+    ports:
+      - "127.0.0.1:50052:50051"
+      - "127.0.0.1:8082:8080"
+    restart: unless-stopped
+
+  local-indexer-gpu:
+    build:
+      context: .
+      dockerfile: services/local-indexer/Dockerfile.gpu
+    container_name: lirify-local-indexer-gpu
+    profiles: ["gpu"]
+    env_file:
+      - .env
+    environment:
+      GRPC_PORT: "50051"
+      EMBEDDING_MODEL: Qwen/Qwen3-Embedding-0.6B
+      EMBEDDING_DIM: "1024"
+      QDRANT_COLLECTION: ${QDRANT_COLLECTION:-lirify_lyrics_qwen3}
+      PUBLISH_ON_INDEX: "1"
+      PUBLISH_BATCH_SIZE: ${PUBLISH_BATCH_SIZE:-200}
+      LOAD_ON_START: "1"
+      ADMIN_PORT: "8080"
+      EMBEDDING_DEVICE: cuda
+      EMBEDDING_DTYPE: float16
+      EMBEDDING_BATCH_SIZE: ${EMBEDDING_BATCH_SIZE:-4}
+      EMBEDDING_MAX_CHARS: ${EMBEDDING_MAX_CHARS:-6000}
+      EMBEDDING_MAX_TOKENS: ${EMBEDDING_MAX_TOKENS:-1024}
+      EMBEDDING_CACHE_DIR: /data/embedding-cache
+      PYTORCH_CUDA_ALLOC_CONF: expandable_segments:True
+    volumes:
+      - hf_cache:/root/.cache/huggingface
+      - embedding_cache:/data/embedding-cache
+    ports:
+      - "127.0.0.1:50052:50051"
+      - "127.0.0.1:8082:8080"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    restart: unless-stopped
+
+  local-ui: &local-ui
+    build: ./services/go-ui
+    container_name: lirify-local-ui
+    profiles: ["indexer"]
+    depends_on:
+      - local-indexer
+    environment: &local-ui-environment
+      PORT: "8080"
+      DASHBOARD_MODE: local
+      GRPC_TARGET: local-indexer:50051
+      GRPC_TLS: "false"
+      ADMIN_API_URL: http://local-indexer:8080
+      PUBLIC_PLAYER_URL: http://localhost:4321
+    ports:
+      - "127.0.0.1:8090:8080"
+    restart: unless-stopped
+
+  local-ui-gpu:
+    <<: *local-ui
+    container_name: lirify-local-ui-gpu
+    profiles: ["gpu"]
+    depends_on:
+      - local-indexer-gpu
+    environment:
+      <<: *local-ui-environment
+      GRPC_TARGET: local-indexer-gpu:50051
+      ADMIN_API_URL: http://local-indexer-gpu:8080
+
+  # --- Optional profile: public edge --------------------------------------
   proxy:
     image: caddy:2-alpine
     container_name: lirify-proxy
@@ -88,7 +240,6 @@ services:
       - "443:443/udp"
     environment:
       LIRIFY_DOMAIN: ${LIRIFY_DOMAIN}
-      LIRIFY_INDEX_DOMAIN: ${LIRIFY_INDEX_DOMAIN}
       LIRIFY_EMAIL: ${LIRIFY_EMAIL}
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
@@ -103,3 +254,7 @@ services:
 volumes:
   caddy_data:
   caddy_config:
+  mongo_data:
+  qdrant_data:
+  hf_cache:
+  embedding_cache:

@@ -20,6 +20,7 @@ from __future__ import annotations
 import os
 import re
 import time
+import uuid
 from typing import Any
 
 import core
@@ -475,45 +476,66 @@ class DbAdmin:
     # Maintenance
     # ------------------------------------------------------------------
     def reconstruir_vectores(self) -> dict[str, Any]:
+        """Verify a staging collection before switching the configured alias."""
         self._requerir_mongo()
-        self.pipeline.reiniciar_indice()
-        return self.pipeline.publicar()
+        base = _qdrant_url()
+        if not base:
+            raise DbError("QDRANT_URL is not configured", 503)
+        alias = _collection()
+        with self.pipeline._lock:
+            aliases = self._qdrant_admin("GET", "/aliases")["aliases"]
+            previous = next((row["collection_name"] for row in aliases if row["alias_name"] == alias), None)
+            if previous is None:
+                raise DbError("Configure QDRANT_COLLECTION as an alias before rebuilding vectors", 409)
+            songs = self.pipeline.reiniciar_indice()
+            collection, count = self._prepare_vectors(base, alias, songs)
+            actions = [
+                {"delete_alias": {"alias_name": alias}},
+                {"create_alias": {"alias_name": alias, "collection_name": collection}},
+            ]
+            if self._qdrant_admin("POST", "/collections/aliases", json={"actions": actions}) is not True:
+                raise DbError("Qdrant did not confirm the alias switch", 502)
+        return {"published": True, "songs": songs, "vectors": count, "collection": collection, "previous_collection": previous}
+
+    def _prepare_vectors(self, base: str, alias: str, songs: int) -> tuple[str, int]:
+        index = self.pipeline.indexer
+        size = index.dimension_embeddings
+        staged = f"{alias}_staged_{uuid.uuid4().hex}"
+        self._qdrant_admin("PUT", f"/collections/{staged}", json={"vectors": {"size": size, "distance": "Cosine"}})
+        written = 0
+        if songs:
+            index.construir_matriz_embeddings_llm()
+            points = index._puntos_qdrant()
+            written = index._publicar_qdrant(base, _qdrant_key(), staged, 64, points)
+            if written != len(points):
+                raise DbError("Qdrant did not confirm all staged points", 502)
+        details = self._qdrant_admin("GET", f"/collections/{staged}")
+        vectors = details["config"]["params"]["vectors"]
+        count = self._qdrant_admin("POST", f"/collections/{staged}/points/count", json={"exact": True})["count"]
+        if vectors["size"] != size or vectors["distance"] != "Cosine" or count != written or (songs and not count):
+            raise DbError("Staged collection verification failed", 502)
+        return staged, count
+
+    def _qdrant_admin(self, method: str, path: str, **kwargs: Any) -> Any:
+        try:
+            response = requests.request(
+                method, f"{_qdrant_url()}{path}", headers=self._qdrant_headers(), timeout=30, **kwargs
+            )
+            response.raise_for_status()
+            payload = response.json()
+            if payload.get("status") == "ok" and payload.get("result") is not None:
+                return payload["result"]
+        except (requests.RequestException, ValueError) as exc:
+            raise DbError("Qdrant maintenance request failed", 502) from exc
+        raise DbError("Qdrant maintenance request failed", 502)
 
     def resetear_vectores(self) -> dict[str, Any]:
-        """Drop the collection and recreate every vector from Atlas."""
-        self._requerir_mongo()
-        self._borrar_coleccion()
-        cargadas = self.pipeline.reiniciar_indice()
-        if cargadas == 0:
-            self._crear_coleccion_vacia()
-            return {
-                "reset": True,
-                "songs": 0,
-                "vectors": 0,
-                "message": "Collection recreated empty: there are no songs in Atlas",
-            }
-        resultado = self.pipeline.publicar()
-        resultado["reset"] = True
-        return resultado
+        return {"reset": True, **self.reconstruir_vectores()}
 
     def reiniciar_indice(self) -> dict[str, Any]:
         self._requerir_mongo()
         cargadas = self.pipeline.reiniciar_indice()
         return {"indexed": cargadas}
-
-    def _borrar_coleccion(self) -> None:
-        if not _qdrant_url():
-            raise DbError("QDRANT_URL is not configured", 503)
-        base = _qdrant_url()
-        respuesta = requests.delete(
-            f"{base}/collections/{_collection()}",
-            headers=self._qdrant_headers(),
-            timeout=30,
-        )
-        if respuesta.status_code not in (200, 202, 404):
-            raise DbError(
-                f"Qdrant drop -> {respuesta.status_code}: {respuesta.text[:300]}", 502
-            )
 
     def _crear_coleccion_vacia(self) -> None:
         base = _qdrant_url()

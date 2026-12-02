@@ -1,0 +1,56 @@
+\documentclass[tikz,border=6pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{newtxtext}
+\usepackage[varvw]{newtxmath}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric}
+
+\definecolor{upsnavy}{HTML}{0F294A}
+\definecolor{upsblue}{HTML}{1D4ED8}
+\definecolor{upsgold}{HTML}{B45309}
+\definecolor{upsemerald}{HTML}{047857}
+\definecolor{upsred}{HTML}{B91C1C}
+\definecolor{upsslate}{HTML}{475569}
+
+\begin{document}
+\begin{tikzpicture}[
+  font=\sffamily\footnotesize,
+  stepbox/.style={draw=upsblue, thick, rounded corners=4pt, fill=white, align=center, text width=4.0cm, inner sep=5pt, minimum height=0.9cm},
+  termbox/.style={draw=upsemerald, thick, rounded corners=10pt, fill=upsemerald!8, align=center, text width=3.8cm, inner sep=5pt, minimum height=0.8cm},
+  dec/.style={diamond, aspect=2.1, draw=upsgold, thick, fill=upsgold!10, align=center, inner sep=2pt, font=\sffamily\scriptsize},
+  skipbox/.style={draw=upsred, thick, rounded corners=4pt, fill=upsred!6, align=center, inner sep=4pt, minimum width=2.2cm, font=\sffamily\scriptsize},
+  arr/.style={-{Stealth[length=5pt]}, thick, color=upsslate}
+]
+
+% Columna izquierda: ingesta
+\node[termbox] (start) {\textbf{URL pública YouTube}\\{\scriptsize pista o lista de reproducción}};
+\node[stepbox, below=0.42cm of start] (ytdlp) {\textbf{Identificadores y duración}\\{\scriptsize \texttt{yt-dlp} (lista plana)}};
+\node[stepbox, below=0.42cm of ytdlp] (prov) {\textbf{Cascada de 9 proveedores}\\{\scriptsize Boidu, Unison, LyricsPlus, LRCLIB\dots}};
+\node[dec, below=0.42cm of prov] (haslyr) {¿Letra\\válida?};
+\node[skipbox, left=0.8cm of haslyr] (skip) {Descartar pista\\(sin letra)};
+
+% Columna derecha: procesamiento y publicacion
+\node[stepbox, right=2.0cm of start] (lote) {\textbf{Acumular lote}\\{\scriptsize \texttt{PUBLISH\_BATCH\_SIZE}=200}};
+\node[stepbox, below=0.42cm of lote] (dedup) {\textbf{Deduplicar por \texttt{video\_id}}\\{\scriptsize contra el índice en memoria}};
+\node[stepbox, below=0.42cm of dedup] (nlp) {\textbf{NLP multilingüe}\\{\scriptsize LRC · \emph{lingua} por línea · Snowball}};
+\node[stepbox, below=0.42cm of nlp] (cache) {\textbf{Caché SQLite + GPU}\\{\scriptsize SHA-256 · bloques 256 · lote 4 · \emph{backoff} OOM}};
+\node[stepbox, below=0.42cm of cache] (qd) {\textbf{Qdrant: puntos 1024d}\\{\scriptsize tandas de 64 · \texttt{wait=true}}};
+\node[stepbox, below=0.42cm of qd] (atlas) {\textbf{Atlas: upsert por \texttt{videoId}}\\{\scriptsize \texttt{bulk\_write} no ordenado}};
+\node[termbox, below=0.42cm of atlas] (pub) {\textbf{Avanzar \texttt{revision + 1}}\\{\scriptsize al cerrar el lote publicado}};
+
+% Flechas
+\draw[arr] (start) -- (ytdlp);
+\draw[arr] (ytdlp) -- (prov);
+\draw[arr] (prov) -- (haslyr);
+\draw[arr] (haslyr) -- node[above,font=\tiny]{no} (skip);
+\draw[arr] (haslyr.east) -- node[above,font=\tiny]{sí} ++(1.15,0) |- (lote.west);
+\draw[arr] (lote) -- (dedup);
+\draw[arr] (dedup) -- (nlp);
+\draw[arr] (nlp) -- (cache);
+\draw[arr] (cache) -- (qd);
+\draw[arr] (qd) -- (atlas);
+\draw[arr] (atlas) -- (pub);
+
+\end{tikzpicture}
+\end{document}

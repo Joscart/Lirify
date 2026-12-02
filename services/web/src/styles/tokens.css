@@ -1,48 +1,48 @@
 /* ---------------------------------------------------------------------------
-   Design tokens. The dark player can use the cover as an accent; the search
-   view uses stable colors to keep ranking and navigation legible.
+   UPSpotify Design Tokens — Salesian Night & Vinyl Gold (dark) /
+   Warm Paper & UPS Cobalt (light).
 --------------------------------------------------------------------------- */
 :root {
   color-scheme: dark;
 
-  --hue: 266;
-  --bg-0: oklch(0.145 0.016 var(--hue));
-  --bg-1: oklch(0.185 0.018 var(--hue));
-  --bg-2: oklch(0.225 0.02 var(--hue));
-  --surface-1: oklch(0.205 0.018 var(--hue));
-  --surface-2: oklch(0.245 0.02 var(--hue));
-  --surface-3: oklch(0.295 0.024 var(--hue));
+  --hue: 222;
+  --bg-0: #0b1220;
+  --bg-1: #10192b;
+  --bg-2: #16233a;
+  --surface-1: #111b2e;
+  --surface-2: #18253d;
+  --surface-3: #20314f;
 
-  --text-1: oklch(0.972 0.008 var(--hue));
-  --text-2: oklch(0.795 0.022 var(--hue));
-  --text-3: oklch(0.655 0.026 var(--hue));
-  --text-4: oklch(0.63 0.024 var(--hue));
+  --text-1: #f4f7fb;
+  --text-2: #b7c4d9;
+  --text-3: #8596b3;
+  --text-4: #7688a6;
 
-  --line: oklch(1 0 0 / 8%);
-  --line-strong: oklch(1 0 0 / 14%);
-  --line-bright: oklch(1 0 0 / 22%);
+  --line: rgb(255 255 255 / 8%);
+  --line-strong: rgb(255 255 255 / 15%);
+  --line-bright: rgb(255 255 255 / 24%);
 
-  --accent: #ffc375;
-  --accent-strong: #ffdda9;
-  --accent-deep: #efaa5f;
-  --accent-2: #aab4ff;
-  --accent-contrast: #251c16;
+  --accent: #f5b841;
+  --accent-strong: #ffd06b;
+  --accent-deep: #d99b26;
+  --accent-2: #5b9cf6;
+  --accent-contrast: #1b1407;
 
   --good: #45e6a4;
   --warn: #ffc857;
   --bad: #ff6b81;
 
   --radius-xs: 6px;
-  --radius-sm: 9px;
-  --radius: 12px;
+  --radius-sm: 10px;
+  --radius: 14px;
   --radius-lg: 18px;
   --radius-xl: 26px;
   --radius-pill: 999px;
 
-  --shadow-sm: 0 1px 2px rgb(0 0 0 / 35%);
-  --shadow-md: 0 8px 24px -12px rgb(0 0 0 / 55%);
-  --shadow-lg: 0 26px 60px -20px rgb(0 0 0 / 70%);
-  --shadow-accent: 0 14px 42px -14px color-mix(in oklab, var(--accent) 55%, transparent);
+  --shadow-sm: 0 1px 2px rgb(4 8 18 / 45%);
+  --shadow-md: 0 10px 28px -12px rgb(4 8 18 / 65%);
+  --shadow-lg: 0 26px 60px -20px rgb(4 8 18 / 78%);
+  --shadow-accent: 0 14px 40px -14px color-mix(in oklab, var(--accent) 50%, transparent);
 
   --font-ui: "DM Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-display: "Outfit", "DM Sans", ui-sans-serif, system-ui, sans-serif;
@@ -58,36 +58,36 @@
   --ease-out: cubic-bezier(0.22, 0.61, 0.36, 1);
   --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
 
-  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='.22'/%3E%3C/svg%3E");
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='.16'/%3E%3C/svg%3E");
 }
 
 :root[data-theme="light"] {
   color-scheme: light;
 
-  --bg-0: #f6f2e9;
-  --bg-1: #fffaf1;
-  --bg-2: #ebe6dc;
-  --surface-1: #fffdf6;
-  --surface-2: #eee9df;
-  --surface-3: #e2dbd3;
+  --bg-0: #f7f4ec;
+  --bg-1: #fffdf7;
+  --bg-2: #ede8dc;
+  --surface-1: #fffdf7;
+  --surface-2: #f1ece0;
+  --surface-3: #e3dcd0;
 
-  --text-1: #172a29;
-  --text-2: #334945;
-  --text-3: #465b55;
-  --text-4: #53675e;
-  --line: rgb(22 52 44 / 14%);
-  --line-strong: rgb(22 52 44 / 24%);
-  --line-bright: rgb(22 52 44 / 38%);
+  --text-1: #0e223d;
+  --text-2: #2f4563;
+  --text-3: #465d7b;
+  --text-4: #566d8a;
+  --line: rgb(14 34 61 / 12%);
+  --line-strong: rgb(14 34 61 / 20%);
+  --line-bright: rgb(14 34 61 / 34%);
 
-  --accent: #3745a6;
-  --accent-strong: #2e398a;
-  --accent-deep: #253172;
-  --accent-2: #a35432;
-  --accent-contrast: #fffef8;
-  --good: #246549;
-  --warn: #84520c;
-  --bad: #a62b40;
-  --shadow-sm: 0 1px 2px rgb(12 40 31 / 13%);
-  --shadow-md: 0 8px 24px -12px rgb(12 40 31 / 23%);
-  --shadow-lg: 0 26px 60px -20px rgb(12 40 31 / 32%);
+  --accent: #004b8d;
+  --accent-strong: #00396d;
+  --accent-deep: #002b54;
+  --accent-2: #b87900;
+  --accent-contrast: #ffffff;
+  --good: #1f6b4b;
+  --warn: #8c5607;
+  --bad: #a8283e;
+  --shadow-sm: 0 1px 2px rgb(14 34 61 / 12%);
+  --shadow-md: 0 8px 24px -12px rgb(14 34 61 / 20%);
+  --shadow-lg: 0 24px 54px -20px rgb(14 34 61 / 28%);
 }

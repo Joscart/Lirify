@@ -1,0 +1,56 @@
+\documentclass[tikz,border=6pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{newtxtext}
+\usepackage[varvw]{newtxmath}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,shapes.geometric}
+
+\definecolor{upsnavy}{HTML}{0F294A}
+\definecolor{upsblue}{HTML}{1D4ED8}
+\definecolor{upsgold}{HTML}{B45309}
+\definecolor{upsemerald}{HTML}{047857}
+\definecolor{upsslate}{HTML}{475569}
+
+\begin{document}
+\begin{tikzpicture}[
+  font=\sffamily\footnotesize,
+  box/.style={draw=#1, thick, rounded corners=4pt, fill=white, align=center, inner sep=5pt, minimum width=2.9cm, minimum height=0.95cm},
+  dec/.style={diamond, aspect=1.7, draw=upsnavy, thick, fill=upsnavy!6, align=center, inner sep=1pt, font=\sffamily\scriptsize},
+  arr/.style={-{Stealth[length=5pt]}, thick, color=upsslate}
+]
+
+% Entrada y selector de modo
+\node[box=upsnavy] (input) {\textbf{Consulta de usuario $q$}\\{\scriptsize Texto o voz (Web Speech / Whisper)}};
+\node[dec, right=0.75cm of input] (mode) {\texttt{mode}\\{\tiny auto $\mid$ llm $\mid$ tfidf}};
+
+% Rama A: TF-IDF
+\node[box=upsblue, above right=0.5cm and 1.0cm of mode] (tfidf) {\textbf{Rama A: TF--IDF disperso}\\{\scriptsize NFKD · \emph{postings} · norma $L_2$ · coseno}};
+
+% Rama B: Qwen3
+\node[box=upsgold, below right=0.5cm and 1.0cm of mode] (qwen) {\textbf{Rama B: Qwen3-0.6B (LLM)}\\{\scriptsize 2 instrucciones $\rightarrow$ 2 vectores 1024d}};
+\node[box=upsgold, below=0.4cm of qwen, minimum width=2.9cm] (qdrant) {\textbf{Qdrant: $k=4\times$límite}\\{\scriptsize por vector · máximo por canción}};
+
+% Puntuacion y salida
+\node[box=upsnavy, right=1.0cm of tfidf, yshift=-1.35cm, minimum width=3.3cm] (score) {\textbf{Puntuación ponderada $[0,1]$}\\{\scriptsize $0{,}85\cos + 0{,}10 J_{\text{título}} + 0{,}05 J_{\text{artista}}$}};
+\node[box=upsemerald, right=0.95cm of score, minimum width=3.1cm] (top10) {\textbf{Top 10 + 3 disjuntas}\\{\scriptsize fragmento · $R_k \cap \mathcal{T}_{10} = \emptyset$}};
+
+% Fondos
+\begin{scope}[on background layer]
+  \node[draw=upsslate!40, dashed, rounded corners=6pt, fill=upsblue!4, fit=(tfidf)(qwen)(qdrant), inner sep=7pt, label={[font=\bfseries\scriptsize,text=upsnavy]above:Una sola rama por consulta (motor dual seleccionable)}] {};
+\end{scope}
+
+% Conexiones
+\draw[arr] (input) -- (mode);
+\draw[arr] (mode.north) |- node[pos=0.25,above,font=\tiny]{\texttt{tfidf}/auto} (tfidf.west);
+\draw[arr] (mode.south) |- node[pos=0.25,below,font=\tiny]{\texttt{llm}/auto} (qwen.west);
+\draw[arr] (qwen) -- (qdrant);
+\draw[arr] (tfidf.east) -| (score.north);
+\draw[arr] (qdrant.east) -| (score.south);
+\draw[arr] (score) -- (top10);
+
+% Respaldo
+\node[draw=upsslate!50, dashed, rounded corners=4pt, fill=white, align=center, font=\sffamily\tiny, below=0.35cm of qdrant, minimum width=4.2cm] (fallback) {sin \emph{embedder} $\rightarrow$ TF--IDF; sin coincidencias $\rightarrow$ léxico};
+
+\end{tikzpicture}
+\end{document}

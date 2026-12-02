@@ -205,7 +205,7 @@ class CourseSearchRouteTests(unittest.TestCase):
         ]
         self.state = state_for(self.songs)
 
-        def search(query, limit=20):
+        def search(query, limit=20, *, mode="auto"):
             words = [word for word in query.lower().split() if len(word) > 2]
             results = []
             for item in self.songs:
@@ -215,7 +215,7 @@ class CourseSearchRouteTests(unittest.TestCase):
             results.sort(key=lambda row: -row["score"])
             return {"query": query, "results": results[:limit]}
 
-        def recommend(video_id, limit=10, seeds=""):
+        def recommend(video_id, limit=10, seeds="", *, mode="auto"):
             return {
                 "video_id": video_id,
                 "recommendations": [
@@ -230,6 +230,33 @@ class CourseSearchRouteTests(unittest.TestCase):
             route.endpoint for route in self.router.routes
             if getattr(route, "path", "") == "/api/player/course-search"
         )
+
+    def test_lazy_recommendations_match_the_eager_result(self):
+        requested = next(
+            route.endpoint for route in self.router.routes
+            if getattr(route, "path", "") == "/api/player/course-recommendations/{video_id}"
+        )
+        eager = self.endpoint("amor")
+        deferred = self.endpoint("amor", include_recommendations=False)
+        self.assertTrue(deferred["recommendations_deferred"])
+        self.assertTrue(all(not row["recommendations"] for row in deferred["results"]))
+        exclude = ",".join(row["id"] for row in deferred["results"])
+        for row in eager["results"]:
+            self.assertEqual(requested(row["id"], exclude)["recommendations"], row["recommendations"])
+
+    def test_engine_type_errors_are_not_retried(self):
+        calls = []
+
+        def broken_search(query, limit, *, mode="auto"):
+            calls.append((query, limit, mode))
+            raise TypeError("fixture failure inside the search engine")
+
+        router = player_api.build_router(lambda: self.state, broken_search, lambda *args, **kwargs: {})
+        endpoint = next(route.endpoint for route in router.routes
+                        if getattr(route, "path", "") == "/api/player/course-search")
+        with self.assertRaisesRegex(TypeError, "inside the search engine"):
+            endpoint("amor")
+        self.assertEqual(len(calls), 1)
 
     def test_route_returns_percentages_within_bounds(self):
         payload = self.endpoint("amor")

@@ -1,12 +1,12 @@
 import type {
   ArtistPayload,
   Bootstrap,
+  CourseMatch,
   CourseSearchPayload,
   LyricsPayload,
   PlaylistPayload,
+  SearchMode,
   SearchPayload,
-  SessionPayload,
-  StreamPayload,
   Track,
 } from "./types";
 
@@ -27,9 +27,11 @@ export const MEDIA_BASE = API_BASE ? `${API_BASE}/api/player` : "/api/player";
 
 export class ApiError extends Error {
   status: number;
-  constructor(message: string, status = 0) {
+  detail?: Record<string, unknown>;
+  constructor(message: string, status = 0, detail?: Record<string, unknown>) {
     super(message);
     this.status = status;
+    this.detail = detail;
   }
 }
 
@@ -46,14 +48,20 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     throw new ApiError("The UPSpotify API is unreachable.", 0);
   }
   if (!response.ok) {
-    let detail = response.statusText;
+    let detailText = response.statusText;
+    let detailObj: Record<string, unknown> | undefined;
     try {
       const body = await response.json();
-      detail = body.detail || detail;
+      if (body && typeof body.detail === "object" && body.detail !== null) {
+        detailObj = body.detail as Record<string, unknown>;
+        detailText = String(detailObj.message || detailText);
+      } else if (body?.detail) {
+        detailText = String(body.detail);
+      }
     } catch {
       /* plain text body */
     }
-    throw new ApiError(String(detail), response.status);
+    throw new ApiError(detailText, response.status, detailObj);
   }
   return response.json() as Promise<T>;
 }
@@ -66,16 +74,31 @@ export const api = {
     ),
   track: (id: string) => request<Track & { lyrics: any }>(`/track/${id}`),
   lyrics: (id: string) => request<LyricsPayload>(`/track/${id}/lyrics`),
-  importPlaylist: (url: string) => request<{ job_id: string }>("/import", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ url }),
-  }),
+  importPlaylist: (url: string) =>
+    request<{ job_id?: string; status?: string; added?: number; track?: Track }>("/import", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url }),
+    }),
   importStatus: (id: string) => request<{ status: string; stage: string; added: number | null; error: string | null }>(`/import/${encodeURIComponent(id)}`),
+  transcribe: (audio: Blob) =>
+    request<{ text: string }>("/transcribe", {
+      method: "POST",
+      headers: { "Content-Type": audio.type || "audio/webm" },
+      body: audio,
+    }),
   search: (query: string, limit = 24) =>
     request<SearchPayload>(`/search?q=${encodeURIComponent(query)}&limit=${limit}`),
-  courseSearch: (query: string) =>
-    request<CourseSearchPayload>(`/course-search?q=${encodeURIComponent(query)}`),
+  courseSearch: (query: string, mode: SearchMode = "auto") =>
+    request<CourseSearchPayload>(
+      `/course-search?q=${encodeURIComponent(query)}&mode=${mode}&include_recommendations=false`,
+    ),
+  courseRecommendations: (id: string, excluded: string[], mode: SearchMode) => {
+    const params = new URLSearchParams({ exclude: excluded.join(","), mode });
+    return request<{ recommendations: CourseMatch[] }>(
+      `/course-recommendations/${encodeURIComponent(id)}?${params}`,
+    );
+  },
   radio: (id: string, limit = 16, seeds: string[] = []) =>
     request<{ seed: Track; recommendations: Track[]; engine?: string }>(
       `/radio/${id}?limit=${limit}${seeds.length ? `&seeds=${encodeURIComponent(seeds.join(","))}` : ""}`,
@@ -88,21 +111,7 @@ export const api = {
     ),
   videos: (offset = 0, limit = 60) =>
     request<{ total: number; videos: Track[] }>(`/videos?offset=${offset}&limit=${limit}`),
-  stream: (id: string, probe = false) =>
-    request<StreamPayload>(`/stream/${id}${probe ? "?probe=1" : ""}`),
-  session: (body: {
-    video_id: string;
-    position: number;
-    duration?: number;
-    state?: string;
-  }) =>
-    request<SessionPayload>("/session", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    }),
-  sessionNow: () => request<SessionPayload>("/session"),
-  proxy: (id: string) => `${MEDIA_BASE}/proxy/${id}`,
+
 };
 
 export function thumbFor(id: string, size: "hq" | "maxres" | "mq" = "hq"): string {

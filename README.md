@@ -1,243 +1,325 @@
-# Lirify
+🌐 **Español** | [English](README.en.md)
 
-A lyrics-first music index and player. Public YouTube playlists are scraped,
-lyrics are resolved, tracks with lyrics are kept (any language), and the result
-powers search, recommendations and synced lyrics.
+# 🎵 UPSpotify — Buscador y Recomendador Musical Inteligente por Letras
 
-Lirify is two independent stacks sharing one gRPC contract and one pair of
-databases:
+[![Astro](https://img.shields.io/badge/Astro-7.4-BC52EE?style=for-the-badge&logo=astro&logoColor=white)](https://astro.build/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.165-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
+[![uv](https://img.shields.io/badge/uv-Workspace-DE5FE9?style=for-the-badge&logo=uv&logoColor=white)](https://docs.astral.sh/uv/)
+[![pnpm](https://img.shields.io/badge/pnpm-10.28-F69220?style=for-the-badge&logo=pnpm&logoColor=white)](https://pnpm.io/)
+[![Qdrant](https://img.shields.io/badge/Qdrant-1024d%20HNSW-DC244C?style=for-the-badge)](https://qdrant.tech/)
+[![MongoDB Atlas](https://img.shields.io/badge/MongoDB-Atlas-47A248?style=for-the-badge&logo=mongodb&logoColor=white)](https://www.mongodb.com/)
+[![LaTeX](https://img.shields.io/badge/LaTeX-Springer%20LNCS-008080?style=for-the-badge&logo=latex&logoColor=white)](informe/informe.pdf)
+![Licencia](https://img.shields.io/badge/Licencia-Acad%C3%A9mica%20UPS-blue?style=for-the-badge)
 
-| Stack | Services | Role |
+---
+
+## 📌 Descripción General
+
+**UPSpotify** es una plataforma web de recuperación de información y recomendación musical centrada en el contenido lírico multilingüe, desarrollada para la carrera de **Ingeniería en Ciencias de la Computación** de la **Universidad Politécnica Salesiana (UPS)** (Ecuador).
+
+Permite buscar canciones mediante fragmentos literales de letra, paráfrasis semánticas, consultas bilingües o dictado por voz (Web Speech API + Whisper), devolviendo un **Top 10** ordenado por similitud coseno, fragmentos líricos resaltados, **3 recomendaciones estrictamente disjuntas** por cada resultado y reproducción integrada en YouTube sin cortes con letras karaoke sincronizadas (con desfase editable por canción). Además, permite importar pistas individuales desde **YouTube, YouTube Music, Spotify, SoundCloud, Apple Music y Deezer** (resolviendo enlaces externos a YouTube con respaldo directo de búsqueda si no hay coincidencia automática), incluso cuando no cuentan con letra pública (`metadata_only`).
+
+---
+
+## 📄 Artículo Científico y Demo en Vivo
+
+* 🌐 **[Abrir UPSpotify en Producción](https://upspotify-grupo935.joscart.win)**
+* 📥 **[Descargar Informe Científico — Springer LNCS v2.25 (PDF)](informe/informe.pdf)**
+* 📝 **[Código Fuente LaTeX del Informe](informe/informe.tex)**
+
+---
+
+## 🎯 Objetivos
+
+### Objetivo General
+Diseñar e implementar un motor de recuperación y recomendación musical basado en letras multilingües, combinando el modelo vectorial clásico TF–IDF con representaciones densas de modelos de lenguaje en una arquitectura desacoplada de baja latencia.
+
+### Objetivos Específicos
+1. **Construcción de catálogo multilingüe**: Ingestar pistas de YouTube y nueve proveedores externos de letras con limpieza LRC, detección de idioma por línea y caché SQLite SHA-256 resistente a fallos de VRAM.
+2. **Motor dual seleccionable**: Implementar en paralelo un índice TF–IDF disperso en RAM ($\approx 15\text{ MiB}$) y búsqueda semántica con `Qwen3-Embedding-0.6B` (1024 dimensiones) y fusión asimétrica de instrucciones en Qdrant Cloud.
+3. **Recomendaciones disjuntas y experiencia de usuario**: Garantizar 3 recomendaciones disjuntas del *Top 10* por resultado, reproductor YouTube persistente sin cortes al minimizar, ajuste de sincronización por canción y entrada numérica directa.
+4. **Calidad e integración continua**: Automatizar pruebas unitarias Python, compilación `pnpm` + Playwright E2E, compilación Go y verificación de imágenes Docker (`uv` + `pnpm`) mediante GitHub Actions.
+
+---
+
+## 📂 Estructura del Repositorio
+
+```text
+Lirify/
+├── .github/workflows/
+│   ├── quality.yml               # CI completo: uv (API/Indexer), Go UI, pnpm/Playwright y Docker
+│   └── deploy.yml                # Despliegue automático a Google Cloud Run
+├── docs/
+│   ├── screenshots/              # Capturas reales de la interfaz (búsqueda, reproductor, importación)
+│   ├── ARCHITECTURE.md           # Detalles de arquitectura y esquema de datos
+│   ├── DEPLOYMENT.md             # Guía de despliegue en GCP + Terraform
+│   └── DOMAIN_MIGRATION.md       # Guía paso a paso de migración de dominio
+├── informe/
+│   ├── figures/                  # Diagramas TikZ/PGFPlots vectoriales (fig01..fig05)
+│   ├── informe.tex               # Artículo científico en plantilla oficial Springer LNCS v2.25
+│   ├── informe.pdf               # Documento compilado (13 páginas)
+│   └── referencias.bib           # Bibliografía verificada
+├── infra/                        # Infraestructura como código (Terraform para Cloud Run)
+├── proto/lirify.proto            # Contrato gRPC compartido entre servicios
+├── scripts/
+│   └── eval_retrieval.py         # Benchmark reproducible TF-IDF + inspección --from-mongo
+├── services/
+│   ├── api/                      # Backend FastAPI + gRPC + Caddy h2c (gestionado con uv)
+│   ├── web/                      # Frontend Astro SSR + TypeScript (gestionado con pnpm)
+│   ├── go-ui/                    # Panel operativo en Go 1.22 + gRPC
+│   └── local-indexer/            # Ingesta local GPU/CPU + Qwen3 + Mongo/Qdrant (uv)
+├── pyproject.toml                # Workspace uv, configuración Ruff y Pytest
+├── docker-compose.yml            # Orquestación local completa
+└── README.md
+```
+
+---
+
+## 📑 Tabla de Contenidos
+
+1. [Arquitectura del Sistema](#arquitectura-del-sistema)
+2. [Capturas de la Interfaz](#capturas-de-la-interfaz)
+3. [Motor de Machine Learning y Formulación](#motor-de-machine-learning-y-formulación)
+4. [Resultados Experimentales y Benchmark](#resultados-experimentales-y-benchmark)
+5. [Referencia de API REST y gRPC](#referencia-de-api-rest-y-grpc)
+6. [Variables de Entorno](#variables-de-entorno)
+7. [Inicio Rápido con Docker Desktop](#inicio-rápido-con-docker-desktop)
+8. [Desarrollo Local con uv y pnpm](#desarrollo-local-con-uv-y-pnpm)
+9. [Verificación, CI y Pruebas Automatizadas](#verificación-ci-y-pruebas-automatizadas)
+10. [Autores y Licencia](#autores-y-licencia)
+
+---
+
+## Arquitectura del Sistema
+
+UPSpotify desacopla la indexación intensiva por GPU del servicio web en producción mediante un contador monótono de revisión (`index_stats.revision`) y un contrato gRPC único ([`proto/lirify.proto`](proto/lirify.proto)):
+
+```mermaid
+flowchart LR
+  subgraph Local["Estación de Indexación Local (GPU / CPU)"]
+    LI["local-indexer (core.py + ingest.py)"]
+    LUI["local-ui (Go :8090)"]
+    SQL["Caché SQLite SHA-256"]
+    LUI -->|gRPC| LI
+    LI <--> SQL
+  end
+
+  subgraph CloudDB["Almacenes Gestionados"]
+    MDB[("MongoDB Atlas\nsongs + index_stats")]
+    QDR[("Qdrant Cloud\n1024 dims HNSW")]
+  end
+
+  subgraph CloudRun["Servicio Público (Google Cloud Run / Docker)"]
+    API["python-backend\nFastAPI + gRPC (:8000 / :50051)"]
+    WEB["astro-webui\nSSR + YouTube IFrame (:4321)"]
+    GOUI["go-webui\nPanel solo lectura (:8080)"]
+    CF["Cloudflare Workers AI\nQwen3-0.6B + Whisper"]
+    API <-->|gRPC / REST| WEB
+    API <-->|gRPC| GOUI
+    API <--> CF
+  end
+
+  LI -->|lotes de 200| MDB
+  LI -->|vectores 1024d| QDR
+  MDB -->|hidrata al cambiar revision| API
+  QDR -->|k-NN coseno| API
+```
+
+| Servicio | Tecnología | Puerto local | Responsabilidad |
+| --- | --- | --- | --- |
+| `astro-webui` | Astro 7 SSR + TypeScript (`pnpm`) | `4321` | Interfaz web UPSpotify (*Salesian Night & Vinyl Gold*), i18n ES/EN en vivo, dictado por voz, reproductor YouTube IFrame persistente sin cortes y desfase de letra por canción editable manualmente tanto en el panel lateral como en modo cine. |
+| `python-backend` | FastAPI + gRPC + Caddy h2c (`uv`) | `8000` / `50051` | Índice TF-IDF disperso en RAM (`tfidf_engine.py`), búsqueda semántica Qwen3, `/api/player/course-search`, importación segura (con o sin letra pública) e inferencia Whisper. |
+| `go-webui` | Go 1.22 + gRPC | `8080` / `8090` | Panel operativo de solo lectura con IAM en Cloud Run. En Compose, panel operativo en `8080` y control del indexador en `8090`. |
+| `local-indexer` | Python + PyTorch CPU/CUDA + `yt-dlp` (`uv`) | `8082` / `50052` | Extracción de YouTube y 9 proveedores de letras, NLP en 11 idiomas (Snowball + *lingua*), embeddings Qwen3 en `fp16` y publicación por lotes de 200 pistas. |
+
+---
+
+## Capturas de la Interfaz
+
+### 1. Búsqueda por letra (Top 10, fragmentos y selector TF-IDF / LLM)
+![Búsqueda por letra en UPSpotify](docs/screenshots/search-tfidf.png)
+
+### 2. Reproductor persistente con letras karaoke sincronizadas y ajuste por canción
+![Reproductor y letra sincronizada en UPSpotify](docs/screenshots/player-lyrics.png)
+
+### 3. Importación de canciones individuales y listas de YouTube / YouTube Music
+![Importación de pistas en UPSpotify](docs/screenshots/import-track.png)
+
+---
+
+## Motor de Machine Learning y Formulación
+
+UPSpotify implementa un **motor dual seleccionable** (`mode=auto|llm|tfidf`) desde la interfaz web:
+
+1. **Modelo Vectorial Clásico TF-IDF Disperso (`services/api/app/tfidf_engine.py`):**
+   - Plegado de acentos NFKD, limpieza de marcas temporales LRC `[mm:ss.xx]` y filtrado de palabras vacías en español e inglés (con respaldo automático a título y artista para pistas importadas sin letra).
+   - Ponderación sublineal e inversa documental suavizada con normalización $L_2$:
+     $$w_{t,d} = \big(1 + \log_{10} f_{t,d}\big) \cdot \left(\log_{10}\frac{N+1}{\mathrm{df}_t + 1} + 1\right), \qquad \cos(\mathbf{q}, \mathbf{d}) = \frac{\mathbf{q}\cdot\mathbf{d}}{\|\mathbf{q}\|_2 \|\mathbf{d}\|_2}$$
+   - Ocupa $\approx 15\text{ MiB}$ en RAM para $7\,651$ canciones sin dependencias externas de ML.
+2. **Modelo Semántico Neuronal (`Qwen3-Embedding-0.6B` + Qdrant HNSW):**
+   - Vectores densos de **1024 dimensiones** almacenados sin prefijo para los documentos; en consulta se ejecutan en paralelo dos instrucciones asimétricas (*fragmento de letra* y *relevancia ordenada*) en Cloudflare Workers AI y se fusionan por máximo.
+3. **Puntuación Multi-campo y Recomendaciones Disjuntas:**
+   $$\mathrm{score}(q, s) = 0{,}85\,\cos(E(q), E(s)) + 0{,}10\,J(T(q), T(\text{título}_s)) + 0{,}05\,J(T(q), T(\text{artista}_s))$$
+   Para cada resultado $r_k \in \mathcal{T}_{10}$, se filtran candidatos con $R_k \cap \mathcal{T}_{10} = \emptyset$ devolviendo hasta 3 recomendaciones disjuntas junto con el mejor fragmento coincidente de la letra.
+4. **Entrada por Voz:** Dictado continuo en el navegador (Web Speech API) y respaldo servidor mediante **Whisper** (`@cf/openai/whisper`) en `POST /api/player/transcribe`.
+
+---
+
+## Resultados Experimentales y Benchmark
+
+El repositorio incluye una prueba reproducible de corrección y latencia en [`scripts/eval_retrieval.py`](scripts/eval_retrieval.py) sobre un conjunto controlado de **40 pistas en 5 idiomas** (español, inglés, coreano, francés y portugués) y **35 consultas anotadas** (además de `--from-mongo` para inspeccionar directamente el catálogo en Atlas):
+
+| Categoría ($n$) | Hit@1 | Hit@10 | MRR@10 [IC 95 %] | NDCG@10 [IC 95 %] | Latencia $p_{50}$ | Latencia $p_{95}$ |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Literal / parcial (20) | 1,0000 | 1,0000 | 1,0000 [1,00; 1,00] | 1,0000 [1,00; 1,00] | 0,028 ms | 0,038 ms |
+| Título / artista (10) | 1,0000 | 1,0000 | 1,0000 [1,00; 1,00] | 1,0000 [1,00; 1,00] | 0,023 ms | 0,035 ms |
+| Paráfrasis (5) | 0,2000 | 0,2000 | 0,2000 [0,00; 0,60] | 0,1226 [0,00; 0,37] | 0,033 ms | 0,044 ms |
+| **Global TF-IDF (35)** | **0,8857** | **0,8857** | **0,8857 [0,77; 0,97]** | **0,8747 [0,75; 0,97]** | **0,029 ms** | **0,041 ms** |
+
+Las métricas de ranking son deterministas; las latencias corresponden a una ejecución de referencia y varían con el equipo y la carga.
+
+- **Qwen3-Embedding-0.6B (catálogo vivo de 7 651 pistas):** la fusión de instrucciones asimétricas elevó el $\mathrm{MRR}$ de `0,29` a `0,79` y redujo el rango medio de `11,71` a `3,29`.
+- **Indexación GPU (RTX 2050, 4 GiB VRAM):** `5,90 canciones/s` en frío (`1,67 GiB` de VRAM pico) y publicación continua de `4 943` canciones en 27 lotes de 200 pistas.
+
+---
+
+## Referencia de API REST y gRPC
+
+| Método y Ruta | Servicio | Descripción |
 | --- | --- | --- |
-| **Cloud serving** (read-only) | `astro-webui`, `go-webui`, `python-backend` | Serve committed songs + pre-computed LLM embeddings. No scraping, no embeddings, no matrices, no index writes. |
-| **Local indexing** (laptop) | `local-indexer` + `local-ui` | `core.py` pipeline: scrape → terms → Qwen3-Embedding-0.6B → Atlas + Qdrant. |
+| `GET /health` | `api` | Estado del motor, `revision`, canciones indexadas y proveedor de embeddings activo. |
+| `GET /api/player/bootstrap` | `web` / `api` | Catálogo inicial, listas generadas por idioma/artista y métricas de biblioteca. |
+| `GET /api/player/course-search?q=...&mode=auto\|llm\|tfidf` | `web` / `api` | Búsqueda principal: Top 10, fragmentos resaltados, desglose de similitud y 3 recomendaciones disjuntas. |
+| `GET /api/player/track/{video_id}/lyrics` | `web` / `api` | Letras sincronizadas LRC línea por línea (o enriquecimiento bajo demanda). |
+| `POST /api/player/import` | `web` / `api` | Importa una canción individual desde YouTube, YouTube Music, Spotify, SoundCloud, Apple Music o Deezer (incluso sin letra pública como `metadata_only`), o devuelve búsqueda directa en YouTube si no hay coincidencia automática; encola playlists de YouTube en el indexador local. |
+| `POST /api/player/transcribe` | `web` / `api` | Transcribe un clip de audio (hasta 5 MB) mediante Cloudflare Workers AI Whisper. |
+| `gRPC Search / Recommend / GetTrack / MatrixPreview` | `api:50051` | Contrato de alto rendimiento compartido por `astro-webui` y `go-webui`. |
 
-| Service | URL | Stack |
+---
+
+## Variables de Entorno
+
+Copia `.env.example` a `.env` y ajusta según tu entorno:
+
+| Variable | Por defecto (local) | Descripción |
 | --- | --- | --- |
-| `astro-webui` | https://lirify.joscart.win | Astro SSR player; Cloudflare Workers AI search, gRPC recommendations |
-| `go-webui` | https://index.joscart.win | Read-only dashboard (`DASHBOARD_MODE=readonly`) |
-| `python-backend` | Cloud Run, private URL | FastAPI + gRPC (h2c), read-only serving |
-| `local-ui` | http://localhost:8090 | Same Go dashboard with index/publish controls |
-| `local-indexer` | gRPC `:50052` → `:50051` | Ingestion, `core.py`, sentence-transformers embeddings, cloud writes |
+| `MONGODB_URI` | `mongodb://lirify:...@mongo:27017/lirify` | Cadena de conexión a MongoDB Atlas o contenedor local. |
+| `QDRANT_URL` / `QDRANT_API_KEY` | `http://qdrant:6333` / vacío | Endpoint y clave de Qdrant Cloud o contenedor local. |
+| `CLOUD_SINGLE_IMPORT` | `true` | Habilita la importación web de canciones individuales con deduplicación $O(1)$, cuota diaria y límite por IP. |
+| `CF_ACCOUNT_ID` / `CF_API_TOKEN` | vacío | Credenciales de Cloudflare Workers AI para embeddings Qwen3 en consulta y transcripción Whisper. |
+| `CORS_ORIGINS` | `https://upspotify-grupo935.joscart.win,...` | Lista blanca de orígenes permitidos en `python-backend`. |
+| `WEB_DOMAIN` / `LIRIFY_DOMAIN` | `upspotify-grupo935.joscart.win` | Dominio público del reproductor web (ver [`docs/DOMAIN_MIGRATION.md`](docs/DOMAIN_MIGRATION.md)). |
 
-- **Architecture:** [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
-- **Deployment runbook:** [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)
-- **Database schema:** [`docs/MONGODB_SCHEMA.md`](docs/MONGODB_SCHEMA.md)
+---
 
-## Contract first
+## Inicio Rápido con Docker Desktop
 
-Every service boundary is defined once in [`proto/lirify.proto`](proto/lirify.proto)
-and generated into Python, Go and TypeScript:
-
-```bash
-./scripts/gen_proto.sh          # regenerate all three
-./scripts/gen_proto.sh --check  # CI: fail on drift
-```
-
-Generated code is committed (`services/api/app/lirifypb`,
-`services/go-ui/internal/lirifypb`, `services/web/src/generated`). Never
-hand-edit it.
-
-`LirifyService` carries read + index RPCs, so the local dashboard and the cloud
-services speak one contract. `LirifyIndexerService` adds `PublishToCloud` and
-`GetLocalIndex` and is registered only by `local-indexer`.
-
-## `core.py` is the engine
-
-`services/local-indexer/core.py` owns the whole index: text pipeline, terms,
-inverted index, TF-IDF matrices (memory only), Qwen3 embeddings, `buscar()`,
-`recomendar()`, `estadisticas()` and `publicar()`. The cloud API has no copy of
-that logic; it reads the published state.
-
-Database ownership:
-
-| State | Home | Writer |
-| --- | --- | --- |
-| Tracks (title, artist, lyrics, language) | Atlas `songs` | `local-indexer` |
-| Index statistics + `revision` | Atlas `index_stats` | `local-indexer` |
-| Resolved media durations | Atlas `media_durations` | `python-backend` (player metadata) |
-| Qwen3-Embedding-0.6B vectors (1024-dim) | Qdrant `lirify_lyrics_qwen3` | `local-indexer` |
-| Terms, TF-IDF, similarity matrices | local process memory | `core.py` |
-| Listening/search history | browser `localStorage` | browser |
-
-Only songs and LLM embeddings are published. No matrices reach the cloud and no
-container writes to disk.
-
-## Recommendations and web search
-
-- **Recommendations** use the pre-computed embeddings only: Qdrant cosine
-  neighbours per seed, blended with `.10` title / `.05` artist Jaccard
-  (`.85` lyrics). Weights live in `python-backend` (`main.WEIGHTS`).
-- **Web search** embeds the query with the same Qwen3-Embedding-0.6B model used
-  for indexing. `python-backend` prefers `QUERY_EMBED_URL/db/embed` (the local
-  indexer) and falls back to Cloudflare Workers AI
-  (`CF_ACCOUNT_ID` + `CF_API_TOKEN`, model `@cf/qwen/qwen3-embedding-0.6b`), then
-  searches Qdrant with that 1024-dim vector. Set `SEMANTIC_SEARCH=true` on the
-  web service to send the raw query. Verify the Cloudflare model with
-  `scripts/local/verify_cloudflare_embed.py`. Without either embedder search is
-  lexical; Cloudflare remains an optional query expander for the web UI.
-
-## Run the cloud serving stack locally
+Desde la raíz del repositorio, crea `.env` con los valores locales de ejemplo
+si todavía no existe. Los comandos usan Bash.
 
 ```bash
-cp .env.example .env      # already present in this checkout
-
-# Cloud databases (Atlas + Qdrant Cloud) — what .env points at today:
-docker compose up -d --build
-
-# or containerised databases, no cloud account:
-docker compose -f docker-compose.yml -f docker-compose.local-db.yml up -d --build
+test -f .env || cp .env.example .env
+docker compose --profile local-db up -d --build
 ```
 
-- Player: http://localhost:4321
-- Read-only dashboard: http://localhost:8080
-- API docs: http://localhost:8000/docs
+Abre el reproductor en `http://127.0.0.1:4321`, el dashboard en
+`http://127.0.0.1:8080`, Swagger en `http://127.0.0.1:8000/docs` y el panel de
+Qdrant en `http://127.0.0.1:6333/dashboard`. Con Atlas y Qdrant Cloud
+configurados en `.env`, puedes ejecutar `docker compose up -d --build`.
 
-`api` is read-only: `/index`, `/queue`, `/extract`, `/retry` and the bot routes
-answer `403`; indexing gRPC RPCs answer `UNIMPLEMENTED`.
-
-## Run the standalone local indexer
-
-The first start downloads `Qwen/Qwen3-Embedding-0.6B` into the `hf_cache` volume
-(~1.2 GB, cached afterwards).
+Para añadir el indexador al entorno con bases locales, elige un perfil.
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.local-indexer.yml \
-  up -d --build local-indexer local-ui
-
-# Dashboard with controls: http://localhost:8090
-# Indexing gRPC:            localhost:50052
+docker compose --profile local-db --profile indexer up -d --build  # CPU
+docker compose --profile local-db --profile gpu up -d --build      # NVIDIA CUDA
 ```
 
-The indexer reads `MONGODB_URI`, `QDRANT_URL` and `QDRANT_API_KEY` from `.env`,
-hydrates committed songs from Atlas at startup, and publishes after every
-committed playlist (`PUBLISH_ON_INDEX=1`). Large playlists are published every
-`PUBLISH_BATCH_SIZE` songs (default 200) while they are still scraping, so a
-long index run makes progress in Atlas and Qdrant instead of losing everything
-if it dies at the end.
+El panel del indexador está en `http://127.0.0.1:8090`. El servicio de
+administración HTTP y gRPC del indexador se publican en los puertos locales
+8082 y 50052. Para enviar importaciones del reproductor al indexador,
+configura `LOCAL_INDEXER_TARGET=local-indexer:50051` para CPU o
+`LOCAL_INDEXER_TARGET=local-indexer-gpu:50051` para GPU.
 
-For GPU indexing after configuring nvidia-container-toolkit, use the no-build GPU
-container (recommended: it avoids Docker layer builds entirely):
+Estos comandos reconstruyen la API, la web y el dashboard del stack local y conservan
+los contenedores y volúmenes de MongoDB y Qdrant.
 
 ```bash
-scripts/local/run_indexer_gpu.sh
+docker compose --profile local-db build api web go-ui
+docker compose --profile local-db up -d --no-deps --no-build --wait api
+docker compose --profile local-db up -d --no-deps --no-build --wait web go-ui
 ```
 
-It runs the pulled PyTorch CUDA image with `--gpus all`, joins the compose
-network as `lirify-local-indexer`, and stages everything in named volumes:
-Python deps (`lirify_pydeps`), the HF model (`lirify_hf_cache`), NLTK data and
-the SQLite embedding cache (`lirify_embedding_cache`). Restarts reuse them, so
-the model is not downloaded again and unchanged lyrics are not re-embedded.
-`core.py` uses CUDA automatically, float16, `EMBEDDING_BATCH_SIZE=4` and
-`EMBEDDING_MAX_TOKENS=1024`. The token cap matters on the 4 GB RTX 2050: CJK
-lyrics are roughly one token per character, so a 6000-character text padded
-across a batch of 8 fills the card and raises CUDA OOM. `_codificar` encodes in
-chunks, releases the CUDA cache between them and retries a smaller batch if it
-still runs out of memory.
+`http://127.0.0.1:8000/health` confirma que la API responde.
+`http://127.0.0.1:8000/readyz` comprueba el catálogo y gRPC, y
+`http://127.0.0.1:8080/readyz` comprueba la conexión del dashboard con la API.
+El dashboard de Cloud Run requiere acceso IAM.
+[Runbook de despliegue](docs/DEPLOYMENT.md).
 
-The `docker-compose.gpu.yml` overlay is the image-build alternative; it needs a
-healthy Docker content store.
+---
 
-The **Databases** panel in `local-ui` gives full CRUD over both stores:
+## Desarrollo Local con `uv` y `pnpm`
 
-- Mongo songs: list/filter, create, edit, delete.
-- Qdrant vectors: list, delete, re-embed one point.
-- **Rebuild vectors**: re-embed every song over the existing collection.
-- **Reset to zero**: drop the collection, reload the index from Atlas and
-  re-embed everything from scratch.
-
-The admin HTTP app runs inside `local-indexer` on container port 8080 and is
-published as `127.0.0.1:8082` only; go-ui proxies it server-side under
-`/api/db/*`.
-
-## Player (UPSpotify)
-
-The Astro player opens on **Search**: type a word or phrase from a lyric and the
-result list shows each match with its score, a highlighted lyric excerpt and up
-to three similar songs. The "catalogue" block underneath lists the committed
-library. **Biblioteca** filters tracks by title and artist, and **Agregar
-canciones** queues a public or unlisted playlist.
-
-- Search calls `GET /api/player/course-search?q=…` through the Astro SSR proxy.
-  `python-backend` ranks with the same query path as `/api/player/search`
-  (Qwen3 query embedding → Qdrant cosine, `.85` lyrics / `.10` title / `.05`
-  artist, lexical fallback) and then asks `recommend` for similar songs, which
-  never include another result in the top ten.
-- Import posts to `/api/player/import`. The serving API forwards it over gRPC to
-  the laptop `local-indexer` (`QueuePlaylists`), so the job runs where scraping
-  and embeddings live. Configure it with `LOCAL_INDEXER_TARGET`
-  (`local-indexer:50051` in the local overlay); without it the endpoint answers
-  `503` and the page explains that indexing is local. `GET
-  /api/player/import/{job_id}` polls `GetJob` and reports status/stage/added.
-- `/api/player/track/{id}/lyrics` prefers the stored LRC timestamps. When the
-  committed lyrics are plain text, playback asks LRCLIB
-  (`https://lrclib.net/api/search`) for a synced version of the same recording
-  (title, artist, lyrics overlap ≥ 0.75 and duration within 5 s) and caches the
-  result for playback only. The ranking corpus never changes.
-- Topbar offers Español/English (cookie `upspotify-language`, passed to the local
-  dashboard) and a dark/light theme that follows the system preference first.
-- Playback is **client-side**: the queue drives the YouTube IFrame Player, so the
-  visitor's own browser session (cookies, account, region) is used. The backend
-  never resolves media, never proxies bytes and never holds a Google session, so
-  YouTube bot checks cannot block the player. `/api/player/stream` and
-  `/api/player/proxy` still exist for API clients but the web UI does not call
-  them. Some uploads disable embedding; those cannot be played in an iframe and
-  the player shows the YouTube error instead (audio-only extraction through the
-  backend is the legacy path, not used by the UI).
-
-The **local** compose overlay sets `LOCAL_INDEXER_TARGET` on the `api` service
-and `SEMANTIC_SEARCH=true` on `web`, so the same player can queue playlists
-against the laptop indexer while serving committed state.
-
-## Verify
+Usa Python 3.11 para las pruebas y Node.js 24 con pnpm 10.28.2 para la web.
+Instala desde los mismos archivos de dependencias que usa CI.
 
 ```bash
-./scripts/gen_proto.sh --check
-python3 -m py_compile services/api/app/*.py services/local-indexer/*.py
-(cd services/api && PYTHONPATH=app python3 -m unittest discover -s tests -p 'test_*.py')
-(cd services/local-indexer && python3 -m unittest discover -s tests -p 'test_*.py')
-(cd services/go-ui && go test ./... && go build ./... && go vet ./...)
-(cd services/web && npm run build)
-python3 services/web/tests/browser_search.py   # Playwright: search, themes, import, mobile
+uv venv --python 3.11 .venv
+uv pip sync --python .venv/bin/python services/api/requirements.txt scripts/requirements-ci.txt
+(cd services/web && pnpm install --frozen-lockfile)
 ```
 
-`browser_search.py` starts the FastAPI fixture (`services/api/tests/serve_fixture.py`)
-and the built Astro server, then drives Chromium through the search view,
-course results, karaoke lyrics, library filter, import form, language switch and
-the 360 px layout. `.github/workflows/quality.yml` runs both suites before the
-deploy workflow builds images.
+En Git Bash para Windows, usa `.venv/Scripts/python.exe` para instalar las
+dependencias y `source .venv/Scripts/activate` para activar el entorno.
 
-Smoke test:
+Con la API local levantada, puedes servir la web de desarrollo en el puerto
+4322 mientras Docker usa el 4321.
 
 ```bash
-curl localhost:8000/health          # liveness; mode=serve-only, revision
-curl localhost:8000/readyz          # readiness: Atlas hydrated (503 until ready)
-curl localhost:8000/stats           # serve_only: true, vectors: qdrant
-curl -o /dev/null -w '%{http_code}\n' -X POST localhost:8000/index \
-  -H 'Content-Type: application/json' -d '{"url":"https://youtu.be/xxxxxxxxxxx"}'   # 403
-curl localhost:8080/api/stats       # go-webui JSON
-curl localhost:8080/api/tracks      # every committed track
-curl localhost:4321/health          # astro-webui
+cd services/web
+PYTHON_BACKEND_URL=http://127.0.0.1:8000 GRPC_TARGET=127.0.0.1:50051 \
+  GRPC_INSECURE=true pnpm run dev --port 4322
 ```
 
-gRPC end to end:
+---
+
+## Verificación, CI y Pruebas Automatizadas
+
+Desde la raíz, activa el entorno Python creado arriba y ejecuta las pruebas.
 
 ```bash
-grpcurl -proto proto/lirify.proto -plaintext localhost:8000 \
-  lirify.v1.LirifyService/GetIndexStats
-
-grpcurl -proto proto/lirify.proto -plaintext localhost:50052 \
-  lirify.v1.LirifyIndexerService/GetLocalIndex
+source .venv/bin/activate
+PYTHONPATH=services/api/app python -m unittest discover -s services/api/tests -v
+python -c "from nltk import download; assert download('stopwords', quiet=True, raise_on_error=True)"
+(cd services/local-indexer && python -m unittest discover -s tests -v)
+(cd services/web && pnpm run check && pnpm run build)
+python services/web/tests/browser_search.py --smoke-only
+PYTHONPATH=services/api/app python scripts/eval_retrieval.py
 ```
 
-## Index a playlist (local only)
+La prueba Astro → gRPC → API arranca servidores en puertos de loopback
+disponibles con un catálogo ficticio. Para ejecutar también las comprobaciones
+en Chromium, instala el navegador con `python -m playwright install chromium`
+y ejecuta el script sin `--smoke-only`.
+[Flujo de CI](.github/workflows/quality.yml) · [Evaluación independiente de Qwen3](docs/DEPLOYMENT.md#109-evaluate-tf-idf-and-qwen3-separately).
 
-```bash
-grpcurl -proto proto/lirify.proto -plaintext localhost:50052 \
-  -d '{"playlist_urls":["<url>"]}' lirify.v1.LirifyService/QueuePlaylists
-```
+---
 
-The local-indexer has no HTTP surface. The supported UIs are the player's
-**Agregar canciones** page (`LOCAL_INDEXER_TARGET` set on the API) and `local-ui`
-(`http://localhost:8090`); ingestion uses `yt-dlp` plus the nine-provider lyric
-chain.
+## Autores y Licencia
+
+Este proyecto fue desarrollado de forma colaborativa por:
+
+* **Andrés Sebastián Castro Montenegro** (`acastrom4@est.ups.edu.ec`) — [@andyscar0309-sketch](https://github.com/andyscar0309-sketch)
+* **David Alejandro Cruz Palacios** (`dcruzp5@est.ups.edu.ec`) — [@aledash3](https://github.com/aledash3)
+* **Elvis Paúl García Acevedo** (`egarciaa5@est.ups.edu.ec`) — [@P1RULA1S](https://github.com/P1RULA1S)
+* **José Esteban Guallasamín Cevallos** (`jguallasaminc@est.ups.edu.ec`) — [@Joscart](https://github.com/Joscart)
+* **Naim Andre Michelena Andrade** (`nmichelena@est.ups.edu.ec`) — [@Andrexzx](https://github.com/Andrexzx)
+
+Carrera de **Ingeniería en Ciencias de la Computación** — Facultad de Ingeniería  
+**Universidad Politécnica Salesiana (UPS)** — Ecuador
+
+### Documentación Adicional
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) · [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) · [`docs/DOMAIN_MIGRATION.md`](docs/DOMAIN_MIGRATION.md) · [`DESIGN.md`](DESIGN.md) · [`CHANGELOG.md`](CHANGELOG.md)
+
+### Licencia Académica
+Este proyecto fue desarrollado con fines **académicos, educativos y de investigación** dentro de la **Universidad Politécnica Salesiana (UPS)**.

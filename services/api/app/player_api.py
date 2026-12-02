@@ -3,57 +3,30 @@
 This module is **additive**. It never touches the ranking, search, recommendation
 or indexing algorithms in ``main.py``: it only reshapes the state they already
 produce into what a player UI needs (cards, playlists, timed lyrics, stream URLs
-and a server-side playback clock).
+and playback metadata).
 
-Everything here is read-only against the committed index. Resolved durations are
-persisted through the shared store (MongoDB Atlas, or the in-memory dev store),
-never in a local file, so Cloud Run cold starts keep serving. The playback clock
-stays in process memory: a lost playhead is acceptable, a lost duration is not.
+The player reads playback metadata from the committed index and plays audio
+in the browser.
 """
 
-import bisect
 import re
-import shutil
-import subprocess
-import threading
 import time
 import unicodedata
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Protocol, Tuple
 
 import requests
 from fastapi import APIRouter, HTTPException, Query, Request
-from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel
 
-from course_search import CANDIDATE_LIMIT
+from course_search import CANDIDATE_LIMIT, RESULT_LIMIT, rank_recommendations
 from course_search import build_payload
-from store import get_store
-
-import indexer_client
+from player_ingest import register_ingest_routes
 
 
-class ImportIn(BaseModel):
-    url: str
-    limit: Optional[int] = None
-
-
-STORE = get_store()
-
-YTDLP = shutil.which("yt-dlp") or "yt-dlp"
 UA = "Lirify Player v1.0"
-
-# Resolved media URLs are short-lived on YouTube's side; cache them for a while so
-# replaying a track is instant. Keyed by (video_id, kind).
-STREAM_TTL = 90 * 60
-STREAM_CACHE: Dict[Tuple[str, str], Dict[str, Any]] = {}
-STREAM_LOCKS: Dict[Tuple[str, str], threading.Lock] = {}
-STREAM_LOCKS_GUARD = threading.Lock()
 
 DURATIONS: Dict[str, float] = {}
 _LYRIC_CACHE: Dict[Tuple[str, str], Dict[str, Any]] = {}
 _SYNC_CACHE: Dict[Tuple[str, str], Tuple[float, Dict[str, Any]]] = {}
-_SESSION_LOCK = threading.Lock()
-_SESSION: Dict[str, Any] = {}
 
 LANGUAGE_NAMES = {
     "en": "English",
@@ -85,28 +58,6 @@ LANGUAGE_NAMES = {
 # ---------------------------------------------------------------------------
 # Tiny helpers
 # ---------------------------------------------------------------------------
-
-def _load_media_cache() -> None:
-    """Durations resolved by yt-dlp are durable state: read them from the store."""
-    try:
-        for key, value in STORE.durations_all().items():
-            try:
-                DURATIONS[key] = float(value)
-            except (TypeError, ValueError):
-                continue
-    except Exception as exc:  # pragma: no cover - Atlas unreachable
-        print(f"[lirify] duration cache unavailable: {exc}", flush=True)
-
-
-def _save_media_duration(video_id: str, duration: float) -> None:
-    try:
-        STORE.duration_put(video_id, duration)
-    except Exception as exc:  # pragma: no cover
-        print(f"[lirify] duration write failed: {exc}", flush=True)
-
-
-_load_media_cache()
-
 
 def slugify(text: str) -> str:
     value = re.sub(r"[^a-z0-9]+", "-", (text or "").lower()).strip("-")
@@ -350,13 +301,6 @@ def track_brief(song: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def _track_from_index(state: Dict[str, Any], index: int) -> Optional[Dict[str, Any]]:
-    songs = _song_list(state)
-    if index < 0 or index >= len(songs):
-        return None
-    return songs[index]
-
-
 def _centrality(state: Dict[str, Any]) -> List[float]:
     songs = _song_list(state)
     matrix = (state.get("matrices") or {}).get("unified")
@@ -427,6 +371,7 @@ def _playlist_catalog(state: Dict[str, Any]) -> List[Dict[str, Any]]:
     catalogs: List[Dict[str, Any]] = [
         {
             "id": "for-you",
+            "i18n_key": "for-you",
             "title": "Made for you",
             "subtitle": "The centre of your indexed library",
             "kind": "playlist",
@@ -435,6 +380,7 @@ def _playlist_catalog(state: Dict[str, Any]) -> List[Dict[str, Any]]:
         },
         {
             "id": "deep-cuts",
+            "i18n_key": "deep-cuts",
             "title": "Deep cuts",
             "subtitle": "Least connected songs in the index",
             "kind": "playlist",
@@ -443,6 +389,7 @@ def _playlist_catalog(state: Dict[str, Any]) -> List[Dict[str, Any]]:
         },
         {
             "id": "fresh",
+            "i18n_key": "fresh",
             "title": "Fresh in the index",
             "subtitle": "The most recently committed tracks",
             "kind": "playlist",
@@ -460,6 +407,9 @@ def _playlist_catalog(state: Dict[str, Any]) -> List[Dict[str, Any]]:
         catalogs.append(
             {
                 "id": f"lang-{slugify(code)}",
+                "i18n_key": "lang",
+                "lang_code": code,
+                "lang_name": language_name(code),
                 "title": f"{language_name(code)} essentials",
                 "subtitle": f"{len(indexes)} indexed {'song' if len(indexes) == 1 else 'songs'}",
                 "kind": "playlist",
@@ -479,6 +429,8 @@ def _playlist_catalog(state: Dict[str, Any]) -> List[Dict[str, Any]]:
         catalogs.append(
             {
                 "id": f"artist-{artist['id']}",
+                "i18n_key": "artist",
+                "artist_name": artist["name"],
                 "title": artist["name"],
                 "subtitle": f"Artist radio · {artist['count']} tracks",
                 "kind": "playlist",
@@ -513,57 +465,20 @@ def playlist_by_id(state: Dict[str, Any], playlist_id: str) -> Optional[Dict[str
     return None
 
 
-def preview_matrices(current: Dict[str, Any], size: int = 12) -> Optional[Dict[str, Any]]:
-    """A tiny, centrality-ranked slice of every similarity matrix.
+class SearchEngine(Protocol):
+    def __call__(self, query: str, limit: int, /, *, mode: str = "auto") -> Dict[str, Any]:
+        ...
 
-    The full ``/matrices`` document is O(n²) per matrix (hundreds of MB on a real
-    library); the admin dashboards only need a readable heatmap. Shared by the REST
-    route and the gRPC ``MatrixPreview`` RPC.
-    """
-    songs = _song_list(current)
-    matrices = current.get("matrices") or {}
-    if not songs or not matrices:
-        return None
-    total = len(songs)
-    size = max(4, min(int(size or 12), 24, total))
-    centrality = _centrality(current)
-    indices = sorted(range(total), key=lambda index: -centrality[index])[:size]
-    out: Dict[str, Any] = {
-        "shape": [total, total],
-        "size": size,
-        "weights": (current.get("build") or {}).get("weights") or {},
-        "indices": indices,
-        "songs": [
-            {
-                "video_id": songs[i].get("video_id", ""),
-                "title": songs[i].get("track") or songs[i].get("title") or "",
-                "artist": songs[i].get("artist") or "",
-                "language": songs[i].get("language") or "",
-            }
-            for i in indices
-        ],
-        "matrices": {},
-    }
-    for name, matrix in matrices.items():
-        try:
-            if matrix.shape[0] != total:
-                continue
-            out["matrices"][name] = {
-                "shape": [total, total],
-                "values": [
-                    [round(float(matrix[row, column]), 4) for column in indices]
-                    for row in indices
-                ],
-            }
-        except Exception:
-            continue
-    return out
+
+class RecommendationEngine(Protocol):
+    def __call__(self, video_id: str, limit: int, seeds: str = "", /, *, mode: str = "auto") -> Dict[str, Any]:
+        ...
 
 
 def build_router(
     get_state: Callable[[], Dict[str, Any]],
-    search_fn: Callable[..., Dict[str, Any]],
-    recommend_fn: Callable[..., Dict[str, Any]],
+    search_fn: SearchEngine,
+    recommend_fn: RecommendationEngine,
     get_song: Optional[Callable[[str], Optional[Dict[str, Any]]]] = None,
 ) -> APIRouter:
     router = APIRouter(prefix="/api/player", tags=["player"])
@@ -605,28 +520,57 @@ def build_router(
             brief["exact"] = True
         return brief
 
+    def _fold_words(value: str) -> set[str]:
+        folded = unicodedata.normalize("NFKD", (value or "").casefold())
+        folded = "".join(ch for ch in folded if not unicodedata.combining(ch))
+        return {w for w in re.findall(r"[^\W\d_]+", folded) if len(w) >= 2}
+
     def snippet_for(song: Dict[str, Any], query: str) -> str:
-        words = [w for w in re.split(r"\W+", (query or "").lower()) if len(w) > 2]
-        if not words or not song:
+        if not song:
             return ""
+        q_words = _fold_words(query)
+        lines: List[str] = []
         for line in (song.get("lyrics") or "").replace("\r", "").split("\n"):
             plain = _TIME_TAG.sub("", line).strip()
-            if not plain:
-                continue
-            lowered = plain.lower()
-            if any(word in lowered for word in words):
-                if len(plain) > 160:
-                    plain = plain[:157].rstrip() + "…"
-                return plain
-        return ""
+            if plain and not _META_TAG.match(plain):
+                lines.append(plain)
+        if not lines:
+            return ""
+
+        best_line = ""
+        best_hits = 0
+        if q_words:
+            for plain in lines:
+                line_words = _fold_words(plain)
+                hits = len(q_words & line_words)
+                if not hits:
+                    folded_plain = "".join(
+                        ch
+                        for ch in unicodedata.normalize("NFKD", plain.casefold())
+                        if not unicodedata.combining(ch)
+                    )
+                    hits = sum(1 for w in q_words if w in folded_plain)
+                if hits > best_hits:
+                    best_hits = hits
+                    best_line = plain
+                    if best_hits >= len(q_words):
+                        break
+
+        chosen = best_line if best_hits > 0 else " / ".join(lines[:2])
+        if len(chosen) > 160:
+            chosen = chosen[:157].rstrip() + "…"
+        return chosen
 
     def song_by_id(video_id: str) -> Optional[Dict[str, Any]]:
-        for song in state().get("songs") or []:
+        if not video_id:
+            return None
+        current = state()
+        by_id = current.get("by_id")
+        if isinstance(by_id, dict) and video_id in by_id:
+            return by_id[video_id]
+        for song in current.get("songs") or []:
             if song.get("video_id") == video_id:
                 return song
-        # A capped replica does not keep every song in STATE; main.song_meta
-        # hydrates from Atlas (and caches) so search results outside the window
-        # still have lyrics, title and artist.
         if get_song is not None:
             return get_song(video_id)
         return None
@@ -847,69 +791,58 @@ def build_router(
             "scanned": len(songs),
         }
 
-    @router.get("/course-search")
-    def course_search(q: str = Query("", max_length=200)):
-        """UPSpotify search: ranked lyrics matches with snippets and similar songs.
+    def course_candidates(video_id: str, limit: int, mode: str) -> List[Dict[str, Any]]:
+        payload = recommend_fn(video_id, max(1, min(limit, 50)), mode=mode)
+        return [
+            enrich_result(candidate, song_by_id(candidate.get("video_id", "")))
+            for candidate in payload.get("recommendations") or []
+        ]
 
-        Ranking is the same ``search``/``recommend`` pair the player uses, so the
-        cloud replica never builds a matrix. One snapshot of the state is held for
-        the whole response.
-        """
+    @router.get("/course-recommendations/{video_id}")
+    def course_recommendations(video_id: str, exclude: str = Query("", max_length=119), mode: str = "auto"):
+        excluded = exclude.split(",") if exclude else []
+        if len(excluded) > RESULT_LIMIT or any(not re.fullmatch(r"[A-Za-z0-9_-]{11}", track_id) for track_id in excluded):
+            raise HTTPException(400, "Invalid excluded video ids")
+        song = song_by_id(video_id)
+        if song is None:
+            raise HTTPException(404, "Unknown video id")
+        selected_mode = mode if mode in ("tfidf", "llm", "auto") else "auto"
+        candidates = course_candidates(video_id, CANDIDATE_LIMIT, selected_mode)
+        return {"recommendations": rank_recommendations(song, candidates, excluded, song_by_id)}
+
+    @router.get("/course-search")
+    def course_search(q: str = Query("", max_length=200), mode: str = "auto", include_recommendations: bool = True):
+        """UPSpotify search: ranked lyrics matches with snippets and similar songs."""
         query = (q or "").strip()
         current = state()
         songs = _song_list(current)
         if not query:
             return {"query": "", "scanned": len(songs), "results": []}
 
-        core = search_fn(query, CANDIDATE_LIMIT)
+        selected_mode = mode if mode in ("tfidf", "llm", "auto") else "auto"
+        core = search_fn(query, CANDIDATE_LIMIT, mode=selected_mode)
+        engine_used = core.get("engine") or ("tfidf" if selected_mode == "tfidf" else "lexical")
+
         found = {"results": []}
         for result in core.get("results") or []:
             song = song_by_id(result.get("video_id", ""))
             if song is not None:
                 found["results"].append(enrich_result(result, song))
 
-        def similar(video_id: str, limit: int) -> List[Dict[str, Any]]:
-            payload = recommend_fn(video_id, max(1, min(limit, 50)))
-            items = []
-            for candidate in payload.get("recommendations") or []:
-                song = song_by_id(candidate.get("video_id", ""))
-                items.append(enrich_result(candidate, song))
-            return items
+        rec_mode = "tfidf" if engine_used == "tfidf" else selected_mode
 
-        return build_payload(
+        payload = build_payload(
             query,
             len(songs),
             found,
             lookup=song_by_id,
-            similar=similar,
+            similar=(lambda video_id, limit: course_candidates(video_id, limit, rec_mode)) if include_recommendations else None,
             snippet=snippet_for,
         )
-
-    @router.post("/import", status_code=202)
-    def import_playlist(inp: ImportIn):
-        """Queue a playlist on the laptop indexer; unavailable in the cloud."""
-        url = (inp.url or "").strip()
-        if not url:
-            raise HTTPException(400, "A playlist URL is required")
-        if inp.limit is not None and not 1 <= inp.limit <= 500:
-            raise HTTPException(400, "Invalid song limit")
-        try:
-            job = indexer_client.queue_playlist(url, inp.limit)
-        except indexer_client.IndexerRejected as error:
-            raise HTTPException(400, str(error)) from error
-        except indexer_client.IndexerUnavailable as error:
-            raise HTTPException(503, str(error)) from error
-        return {"job_id": job["job_id"], "status": job["status"]}
-
-    @router.get("/import/{job_id}")
-    def import_status(job_id: str):
-        try:
-            job = indexer_client.job_status(job_id)
-        except indexer_client.IndexerRejected as error:
-            raise HTTPException(404, str(error)) from error
-        except indexer_client.IndexerUnavailable as error:
-            raise HTTPException(503, str(error)) from error
-        return {key: job.get(key) for key in ("status", "stage", "added", "error")}
+        payload["engine"] = engine_used
+        if not include_recommendations:
+            payload["recommendations_deferred"] = True
+        return payload
 
     @router.get("/radio/{video_id}")
     def radio(video_id: str, limit: int = 16, seeds: str = ""):
@@ -940,13 +873,6 @@ def build_router(
             "score_weights": (state().get("build") or {}).get("weights") or WEIGHTS,
             "recommendations": items,
         }
-
-    @router.get("/matrices/preview")
-    def matrices_preview(size: int = 12):
-        out = preview_matrices(state(), size)
-        if out is None:
-            raise HTTPException(404, "Nothing indexed yet")
-        return out
 
     @router.get("/artists")
     def artists():
@@ -1036,239 +962,21 @@ def build_router(
             ],
         }
 
-    # -- streaming -------------------------------------------------------------
-
-    def _resolve(video_id: str, kind: str) -> Dict[str, Any]:
-        if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id or ""):
-            raise HTTPException(400, "Invalid video id")
-        key = (video_id, kind)
-        cached = STREAM_CACHE.get(key)
-        if cached and cached.get("expires_at", 0) > time.time():
-            return cached
-        with STREAM_LOCKS_GUARD:
-            lock = STREAM_LOCKS.setdefault(key, threading.Lock())
-        with lock:
-            cached = STREAM_CACHE.get(key)
-            if cached and cached.get("expires_at", 0) > time.time():
-                return cached
-            if kind == "video":
-                fmt = "22/18/best[height<=720][ext=mp4]/best"
-            else:
-                fmt = "bestaudio[ext=m4a]/bestaudio"
-            cmd = [
-                YTDLP,
-                "-f",
-                fmt,
-                "-g",
-                "--no-warnings",
-                "--no-cache-dir",
-                "--no-playlist",
-                "--print",
-                "%(duration)s",
-                f"https://www.youtube.com/watch?v={video_id}",
-            ]
-            try:
-                proc = subprocess.run(
-                    cmd, capture_output=True, text=True, timeout=90
-                )
-            except subprocess.TimeoutExpired:
-                raise HTTPException(504, "Media resolver timed out")
-            lines = [line.strip() for line in proc.stdout.splitlines() if line.strip()]
-            url = next(
-                (line for line in reversed(lines) if line.startswith("http")), ""
-            )
-            if proc.returncode != 0 or not url:
-                detail = (proc.stderr or "yt-dlp could not resolve this video")[-400:]
-                raise HTTPException(502, f"Media resolution failed: {detail}")
-            duration = 0.0
-            for line in lines:
-                try:
-                    duration = float(line)
-                    break
-                except ValueError:
-                    continue
-            if duration:
-                DURATIONS[video_id] = duration
-                _save_media_duration(video_id, duration)
-            payload = {
-                "video_id": video_id,
-                "kind": kind,
-                "url": url,
-                "proxy_url": f"/api/player/proxy/{video_id}?kind={kind}",
-                "expires_at": time.time() + STREAM_TTL,
-                "duration": duration,
-                "resolver": "yt-dlp",
-            }
-            STREAM_CACHE[key] = payload
-            return payload
+    # -- streaming (client-side YouTube IFrame; server-side proxy retired) ---
 
     @router.get("/stream/{video_id}")
     def stream(video_id: str, kind: str = "audio", probe: int = 0):
-        try:
-            payload = dict(_resolve(video_id, "video" if kind == "video" else "audio"))
-        except HTTPException as exc:
-            if probe:
-                return {
-                    "video_id": video_id,
-                    "kind": kind,
-                    "available": False,
-                    "error": exc.detail,
-                }
-            raise
-        payload.pop("url", None)  # the browser uses the proxy; URLs stay server-side
-        payload["available"] = True
-        return payload
-
-    def _open_upstream(video_id: str, kind: str, range_header: str, retry: bool = True):
-        payload = _resolve(video_id, kind)
-        headers = {"User-Agent": UA}
-        if range_header:
-            headers["Range"] = range_header
-        response = requests.get(
-            payload["url"],
-            headers=headers,
-            stream=True,
-            timeout=(15, 60),
-            allow_redirects=True,
+        raise HTTPException(
+            410,
+            "Server-side media resolution is retired; playback runs client-side via YouTube IFrame.",
         )
-        if response.status_code in (403, 410) and retry:
-            response.close()
-            STREAM_CACHE.pop((video_id, kind), None)
-            return _open_upstream(video_id, kind, range_header, retry=False)
-        return response
 
     @router.api_route("/proxy/{video_id}", methods=["GET", "HEAD"])
     def proxy(video_id: str, request: Request, kind: str = "audio"):
-        kind = "video" if kind == "video" else "audio"
-        upstream = _open_upstream(video_id, kind, request.headers.get("range", ""))
-        if upstream.status_code >= 400:
-            try:
-                upstream.close()
-            except Exception:
-                pass
-            raise HTTPException(502, f"Upstream media returned {upstream.status_code}")
-
-        passthrough = {}
-        for header in (
-            "content-range",
-            "accept-ranges",
-            "etag",
-            "last-modified",
-        ):
-            value = upstream.headers.get(header)
-            if value:
-                passthrough[header] = value
-        content_length = upstream.headers.get("content-length")
-        if content_length:
-            passthrough["content-length"] = content_length
-
-        media_type = upstream.headers.get(
-            "content-type", "video/mp4" if kind == "video" else "audio/mp4"
-        )
-        passthrough.setdefault("accept-ranges", "bytes")
-        # Byte ranges are stable for a resolved URL, and caching lets the browser
-        # preload the next track for a near-gapless transition. The URL itself is
-        # refreshed server-side long before this window expires.
-        passthrough["cache-control"] = "private, max-age=600"
-
-        if request.method == "HEAD":
-            try:
-                upstream.close()
-            except Exception:
-                pass
-            return JSONResponse({}, status_code=upstream.status_code, headers=passthrough)
-
-        def chunks():
-            try:
-                for chunk in upstream.iter_content(chunk_size=128 * 1024):
-                    if chunk:
-                        yield chunk
-            finally:
-                try:
-                    upstream.close()
-                except Exception:
-                    pass
-
-        return StreamingResponse(
-            chunks(),
-            status_code=upstream.status_code,
-            headers=passthrough,
-            media_type=media_type,
+        raise HTTPException(
+            410,
+            "Server-side media proxy is retired; playback runs client-side via YouTube IFrame.",
         )
 
-    # -- playback session (server-tracked clock) --------------------------------
-
-    class ProgressIn(BaseModel):
-        video_id: str
-        position: float = 0.0
-        duration: Optional[float] = None
-        state: str = "playing"
-
-    def _session_payload(song: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-        with _SESSION_LOCK:
-            session = dict(_SESSION)
-        if not session:
-            return {"active": False}
-        elapsed = 0.0
-        if session.get("state") == "playing":
-            elapsed = max(0.0, time.monotonic() - session.get("monotonic", time.monotonic()))
-        position = max(0.0, float(session.get("position", 0.0)) + elapsed)
-        duration = session.get("duration") or 0.0
-        if duration:
-            position = min(position, float(duration))
-        song = song or song_by_id(session.get("video_id", ""))
-        parsed = lyrics_for(song) if song else {"lines": [], "synced": False}
-        synced = [
-            (i, line) for i, line in enumerate(parsed.get("lines") or [])
-            if line.get("t") is not None
-        ]
-        line_index = None
-        line = None
-        next_line = None
-        if synced:
-            times = [entry[1]["t"] for entry in synced]
-            cursor = bisect.bisect_right(times, position) - 1
-            if cursor >= 0:
-                line_index = synced[cursor][0]
-                line = synced[cursor][1]
-                if cursor + 1 < len(synced):
-                    next_line = synced[cursor + 1][1]
-        return {
-            "active": True,
-            "video_id": session.get("video_id"),
-            "position": round(position, 3),
-            "duration": duration or None,
-            "state": session.get("state"),
-            "synced": bool(synced),
-            "line_index": line_index,
-            "line": line,
-            "next_line": next_line,
-            "lines_total": len(parsed.get("lines") or []),
-            "server_time": time.time(),
-            "track": track_brief(song) if song else None,
-        }
-
-    @router.post("/session")
-    def update_session(inp: ProgressIn):
-        if inp.video_id and not re.fullmatch(r"[A-Za-z0-9_-]{11}", inp.video_id):
-            raise HTTPException(400, "Invalid video id")
-        state_value = "paused" if inp.state == "paused" else "playing"
-        with _SESSION_LOCK:
-            _SESSION.clear()
-            _SESSION.update(
-                {
-                    "video_id": inp.video_id,
-                    "position": max(0.0, float(inp.position or 0.0)),
-                    "duration": float(inp.duration or 0.0),
-                    "state": state_value,
-                    "monotonic": time.monotonic(),
-                    "updated_at": time.time(),
-                }
-            )
-        return _session_payload()
-
-    @router.get("/session")
-    def read_session():
-        return _session_payload()
-
+    register_ingest_routes(router, song_by_id, track_brief)
     return router

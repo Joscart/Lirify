@@ -1,0 +1,78 @@
+\documentclass[tikz,border=6pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{newtxtext}
+\usepackage[varvw]{newtxmath}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,shapes.geometric}
+
+\definecolor{upsnavy}{HTML}{0F294A}
+\definecolor{upsblue}{HTML}{1D4ED8}
+\definecolor{upsgold}{HTML}{B45309}
+\definecolor{upsemerald}{HTML}{047857}
+\definecolor{upsslate}{HTML}{475569}
+\definecolor{bgsoft}{HTML}{F8FAFC}
+\definecolor{bgblue}{HTML}{EFF6FF}
+\definecolor{bggold}{HTML}{FFFBEB}
+\definecolor{bggreen}{HTML}{ECFDF5}
+
+\begin{document}
+\begin{tikzpicture}[
+  font=\sffamily\footnotesize,
+  box/.style={draw=#1, thick, rounded corners=4pt, fill=white, align=center, inner sep=5pt, minimum width=3.0cm, minimum height=1.0cm},
+  db/.style={cylinder, shape border rotate=90, draw=#1, thick, aspect=0.22, fill=white, align=center, inner sep=5pt, minimum width=3.0cm, minimum height=1.1cm},
+  zone/.style={draw=#1!65, dashed, rounded corners=6pt, fill=#1!5, inner sep=9pt},
+  arr/.style={-{Stealth[length=5pt]}, thick, color=upsslate},
+  darr/.style={-{Stealth[length=5pt]}, thick, dashed, color=upsgold},
+  lab/.style={font=\tiny, fill=white, inner sep=1pt}
+]
+
+% --- Zona 1: estacion local (publica el catalogo) ---
+\node[box=upsblue] (localui) {\textbf{Panel local}\\\scriptsize Go · \texttt{:8090}};
+\node[box=upsblue, below=0.5cm of localui] (indexer) {\textbf{Indexador local}\\\scriptsize \texttt{core.py} · NLP · TF--IDF · RTX 2050};
+\node[box=upsslate, below=0.5cm of indexer, minimum width=3.0cm] (sqlite) {\textbf{Caché SQLite}\\\scriptsize \emph{embeddings} SHA-256 · lote 4};
+
+% --- Zona 2: almacenes gestionados ---
+\node[db=upsgold, right=1.9cm of localui] (atlas) {\textbf{MongoDB Atlas}\\\scriptsize \texttt{lirify.songs}\\{\tiny título · artista · letra}};
+\node[db=upsgold, below=0.45cm of atlas] (stats) {\textbf{Control de versión}\\\scriptsize \texttt{index\_stats.revision}};
+\node[db=upsgold, below=0.45cm of stats] (qdrant) {\textbf{Qdrant Cloud}\\\scriptsize \texttt{lirify\_lyrics\_qwen3}\\{\tiny 1024 dims · coseno}};
+
+% --- Zona 3: servicio publico en Cloud Run ---
+\node[box=upsemerald, right=1.9cm of atlas] (api) {\textbf{API de servicio}\\\scriptsize \texttt{lirify-api} · FastAPI + gRPC\\{\tiny \texttt{SERVE\_ONLY=true} · TF--IDF en RAM}\\{\tiny import: Atlas + Qdrant + rev+1}};
+\node[box=upsemerald, below=0.5cm of api] (web) {\textbf{Interfaz web}\\\scriptsize \texttt{lirify-web} · Astro SSR};
+\node[box=upsgold, right=1.05cm of api] (cf) {\textbf{Cloudflare}\\\scriptsize Workers AI\\{\tiny Qwen3 + Whisper}};
+
+% --- Fondos de zonas ---
+\begin{scope}[on background layer]
+  \node[zone=upsblue, fit=(localui)(indexer)(sqlite), label={[font=\bfseries\scriptsize,text=upsnavy]above:Estación local (GPU): publica el catálogo por lotes}] (z1) {};
+  \node[zone=upsgold, fit=(atlas)(stats)(qdrant), label={[font=\bfseries\scriptsize,text=upsgold]above:Almacenes gestionados}] (z2) {};
+  \node[zone=upsemerald, fit=(api)(web), label={[font=\bfseries\scriptsize,text=upsemerald]above:Google Cloud Run (consulta y servicio)}] (z3) {};
+\end{scope}
+
+% --- Conexiones ---
+\draw[arr] (localui) -- node[right,lab]{gRPC} (indexer);
+\draw[arr, <->] (indexer) -- (sqlite);
+
+\draw[arr] (indexer.east) -- ++(0.55,0) |- (atlas.west);
+\draw[arr] (indexer.east) -- ++(0.55,0) |- (stats.west);
+\draw[arr] (indexer.east) -- ++(0.55,0) |- (qdrant.west);
+\node[lab, anchor=south west] at ([xshift=0.06cm]indexer.east |- atlas.west) {upsert};
+\node[lab, anchor=south west] at ([xshift=0.06cm]indexer.east |- stats.west) {\texttt{rev+1}};
+\node[lab, anchor=north west] at ([xshift=0.06cm]indexer.east |- qdrant.west) {1024d};
+
+\draw[darr] (atlas.east) -- ++(0.5,0) |- (api.west);
+\draw[darr] (stats.east) -- ++(0.5,0) |- (api.west);
+\draw[darr] (qdrant.east) -- ++(0.5,0) |- (api.west);
+\node[lab, anchor=south west] at ([xshift=0.58cm]atlas.east |- api.west) {hidrata};
+\node[lab, anchor=south west] at ([xshift=0.58cm]stats.east |- api.west) {revisión};
+\node[lab, anchor=north west] at ([xshift=0.58cm]qdrant.east |- api.west) {k-NN};
+
+\draw[arr, <->] (api) -- node[right,lab]{gRPC / REST} (web);
+\draw[arr, <->] (api) -- node[above,lab]{embed / voz} (cf);
+
+% Escritura acotada de la importacion individual (Cloud Run -> almacenes)
+\draw[darr] ([yshift=-0.45cm]z3.south west) -- node[below,lab]{import}
+  ([yshift=-0.45cm]z3.south west -| z2.east);
+
+\end{tikzpicture}
+\end{document}

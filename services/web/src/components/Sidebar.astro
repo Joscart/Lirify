@@ -26,30 +26,30 @@ const text = translator(lang);
   <nav class="nav" aria-label={text("Explorar música", "Browse music")}>
     <a class="nav-item is-active" href="#/search" data-nav="search" aria-current="page">
       <Icon name="search" />
-      <span>{text("Buscar", "Search")}</span>
+      <span data-i18n-es="Buscar" data-i18n-en="Search">{text("Buscar", "Search")}</span>
     </a>
     <a class="nav-item" href="#/discover" data-nav="home">
       <Icon name="compass" />
-      <span>{text("Descubrir", "Discover")}</span>
+      <span data-i18n-es="Descubrir" data-i18n-en="Discover">{text("Descubrir", "Discover")}</span>
     </a>
     <a class="nav-item" href="#/library" data-nav="library">
       <Icon name="library" />
-      <span>{text("Biblioteca", "Library")}</span>
+      <span data-i18n-es="Biblioteca" data-i18n-en="Library">{text("Biblioteca", "Library")}</span>
     </a>
-    <a class="nav-item" href="#/videos" data-nav="videos">
+    <a class="nav-item" href="#/library/videos" data-nav="videos">
       <Icon name="video" />
-      <span>{text("Videos musicales", "Music videos")}</span>
+      <span data-i18n-es="Videos musicales" data-i18n-en="Music videos">{text("Videos musicales", "Music videos")}</span>
     </a>
     <a class="nav-item" href="#/import" data-nav="import">
       <Icon name="plus" />
-      <span>{text("Agregar canciones", "Add songs")}</span>
+      <span data-i18n-es="Agregar canciones" data-i18n-en="Add songs">{text("Agregar canciones", "Add songs")}</span>
     </a>
   </nav>
 
   <div class="sidebar-section">
     <div class="sidebar-heading">
-      <span>{text("Listas", "Playlists")}</span>
-      <a class="icon-btn tiny" href="#/library/playlists" aria-label={text("Todas las listas", "All playlists")}>
+      <span data-i18n-es="Listas" data-i18n-en="Playlists">{text("Listas", "Playlists")}</span>
+      <a class="icon-btn tiny" href="#/library/playlists" aria-label={text("Todas las listas", "All playlists")} data-i18n-aria-es="Todas las listas" data-i18n-aria-en="All playlists">
         <Icon name="plus" size={15} />
       </a>
     </div>
@@ -67,17 +67,10 @@ const text = translator(lang);
   </div>
 
   <div class="sidebar-foot">
-    <label class="mobile-lang">
-      <span>{text("Idioma", "Language")}</span>
-      <select id="language-select-mobile" aria-label={text("Idioma", "Language")}>
-        <option value="es" lang="es" selected={lang === "es"}>Español</option>
-        <option value="en" lang="en" selected={lang === "en"}>English</option>
-      </select>
-    </label>
     <div class="index-card">
       <div class="meta">
-        <b id="index-title">{text("Cargando catálogo…", "Loading catalogue…")}</b>
-        <a class="index-link" id="indexer-link" href="#/library">
+        <b id="index-title" data-i18n-es="Cargando catálogo…" data-i18n-en="Loading catalogue…">{text("Cargando catálogo…", "Loading catalogue…")}</b>
+        <a class="index-link" id="indexer-link" href="#/library" data-i18n-es="Ver catálogo" data-i18n-en="View catalogue">
           {text("Ver catálogo", "View catalogue")}
         </a>
       </div>

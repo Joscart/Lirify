@@ -10,21 +10,20 @@ WORKDIR /app
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONPATH=/app \
+    GRPC_HOST=0.0.0.0 \
+    ADMIN_HOST=0.0.0.0 \
     GRPC_PORT=50051
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-# CPU torch by default: the image is used on hosts without the NVIDIA container
-# runtime. Build with --build-arg TORCH_INDEX_URL=https://download.pytorch.org/whl/cu124
-# (or your CUDA wheel index) once nvidia-container-toolkit is configured.
-ARG TORCH_INDEX_URL=https://download.pytorch.org/whl/cpu
-
-COPY services/local-indexer/requirements.txt /tmp/requirements.txt
-RUN pip install --no-cache-dir torch --index-url "${TORCH_INDEX_URL}" \
-    && pip install --no-cache-dir -r /tmp/requirements.txt \
-    && python -c "import nltk; nltk.download('stopwords', quiet=True)"
+COPY --from=ghcr.io/astral-sh/uv:0.6 /uv /bin/uv
+COPY services/local-indexer/requirements.txt services/local-indexer/torch-cpu.in /tmp/
+RUN uv pip install --system --no-cache --no-deps --index-url https://download.pytorch.org/whl/cpu -r /tmp/torch-cpu.in \
+    && uv pip install --system --no-cache --no-deps -r /tmp/requirements.txt \
+    && uv pip check --system \
+    && python -c "from nltk import download; assert download('stopwords', quiet=True, raise_on_error=True)"
 
 COPY services/api/app/lirifypb/ /app/lirifypb/
 COPY services/local-indexer/core.py /app/core.py

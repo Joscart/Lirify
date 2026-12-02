@@ -6,10 +6,7 @@
  *   *    /api/player/<anything else>     -> server-side HTTP proxy to python-backend
  *
  * Search and recommendations are gRPC because they are the two calls that expose
- * ranking logic. The remaining player routes (course search, catalogue, import,
- * lyrics, stream resolution, byte-range video proxy, playback session) are proxied
- * server-side: the browser still only ever talks to this origin, and no database
- * driver exists in this image.
+ * player ranking. Course search, catalogue, import and lyrics use the HTTP proxy.
  */
 
 import type { APIRoute } from "astro";
@@ -21,6 +18,40 @@ export const prerender = false;
 
 const BACKEND = (process.env.PYTHON_BACKEND_URL || "").replace(/\/+$/, "");
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8" };
+
+const ALLOWED_PREFIXES = [
+  "bootstrap",
+  "tracks",
+  "track/",
+  "course-search",
+  "course-recommendations/",
+  "search",
+  "radio/",
+  "artists",
+  "artist/",
+  "playlists",
+  "playlist/",
+  "videos",
+  "import",
+  "transcribe",
+];
+
+function isSafePlayerPath(rawPath: string): boolean {
+  if (!rawPath || rawPath.length > 256) return false;
+  const lowered = rawPath.toLowerCase();
+  if (
+    rawPath.includes("..") ||
+    rawPath.includes("\\") ||
+    lowered.includes("%2e") ||
+    lowered.includes("%2f") ||
+    /[\x00-\x1f\x7f]/.test(rawPath)
+  ) {
+    return false;
+  }
+  return ALLOWED_PREFIXES.some(
+    (prefix) => rawPath === prefix || rawPath.startsWith(prefix),
+  );
+}
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: JSON_HEADERS });
@@ -49,13 +80,14 @@ async function proxy(request: Request, url: URL, path: string): Promise<Response
     if (value) headers.set(name, value);
   }
 
-  const init: RequestInit = {
+  const init: RequestInit & { duplex?: "half" } = {
     method: request.method,
     headers,
     redirect: "manual",
   };
-  if (request.method !== "GET" && request.method !== "HEAD") {
-    init.body = await request.arrayBuffer();
+  if (request.method !== "GET" && request.method !== "HEAD" && request.body) {
+    init.body = request.body;
+    init.duplex = "half";
   }
 
   const upstream = await fetch(target, init);
@@ -78,6 +110,9 @@ async function proxy(request: Request, url: URL, path: string): Promise<Response
 
 export const ALL: APIRoute = async ({ params, request, url }) => {
   const path = (params.path || "").replace(/^\/+/, "");
+  if (!isSafePlayerPath(path)) {
+    return json({ detail: "Invalid player API path" }, 403);
+  }
 
   // --- gRPC: search -------------------------------------------------------
   if (request.method === "GET" && path === "search") {

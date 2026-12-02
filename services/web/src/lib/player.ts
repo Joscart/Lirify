@@ -1,7 +1,7 @@
 import { api } from "./api";
 import { emit } from "./bus";
 import { clamp } from "./format";
-import type { SessionPayload, Track } from "./types";
+import type { Track } from "./types";
 
 type Mode = "audio" | "video";
 type Repeat = "off" | "all" | "one";
@@ -26,7 +26,6 @@ export interface PlayerState {
   mini: boolean;
   automix: boolean;
   usingIframe: boolean;
-  session: SessionPayload | null;
 }
 
 const STORE_KEY = "lirify.player.v1";
@@ -81,7 +80,7 @@ class YouTubeBridge {
     this.host = host;
   }
 
-  private fit(): void {
+  fit(): void {
     if (!this.player) return;
     const rect = this.host.getBoundingClientRect();
     const width = Math.max(320, Math.round(rect.width));
@@ -276,7 +275,6 @@ export class PlayerEngine {
     mini: false,
     automix: true,
     usingIframe: false,
-    session: null,
   };
 
   private audio!: HTMLAudioElement;
@@ -285,12 +283,11 @@ export class PlayerEngine {
   private bridge: YouTubeBridge | null = null;
   private bridgeTimer: number | undefined;
   private playToken = 0;
-  private sessionTimer: number | undefined;
-  private sessionInFlight = false;
   private likes = new Set<string>();
   private started = false;
   private tickRaf = 0;
   private lastTrackId = "";
+  private stageObserver: ResizeObserver | null = null;
 
   init(): void {
     if (this.started) return;
@@ -298,6 +295,11 @@ export class PlayerEngine {
     this.audio = document.getElementById("audio") as HTMLAudioElement;
     this.videoHost = document.getElementById("yt-stage");
     this.fallbackHost = document.getElementById("yt-audio");
+    if (this.videoHost && typeof ResizeObserver !== "undefined") {
+      this.stageObserver = new ResizeObserver(() => this.syncSurface());
+      this.stageObserver.observe(this.videoHost);
+      window.addEventListener("resize", () => this.syncSurface());
+    }
     this.audio.preload = "auto";
     this.audio.crossOrigin = "anonymous";
 
@@ -313,12 +315,10 @@ export class PlayerEngine {
     this.audio.addEventListener("play", () => {
       this.state.playing = true;
       this.state.buffering = false;
-      this.postSession();
       emit("playback", this.state);
     });
     this.audio.addEventListener("pause", () => {
       this.state.playing = false;
-      this.postSession();
       emit("playback", this.state);
     });
     this.audio.addEventListener("waiting", () => {
@@ -352,7 +352,6 @@ export class PlayerEngine {
 
     this.loadLikes();
     this.restore();
-    this.sessionTimer = window.setInterval(() => this.postSession(), 1200);
     this.updateMediaSessionActions();
     this.startTick();
   }
@@ -406,15 +405,45 @@ export class PlayerEngine {
     await this.loadAudioTrack(track, options?.at || 0);
   }
 
+  syncSurface(): void {
+    const surface = this.fallbackHost;
+    if (!surface) return;
+    const showInTheater =
+      this.state.mode === "video" && this.state.theater && Boolean(this.videoHost);
+    if (showInTheater && this.videoHost) {
+      const rect = this.videoHost.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        surface.classList.add("is-theater-video");
+        surface.style.left = `${Math.round(rect.left)}px`;
+        surface.style.top = `${Math.round(rect.top)}px`;
+        surface.style.width = `${Math.round(rect.width)}px`;
+        surface.style.height = `${Math.round(rect.height)}px`;
+        this.bridge?.fit();
+        return;
+      }
+    }
+    surface.classList.remove("is-theater-video");
+    surface.style.left = "";
+    surface.style.top = "";
+    surface.style.width = "";
+    surface.style.height = "";
+    this.bridge?.fit();
+  }
+
   async startVideoBridge(): Promise<void> {
     const track = this.current;
-    if (!track || !this.videoHost) return;
-    // Destroy the hidden audio bridge first, otherwise it keeps playing under
-    // the theater.
+    const host = this.fallbackHost || this.videoHost;
+    if (!track || !host) return;
+    if (this.bridge && this.state.usingIframe) {
+      this.syncSurface();
+      this.startBridgeTimer();
+      return;
+    }
     this.stopVideoBridge();
     this.state.usingIframe = true;
     this.state.loading = true;
-    this.bridge = new YouTubeBridge(this.videoHost);
+    this.bridge = new YouTubeBridge(host);
+    this.syncSurface();
     try {
       await this.bridge.load(
         track.video_id,
@@ -441,20 +470,24 @@ export class PlayerEngine {
         this.state.muted,
       );
       this.state.loading = false;
-      this.clearBridgeTimer();
-      this.bridgeTimer = window.setInterval(() => {
-        if (!this.bridge || this.state.mode !== "video") return;
-        const seconds = this.bridge.position();
-        const duration = this.bridge.duration();
-        if (seconds) this.state.position = seconds;
-        if (duration) this.state.duration = duration;
-        emit("playback", this.state);
-      }, 250);
+      this.syncSurface();
+      this.startBridgeTimer();
       emit("playback", this.state);
-      this.postSession();
     } catch (error) {
       this.failVideo(error instanceof Error ? error.message : "Video playback failed.");
     }
+  }
+
+  private startBridgeTimer(): void {
+    this.clearBridgeTimer();
+    this.bridgeTimer = window.setInterval(() => {
+      if (!this.bridge || !this.state.usingIframe) return;
+      const seconds = this.bridge.position();
+      const duration = this.bridge.duration();
+      if (seconds) this.state.position = seconds;
+      if (duration) this.state.duration = duration;
+      emit("playback", this.state);
+    }, 250);
   }
 
   private failVideo(message: string): void {
@@ -510,7 +543,6 @@ export class PlayerEngine {
     if (token !== this.playToken) return;
     this.state.loading = false;
     emit("playback", this.state);
-    this.postSession();
   }
 
   async useIframeFallback(reason?: string): Promise<void> {
@@ -616,14 +648,12 @@ export class PlayerEngine {
     if (this.state.usingIframe && this.bridge) {
       this.bridge.pause();
       this.state.playing = false;
-      this.postSession();
       emit("playback", this.state);
       return;
     }
     if (this.state.mode === "video" && this.bridge) {
       this.bridge.pause();
       this.state.playing = false;
-      this.postSession();
       emit("playback", this.state);
       return;
     }
@@ -700,7 +730,6 @@ export class PlayerEngine {
     }
     emit("seek", target);
     emit("playback", this.state);
-    this.postSession();
   }
 
   seekBy(delta: number): void {
@@ -732,26 +761,26 @@ export class PlayerEngine {
       this.state.theater = true;
       emit("theater", true);
       emit("playback", this.state);
-      // The theater element must be visible before the iframe starts.
       requestAnimationFrame(() => void this.startVideoBridge());
     } else {
-      this.stopVideoBridge();
       this.state.mode = "audio";
-      const at = this.state.position;
-      const track = this.current;
-      if (track) void this.loadAudioTrack(track, at);
+      this.syncSurface();
+      emit("playback", this.state);
+      if (!this.bridge && this.current) {
+        void this.loadAudioTrack(this.current, this.state.position);
+      }
     }
   }
 
   closeVideo(): void {
-    const at = this.state.position;
-    this.stopVideoBridge();
     this.state.theater = false;
     this.state.mode = "audio";
+    this.syncSurface();
     emit("theater", false);
     emit("playback", this.state);
-    const track = this.current;
-    if (track) void this.loadAudioTrack(track, at);
+    if (!this.bridge && this.current) {
+      void this.loadAudioTrack(this.current, this.state.position);
+    }
   }
 
   // -- queue extras --------------------------------------------------------
@@ -889,45 +918,13 @@ export class PlayerEngine {
     return out;
   }
 
-  // -- playback clock / session -------------------------------------------
+  // -- playback clock -------------------------------------------
 
   alignedTime(): number {
     if (this.state.loading) return this.state.position;
     if (this.state.usingIframe && this.bridge) return this.bridge.position();
     if (this.audio?.readyState > 0 && Number.isFinite(this.audio.currentTime)) return this.audio.currentTime;
     return this.state.position;
-  }
-
-  sessionLine(): number | null {
-    const index = this.state.session?.line_index;
-    return typeof index === "number" ? index : null;
-  }
-
-  private async postSession(): Promise<void> {
-    if (!this.current) return;
-    if (this.sessionInFlight) return;
-    this.sessionInFlight = true;
-    const track = this.current;
-    const position = this.state.position;
-    const duration = this.state.duration || track.duration || 0;
-    try {
-      const session = await api.session({
-        video_id: track.id,
-        position,
-        duration,
-        state: this.state.playing ? "playing" : "paused",
-      });
-      this.state.session = session;
-      emit("session", session);
-    } catch {
-      /* keep interpolating locally */
-    } finally {
-      this.sessionInFlight = false;
-    }
-  }
-
-  async refreshSession(): Promise<void> {
-    await this.postSession();
   }
 
   // -- media session -------------------------------------------------------

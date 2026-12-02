@@ -38,6 +38,8 @@ export interface Track {
   youtube_url?: string;
 }
 
+export type SearchMode = "auto" | "llm" | "tfidf";
+
 export interface CourseMatch extends Track {
   score: number;
 }
@@ -50,6 +52,8 @@ export interface CourseResult extends CourseMatch {
 export interface CourseSearchPayload {
   query: string;
   scanned: number;
+  engine?: string;
+  recommendations_deferred?: boolean;
   results: CourseResult[];
 }
 
@@ -70,6 +74,10 @@ export interface Artist {
 
 export interface Playlist {
   id: string;
+  i18n_key?: string;
+  lang_code?: string;
+  lang_name?: string;
+  artist_name?: string;
   kind: "playlist";
   title: string;
   subtitle: string;
@@ -162,30 +170,4 @@ export interface PlaylistPayload {
   total: number;
   offset?: number;
   tracks: Track[];
-}
-
-export interface SessionPayload {
-  active: boolean;
-  video_id?: string;
-  position?: number;
-  duration?: number;
-  state?: "playing" | "paused";
-  synced?: boolean;
-  line_index?: number | null;
-  line?: LyricLine | null;
-  next_line?: LyricLine | null;
-  lines_total?: number;
-  server_time?: number;
-  track?: Track;
-}
-
-export interface StreamPayload {
-  video_id: string;
-  kind: "audio" | "video";
-  proxy_url: string;
-  expires_at: number;
-  duration: number;
-  resolver: string;
-  available?: boolean;
-  error?: string;
 }

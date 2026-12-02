@@ -8,7 +8,7 @@ import Icon from "./Icon.astro";
   <div class="queue-head">
     <h2>{text("Cola de reproducción", "Playback queue")}</h2>
     <span class="spacer"></span>
-    <button class="icon-btn tiny" id="queue-clear" aria-label="Clear upcoming tracks" data-tip="Clear">
+    <button class="icon-btn tiny" id="queue-clear" aria-label={text("Vaciar cola", "Clear upcoming tracks")} data-tip={text("Vaciar", "Clear")} data-i18n-tip-es="Vaciar" data-i18n-tip-en="Clear">
       <Icon name="trash" size={15} />
     </button>
     <button class="icon-btn tiny" id="queue-close" aria-label={text("Cerrar cola", "Close queue")}>

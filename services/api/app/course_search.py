@@ -1,19 +1,19 @@
-"""Cosine similarity for the UPSpotify course search.
+"""Cosine similarity and course-search assembly for UPSpotify.
 
-The read-only replica keeps no TF-IDF matrix, so the course view scores a small
-candidate set on demand: every candidate's lyrics are turned into a log-term
-vector and compared with the query (or with the parent song for recommendations).
-That yields a real, bounded cosine in ``[0, 1]`` instead of the backend's
-unbounded lexical relevance score, which is what the percentages display.
+The serving replica maintains an in-memory sparse TF-IDF inverted index via
+``tfidf_engine.py`` alongside optional Qwen3 dense embeddings. When a backend
+caller omits pre-computed similarity scores, :func:`lyrics_similarity` provides
+a bounded ``[0, 1]`` log-TF cosine fallback over candidate lyrics.
 
-* results are ranked by query ↔ lyrics cosine, at most :data:`RESULT_LIMIT`;
+* results are ranked by weighted cosine similarity, at most :data:`RESULT_LIMIT`;
 * each result carries a lyric snippet and up to :data:`RECOMMENDATION_LIMIT`
-  similar songs ranked by lyrics ↔ lyrics cosine, never repeating a result.
+  disjoint similar songs, never repeating a result in the top 10.
 """
 
 import math
 import re
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, Dict, Iterable, List, Optional
 
 RESULT_LIMIT = 10
@@ -66,12 +66,36 @@ def _scored(result: Track, score: float) -> Track:
     }
 
 
+def rank_recommendations(song: Track, candidates: Iterable[Track], excluded: Iterable[str], lookup: Lookup) -> List[Track]:
+    recommendations = []
+    seen = set(excluded) | {song.get("video_id")}
+    for candidate in candidates:
+        video_id = candidate.get("video_id") or ""
+        if not video_id or video_id in seen:
+            continue
+        other = lookup(video_id)
+        if other is None:
+            continue
+        seen.add(video_id)
+        # The backend recommendation score is a bounded semantic similarity
+        # to this song; fall back to lyrics cosine when it has no score.
+        raw = float(candidate.get("score") or 0.0)
+        rec_score = (
+            max(0.0, min(1.0, raw))
+            if raw > 0
+            else lyrics_similarity(song.get("lyrics") or "", other.get("lyrics") or "")
+        )
+        recommendations.append(_scored(candidate, rec_score))
+    recommendations.sort(key=lambda item: -item["score"])
+    return recommendations[:RECOMMENDATION_LIMIT]
+
+
 def build_payload(
     query: str,
     scanned: int,
     found: Dict[str, Any],
     lookup: Lookup,
-    similar: Similar,
+    similar: Optional[Similar],
     snippet: Snippet,
 ) -> Dict[str, Any]:
     """Assemble ``{query, scanned, results}`` from enriched search results.
@@ -106,33 +130,21 @@ def build_payload(
     top = positive[:RESULT_LIMIT]
     top_ids = {result.get("video_id") for _, result, _ in top}
 
+    if similar is None:
+        all_similar = [[] for _ in top]
+    elif len(top) > 1:
+        with ThreadPoolExecutor(max_workers=min(6, len(top))) as pool:
+            all_similar = list(pool.map(lambda item: similar(item[2]["video_id"], CANDIDATE_LIMIT), top))
+    else:
+        all_similar = [similar(item[2]["video_id"], CANDIDATE_LIMIT) for item in top]
+
     results = []
-    for score, result, song in top:
-        recommendations = []
-        seen = set(top_ids)
-        for candidate in similar(song.get("video_id", ""), CANDIDATE_LIMIT) or []:
-            video_id = candidate.get("video_id") or ""
-            if not video_id or video_id in seen:
-                continue
-            other = lookup(video_id)
-            if other is None:
-                continue
-            seen.add(video_id)
-            # The backend recommendation score is a bounded semantic similarity
-            # to this song; fall back to lyrics cosine when it has no score.
-            raw = float(candidate.get("score") or 0.0)
-            rec_score = (
-                max(0.0, min(1.0, raw))
-                if raw > 0
-                else lyrics_similarity(song.get("lyrics") or "", other.get("lyrics") or "")
-            )
-            recommendations.append(_scored(candidate, rec_score))
-        recommendations.sort(key=lambda item: -item["score"])
+    for (score, result, song), candidates_sim in zip(top, all_similar):
         results.append(
             {
                 **_scored(result, score),
                 "snippet": snippet(song, query),
-                "recommendations": recommendations[:RECOMMENDATION_LIMIT],
+                "recommendations": rank_recommendations(song, candidates_sim, top_ids, lookup),
             }
         )
     return {"query": query, "scanned": int(scanned or 0), "results": results}
