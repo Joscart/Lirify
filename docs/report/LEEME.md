@@ -7,13 +7,14 @@ Materiales de la entrega: diagramas, pseudocódigo y memoria en formato LNCS.
 | Fichero | Qué es |
 | --- | --- |
 | `informe.tex` | Fuente LaTeX del informe (LNCS, español). |
-| `informe.pdf` | PDF compilado, 12 páginas. |
+| `informe.pdf` | PDF compilado, 14 páginas. |
 | `referencias.bib` | Bibliografía (BibTeX, estilo `splncs04`). |
 | `figures/fig00-contexto-despliegue.drawio` | Límite del sistema: portátil productor, nube consumidora, `revision`. |
 | `figures/fig01-arquitectura-indexacion.drawio` | Arquitectura de la indexación de extremo a extremo. |
 | `figures/fig02-flujograma-pipeline.drawio` | Flujograma de `cargar_playlist_por_lotes` y `_procesar`. |
 | `figures/fig03-core-py.drawio` | Bloques internos de `core.py`. |
-| `figures/*.pdf`, `figures/*.png` | Exportaciones vectoriales y raster de los cuatro diagramas. |
+| `figures/fig04-consulta-busqueda.drawio` | Recuperación de una consulta: revisión, *embeddings*, Qdrant, Atlas y puntaje. |
+| `figures/*.pdf`, `figures/*.png` | Exportaciones vectoriales y raster de los cinco diagramas. |
 | `code/core_indexing.py` | Extracto **literal** de `services/local-indexer/core.py` con los rangos de línea anotados. |
 | `llncs.cls`, `splncs04.bst` | Clase y estilo LNCS descargados de CTAN (no están instalados en el sistema). |
 | `algorithm.sty`, `algpseudocode.sty`, `algorithmicx.sty`, `algorithmic.sty` | Paquetes de pseudocódigo tomados de CTAN por la misma razón. |
@@ -36,13 +37,14 @@ Cada `.drawio` es XML de draw.io y se puede abrir y editar con la aplicación de
 escritorio. Para exportar de nuevo:
 
 ```bash
-~/.local/bin/drawio.AppImage -x -f pdf -o figures/fig01-arquitectura-indexacion.pdf \
-  figures/fig01-arquitectura-indexacion.drawio --no-sandbox
-~/.local/bin/drawio.AppImage -x -f png -s 2 -o figures/fig01-arquitectura-indexacion.png \
-  figures/fig01-arquitectura-indexacion.drawio --no-sandbox
+for n in fig00-contexto-despliegue fig01-arquitectura-indexacion \
+         fig02-flujograma-pipeline fig03-core-py fig04-consulta-busqueda; do
+  ~/.local/bin/drawio.AppImage -x -f pdf -o figures/$n.pdf figures/$n.drawio --no-sandbox
+  ~/.local/bin/drawio.AppImage -x -f png -s 2 -o figures/$n.png figures/$n.drawio --no-sandbox
+done
 ```
 
-Los cuatro diagramas se generaron con el servidor MCP de draw.io y se
+Los cinco diagramas se generaron con el servidor MCP de draw.io y se
 exportaron con la aplicación nativa; el XML conserva la geometría y los estilos,
 de modo que cualquier cambio posterior se hace sobre el `.drawio`, no sobre el
 PDF.

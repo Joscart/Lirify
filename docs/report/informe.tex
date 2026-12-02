@@ -86,7 +86,9 @@ con un pico de 1,67\,GiB de memoria de vídeo, y la indexación de una lista de
 publicaron 4\,943 canciones en 27 lotes a lo largo de 6,03\,h. El coste
 dominante no es el cálculo de \emph{embeddings} (5,90 canciones/s) sino la
 obtención de letras; la caché persistente y la publicación incremental hacen
-viable el proceso en hardware de consumo.
+viable el proceso en hardware de consumo. Del lado de la consulta, el mismo
+modelo vectoriza el texto ---en el portátil o en Workers~AI--- y la similitud
+coseno en Qdrant se pondera con el título y el artista para responder.
 \keywords{indexación de textos \and recuperación de información \and
 \emph{embeddings} de frases \and TF--IDF \and índice invertido \and
 procesamiento por lotes \and MongoDB Atlas \and Qdrant.}
@@ -126,7 +128,8 @@ sitúa el trabajo frente a la recuperación de información clásica, los
 \emph{embeddings} neuronales y la búsqueda aproximada. La
 Sección~\ref{sec:metodos} presenta el límite del sistema, su contexto de
 ejecución, la arquitectura, el flujo de ingesta, el motor y los tres
-procedimientos centrales en pseudocódigo, junto con la tabla de materiales. La
+procedimientos centrales en pseudocódigo, la recuperación en línea de una
+consulta y la tabla de materiales. La
 Sección~\ref{sec:experimentos} reporta las mediciones. La
 Sección~\ref{sec:conclusiones} cierra con conclusiones y líneas de trabajo.
 
@@ -211,8 +214,9 @@ contenido indexado.
 \includegraphics[width=0.84\textwidth]{fig00-contexto-despliegue.pdf}
 \caption{Límite del sistema de indexación. El portátil produce y publica; los
 servicios de Cloud Run solo leen, y \texttt{revision} es el único mecanismo de
-propagación. \texttt{data/} ya no se monta: no existen ficheros de índice
-locales.}
+propagación. Para responder una consulta, \texttt{lirify-api} vectoriza el texto
+con Workers~AI ---o con el indexador local--- y busca en Qdrant.
+\texttt{data/} ya no se monta: no existen ficheros de índice locales.}
 \label{fig:contexto}
 \end{figure}
 
@@ -220,7 +224,7 @@ locales.}
 
 La Fig.~\ref{fig:arquitectura} muestra el recorrido de extremo a extremo. La
 ingesta (\texttt{ingest.py}) valida la URL, extrae los identificadores de vídeo
-con \texttt{yt-dlp} junto con su duración, pide la letra a una cadena de diez
+con \texttt{yt-dlp} junto con su duración, pide la letra a una cadena de nueve
 proveedores y descarta la canción si no hay texto. Las canciones se acumulan en
 un lote; cada 200 se entrega al motor, que normaliza el texto, construye el
 índice invertido, calcula TF--IDF y codifica la letra con Qwen3 en 1024
@@ -407,6 +411,68 @@ avanza al final.
 \State \Return $(\lvert D \rvert, \mathit{escritos}, \lvert P \rvert, \mathit{revision})$
 \end{algorithmic}
 \end{algorithm}
+
+\subsection{La recuperación de una consulta}\label{sec:consulta}
+
+El índice se justifica por la consulta. La recuperación corre en la nube y no
+reutiliza el índice invertido ni las matrices TF--IDF: usa los vectores
+publicados en Qdrant y las filas de Atlas. La Fig.~\ref{fig:consulta} resume ese
+recorrido.
+
+El jugador envía el texto ---libre, dictado o un enlace importado--- al servicio
+Astro, que lo reenvía por gRPC a \texttt{lirify-api}. Antes de buscar, la API
+comprueba la frescura del índice: compara \texttt{index\_stats.revision} en cada
+petición, con una ventana de 10\,s para no repetir la comprobación, y mediante un
+sondeo cada 60\,s; cuando el contador cambió, relee las canciones de Atlas y
+sustituye la ventana en memoria. El catálogo que ve el usuario es así el último
+publicado, sin redespliegue y sin que la nube escriba nada.
+
+Qwen3-Embedding es un modelo instruccional: el documento indexado se codifica sin
+instrucción y la consulta se prefija con una tarea. Lirify consulta dos tareas y
+fusiona sus resultados: una apunta al verso concreto (\emph{Retrieve the song
+that contains this lyric fragment}) y la otra al pasaje relevante, con la orden
+explícita de ordenar por relevancia. Cada tarea produce un vector de
+1\,024 dimensiones y para cada uno se piden a Qdrant $k = 4 \times \text{límite}$
+vecinos por similitud coseno sobre \texttt{lirify\_lyrics\_qwen3}.
+
+El vector de la consulta tiene dos proveedores. El primero es el propio
+indexador del portátil, que expone \texttt{POST /db/embed} y usa el mismo
+\emph{checkpoint} que generó los vectores; el segundo es Cloudflare Workers~AI,
+con \texttt{@cf/qwen/qwen3-embedding-0.6b}, la misma familia de modelo y la misma
+dimensionalidad. La API intenta el primero y recurre al segundo si no está
+configurado o falla. Es la única dependencia de la nube con un servicio de IA y
+es de solo inferencia: vectoriza la consulta, no escribe el índice.
+
+Los vecinos vuelven como identificadores de vídeo. La API hidrata título,
+artista y letra desde Atlas y puntúa cada candidata con
+\begin{equation*}
+s = 0{,}85 \cdot \cos(\mathbf{q}, \mathbf{d})
+  + 0{,}10 \cdot J_t + 0{,}05 \cdot J_a ,
+\end{equation*}
+donde $\cos$ es la similitud entre el vector de la consulta $\mathbf{q}$ y el
+vector almacenado $\mathbf{d}$, y $J_t$ y $J_a$ son el solapamiento de Jaccard
+entre los términos de la consulta y los del título y del artista. La letra pesa
+el 85\,\% porque la consulta típica describe una situación y no un nombre. Un
+título exacto que no aparezca en el top-$k$ vectorial se incorpora igualmente y
+se puntúa comparando su vector guardado con los dos vectores de la consulta; la
+fusión entre tareas es por máximo, de modo que cada canción ocupa una sola fila.
+La respuesta lleva el puntaje, las tres similitudes y los pesos, y el número de
+resultados se acota a 100.
+
+Sin proveedor de \emph{embeddings} o si Qdrant no responde, la función cae a una
+búsqueda léxica sobre la ventana en memoria (tokens de título, artista y letra,
+con bonus por frase exacta). El servicio nunca devuelve audio: el IFrame de
+YouTube lo reproduce en el navegador.
+
+\begin{figure}[tb]
+\centering
+\includegraphics[width=0.62\textwidth]{fig04-consulta-busqueda.pdf}
+\caption{Recuperación de una consulta. La API comprueba la revisión, vectoriza el
+texto con una instrucción por tarea ---primero en el indexador local y, si falla,
+en Workers~AI---, pide cuatro veces el límite de vecinos a Qdrant, hidrata la
+canción desde Atlas y pondera letra, título y artista.}
+\label{fig:consulta}
+\end{figure}
 
 \subsection{Materiales}
 
