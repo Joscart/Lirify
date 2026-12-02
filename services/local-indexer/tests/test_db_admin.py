@@ -6,6 +6,7 @@ import sys
 import threading
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 os.environ.setdefault("QDRANT_URL", "http://qdrant.test")
 os.environ.setdefault("QDRANT_COLLECTION", "lirify_test")
@@ -172,7 +173,6 @@ class _FakeMongo:
 class _FakeQdrant:
     def __init__(self):
         self.points = {}
-        self.dropped = 0
 
     def __call__(self, method, path, **kwargs):
         if method == "GET" and path == "":
@@ -213,12 +213,8 @@ class DbAdminTests(unittest.TestCase):
         def _qdrant(_self, method, path, **kw):
             return self.qdrant(method, path, **kw)
 
-        def _drop(_self):
-            self.qdrant.dropped += 1
-
         db_admin.DbAdmin._mongo = _mongo  # type: ignore[method-assign]
         db_admin.DbAdmin._qdrant = _qdrant  # type: ignore[method-assign]
-        db_admin.DbAdmin._borrar_coleccion = _drop  # type: ignore[method-assign]
         db_admin.DbAdmin._crear_coleccion_vacia = lambda _self: None  # type: ignore[method-assign]
         self.admin = db_admin.DbAdmin(self.pipeline)
         self.client = TestClient(build_app(self.pipeline))
@@ -322,12 +318,34 @@ class DbAdminTests(unittest.TestCase):
         self.assertEqual(payload["results"][0]["video_id"], "aaaaaaaaaaa")
         self.assertGreater(payload["results"][0]["score"], 0)
 
-    def test_reset_drops_and_rebuilds_vectors(self):
-        self._crear()
-        resultado = self.admin.resetear_vectores()
+    def test_reset_switches_the_alias_after_staging_is_verified(self):
+        requests = []
+
+        def qdrant(method, path, **kwargs):
+            requests.append((method, path, kwargs))
+            if path == "/aliases":
+                return {"aliases": [{"alias_name": db_admin._collection(), "collection_name": "old_vectors"}]}
+            return True
+
+        with patch.object(self.admin, "_qdrant_admin", side_effect=qdrant), patch.object(
+            self.admin, "_prepare_vectors", return_value=("verified_vectors", 4)
+        ):
+            resultado = self.admin.resetear_vectores()
         self.assertTrue(resultado["reset"])
-        self.assertEqual(self.qdrant.dropped, 1)
-        self.assertGreaterEqual(self.pipeline.publicaciones, 1)
+        self.assertEqual(resultado["previous_collection"], "old_vectors")
+        self.assertEqual(requests[-1][0:2], ("POST", "/collections/aliases"))
+        self.assertEqual(requests[-1][2]["json"]["actions"][1]["create_alias"]["collection_name"], "verified_vectors")
+
+    def test_failed_staging_never_switches_the_alias(self):
+        with patch.object(
+            self.admin, "_qdrant_admin",
+            return_value={"aliases": [{"alias_name": db_admin._collection(), "collection_name": "old_vectors"}]},
+        ) as qdrant, patch.object(
+            self.admin, "_prepare_vectors", side_effect=db_admin.DbError("verification failed", 502)
+        ):
+            with self.assertRaises(db_admin.DbError):
+                self.admin.reconstruir_vectores()
+        qdrant.assert_called_once_with("GET", "/aliases")
 
     def test_api_routes(self):
         self.assertEqual(self.client.get("/db/health").status_code, 200)

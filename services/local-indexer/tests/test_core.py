@@ -423,6 +423,13 @@ class PublicacionTests(unittest.TestCase):
                 else:
                     sys.modules[name] = module
 
+    def test_unconfirmed_qdrant_write_does_not_publish_mongo_rows(self):
+        captured = {"qdrant_status": "acknowledged"}
+        with self.assertRaises(RuntimeError):
+            self._publicar(captured, solo=[DOCS[1]])
+        self.assertNotIn("songs_ops", captured)
+        self.assertNotIn("stats_update", captured)
+
     def test_publicar_batch_only_embeds_the_new_songs(self):
         captured = {}
         payload = self._publicar(captured, solo=[DOCS[1]])
@@ -513,7 +520,7 @@ def _fake_cloud(captured):
             self.text = text
 
         def json(self):
-            return {}
+            return {"result": {"status": captured.get("qdrant_status", "completed")}}
 
     def _get(url, headers=None, timeout=None):
         return _Response(200)

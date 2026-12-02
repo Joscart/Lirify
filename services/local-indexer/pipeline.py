@@ -17,7 +17,13 @@ from typing import Any
 
 import core
 import ingest
-import numpy as np
+
+MAX_PENDING_JOBS = 32
+MAX_FINISHED_JOBS = 100
+
+
+class QueueFull(RuntimeError):
+    pass
 
 
 def _bandera(nombre: str, defecto: str = "1") -> bool:
@@ -34,7 +40,9 @@ class Pipeline:
         self.indexer = core.Indexer()
         self.jobs: dict[str, dict[str, Any]] = {}
         self.orden: deque[str] = deque()
+        self.finalizados: deque[str] = deque()
         self._lock = threading.RLock()
+        self._jobs_lock = threading.Lock()
         self._cola = asyncio.Lock()
         self.revision = 0
         self.publicado_en = 0
@@ -68,6 +76,17 @@ class Pipeline:
     async def encolar(
         self, url: str, limite: int | None = None, source: str = "local-ui"
     ) -> dict[str, Any]:
+        return (await self.encolar_varias([url], limite, source))[0]
+
+    async def encolar_varias(
+        self, urls: list[str], limite: int | None = None, source: str = "local-ui"
+    ) -> list[dict[str, Any]]:
+        with self._jobs_lock:
+            if len(self.orden) + len(urls) > MAX_PENDING_JOBS:
+                raise QueueFull("Indexer queue is full")
+            return [self._encolar(url, limite, source) for url in urls]
+
+    def _encolar(self, url: str, limite: int | None, source: str) -> dict[str, Any]:
         job_id = f"job_{uuid.uuid4().hex[:12]}"
         ahora = int(time.time())
         job = {
@@ -102,22 +121,10 @@ class Pipeline:
 
                     def publicar_lote(lote_canciones: list[dict[str, Any]]) -> None:
                         nonlocal agregados_total
-                        agregados = self._indexar_lote(lote_canciones)
+                        agregados = self._publicar_lote_nuevo(lote_canciones)
                         if not agregados:
                             return
-                        with self._lock:
-                            nuevos = {
-                                self.indexer.ids[id_documento]
-                                for id_documento in agregados
-                            }
-                        lote = [
-                            cancion
-                            for cancion in lote_canciones
-                            if str(cancion.get("video_id") or "") in nuevos
-                        ]
-                        if lote:
-                            self.publicar(solo=lote)
-                        agregados_total += len(agregados)
+                        agregados_total += agregados
                         self._actualizar(
                             job, added=agregados_total, stage="published"
                         )
@@ -167,28 +174,14 @@ class Pipeline:
                         return
 
                     self._actualizar(job, status="indexing", stage="index")
-                    agregados = await asyncio.to_thread(self._indexar_lote, canciones)
-                    self._actualizar(
-                        job,
-                        status="committed",
-                        stage="index",
-                        added=len(agregados),
-                    )
-
-                    if self.auto_publicar and agregados:
+                    if self.auto_publicar:
                         self._actualizar(job, stage="publish")
-                        with self._lock:
-                            nuevos = {
-                                self.indexer.ids[id_documento]
-                                for id_documento in agregados
-                            }
-                        lote = [
-                            cancion
-                            for cancion in canciones
-                            if str(cancion.get("video_id") or "") in nuevos
-                        ]
-                        await asyncio.to_thread(self.publicar, solo=lote)
-                        self._actualizar(job, stage="published")
+                        nuevos = await asyncio.to_thread(self._publicar_lote_nuevo, canciones)
+                        etapa = "published" if nuevos else "index"
+                    else:
+                        nuevos = len(await asyncio.to_thread(self._indexar_lote, canciones))
+                        etapa = "index"
+                    self._actualizar(job, status="committed", stage=etapa, added=nuevos)
             except Exception as exc:  # noqa: BLE001 - job boundary
                 self.ultimo_error = f"{type(exc).__name__}: {exc}"
                 self._actualizar(
@@ -204,6 +197,22 @@ class Pipeline:
         with self._lock:
             return self.indexer.indexar_canciones(canciones)
 
+    def _publicar_lote_nuevo(self, canciones: list[dict[str, Any]]) -> int:
+        with self._lock:
+            documentos = self.indexer.indexar_canciones(canciones)
+            if not documentos:
+                return 0
+            ids_nuevos = {self.indexer.ids[documento] for documento in documentos}
+            lote = [cancion for cancion in canciones if cancion.get("video_id") in ids_nuevos]
+            try:
+                self.publicar(solo=lote)
+            except Exception:
+                # A retry must still see these rows as new after a failed write.
+                for video_id in ids_nuevos:
+                    self.indexer.eliminar_cancion(video_id)
+                raise
+            return len(documentos)
+
     def _progreso(
         self, job: dict[str, Any], etapa: str, campos: dict[str, Any]
     ) -> None:
@@ -215,13 +224,26 @@ class Pipeline:
             self._actualizar(job, stage=etapa)
 
     def _actualizar(self, job: dict[str, Any], **campos: Any) -> None:
-        job.update(campos)
-        job["updated_at"] = int(time.time())
+        with self._jobs_lock:
+            job.update(campos)
+            job["updated_at"] = int(time.time())
 
     def _finalizar_job(self, job: dict[str, Any]) -> None:
-        if job["job_id"] in self.orden:
-            self.orden.remove(job["job_id"])
-        job["updated_at"] = int(time.time())
+        with self._jobs_lock:
+            job_id = job["job_id"]
+            self.orden.remove(job_id)
+            self.finalizados.append(job_id)
+            while len(self.finalizados) > MAX_FINISHED_JOBS:
+                del self.jobs[self.finalizados.popleft()]
+
+    def trabajo(self, job_id: str) -> dict[str, Any] | None:
+        with self._jobs_lock:
+            job = self.jobs.get(job_id)
+            return dict(job) if job is not None else None
+
+    def en_espera(self) -> int:
+        with self._jobs_lock:
+            return sum(self.jobs[job_id]["status"] == "queued" for job_id in self.orden)
 
     @staticmethod
     def _codigo_error(mensaje: str) -> str:
@@ -328,9 +350,13 @@ class Pipeline:
     def estadisticas(self) -> dict[str, Any]:
         with self._lock:
             stats = self.indexer.estadisticas()
-        pendientes = sum(
-            1 for job in self.jobs.values() if job["status"] in {"queued", "indexing"}
-        )
+        with self._jobs_lock:
+            pendientes = len(self.orden)
+            trabajos = sorted(
+                (dict(job) for job in self.jobs.values()),
+                key=lambda job: job["created_at"],
+                reverse=True,
+            )[:50]
         return {
             **stats,
             "playlist_pending": pendientes,
@@ -342,11 +368,7 @@ class Pipeline:
             "mode": "indexer",
             "autopublish": self.auto_publicar,
             "published_at": self.publicado_en,
-            "jobs": sorted(
-                (dict(job) for job in self.jobs.values()),
-                key=lambda job: job["created_at"],
-                reverse=True,
-            )[:50],
+            "jobs": trabajos,
         }
 
     def buscar(self, consulta: str, limite: int = 20) -> dict[str, Any]:
@@ -395,9 +417,8 @@ class Pipeline:
             ids = sorted(self.indexer.docs_id)[:tamano]
             if not ids:
                 return {"ids": [], "matriz": []}
-            matriz = self.indexer.construir_matriz_similaridad_coseno()
-            recorte = matriz[np.ix_(ids, ids)]
+            recorte = self.indexer.construir_recorte_coseno(ids)
             return {
                 "ids": ids,
-                "matriz": [[float(valor) for valor in fila] for fila in recorte],
+                "matriz": recorte.tolist(),
             }

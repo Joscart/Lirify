@@ -618,7 +618,7 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
             <div class="panel-actions">
               <button class="btn btn-ghost btn-sm" id="dbRefresh" type="button"><svg class="icon"><use href="#i-refresh"/></svg>{{call .Text "Reload"}}</button>
               <button class="btn btn-outline btn-sm" id="dbRebuild" type="button">{{call .Text "Rebuild vectors"}}</button>
-              <button class="btn btn-danger btn-sm" id="dbReset" type="button">{{call .Text "Reset to zero"}}</button>
+              <button class="btn btn-danger btn-sm" id="dbReset" type="button">{{call .Text "Rebuild and switch"}}</button>
             </div>
           </div>
           <div class="local-grid" id="dbOverview">
@@ -1467,7 +1467,7 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
     DB.vectors = data.points || [];
     if (!$("dbVectorRows")) return;
     if (!data.reachable) {
-      $("dbVectorRows").innerHTML = '<tr><td colspan="5" class="empty-table">' + esc(tr("The Qdrant collection is missing or unreachable. Use Reset to zero to create it and re-embed every song.")) + '</td></tr>';
+      $("dbVectorRows").innerHTML = '<tr><td colspan="5" class="empty-table">' + esc(tr("The Qdrant collection is missing or unreachable. Verify the configured alias.")) + '</td></tr>';
       $("dbVectorMeta").textContent = "";
       return;
     }
@@ -1513,7 +1513,7 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
   }
 
   async function rebuildVectors() {
-    if (!confirm(tr("Re-embed every song from Atlas and overwrite the existing vectors?"))) return;
+    if (!confirm(tr("Build and verify a new Qdrant collection from the catalogue, then switch the active alias?"))) return;
     try {
       $("dbRebuild").disabled = true;
       dbMessage(tr("Rebuilding vectors…"));
@@ -1528,13 +1528,13 @@ body[data-menu="open"] .scrim{opacity:1;pointer-events:auto}
   }
 
   async function resetVectors() {
-    if (!confirm(tr("RESET TO ZERO: drop the Qdrant collection and re-embed every song from Atlas. Continue?"))) return;
+    if (!confirm(tr("Build and verify a new Qdrant collection from the catalogue, then switch the active alias?"))) return;
     try {
       $("dbReset").disabled = true;
       $("dbRebuild").disabled = true;
-      dbMessage(tr("Dropping the collection and re-embedding…"));
+      dbMessage(tr("Building and verifying the new collection…"));
       var result = await dbRequest("/vectors/reset", { method: "POST" });
-      dbMessage(tr("Reset complete") + ": " + num(result.vectors) + " " + tr("vectors") + ", revision " + num(result.revision));
+      dbMessage(tr("Reset complete") + ": " + num(result.vectors) + " " + tr("vectors"));
       await Promise.all([loadDbOverview(), loadDbVectors(), loadTracks().catch(function () {})]);
     } catch (error) {
       dbMessage(error.message, true);

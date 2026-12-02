@@ -730,6 +730,21 @@ class Indexer:
         similitud = self.matriz_tfidf.T @ self.matriz_tfidf
         return np.clip(similitud, 0.0, 1.0)
 
+    def construir_recorte_coseno(self, ids: Sequence[int]) -> np.ndarray:
+        documentos = len(self.docs_id)
+        pesos = np.zeros((len(self.vocabulary), len(ids)), dtype=float)
+        for fila, termino in enumerate(sorted(self.vocabulary)):
+            postings = self.inverted_index[termino]
+            idf = np.log10(max(documentos, 1) / max(len(postings), 1))
+            for columna, documento in enumerate(ids):
+                apariciones = postings.get(documento)
+                if apariciones:
+                    pesos[fila, columna] = (1.0 + np.log10(len(apariciones))) * idf
+        normas = np.linalg.norm(pesos, axis=0)
+        normas[normas == 0] = 1.0
+        pesos /= normas
+        return np.clip(pesos.T @ pesos, 0.0, 1.0)
+
     def construir_matriz_distancia_coseno(self) -> np.ndarray:
         return 1 - self.construir_matriz_similaridad_coseno()
 
@@ -1271,36 +1286,35 @@ class Indexer:
         if solo is None and self.matriz_embeddings_llm is None:
             self.construir_matriz_embeddings_llm()
 
-        cliente = MongoClient(uri, serverSelectionTimeoutMS=15000)
-        base = cliente[db_name]
-        try:
-            base["songs"].create_index("videoId", unique=True)
-            base["songs"].create_index("language")
-        except Exception as exc:  # noqa: BLE001 - an existing cluster keeps serving
-            print(f"[lirify] song indexes not created: {exc}", flush=True)
-        operaciones = [
-            UpdateOne(
-                {"videoId": cancion["videoId"]},
-                {
-                    "$set": cancion,
-                    "$setOnInsert": {"createdAt": cancion["updatedAt"]},
-                },
-                upsert=True,
-            )
-            for cancion in canciones
-        ]
-        resultado = base["songs"].bulk_write(operaciones, ordered=False)
-        escritos = int(resultado.upserted_count + resultado.modified_count)
-
         vectores = 0
         if qdrant_url:
             vectores = self._publicar_qdrant(
                 qdrant_url, qdrant_api_key, coleccion, lote, puntos
             )
 
-        estadisticas = self.estadisticas()
-        revision = 0
+        cliente = MongoClient(uri, serverSelectionTimeoutMS=15000)
         try:
+            base = cliente[db_name]
+            try:
+                base["songs"].create_index("videoId", unique=True)
+                base["songs"].create_index("language")
+            except Exception as exc:  # noqa: BLE001 - an existing cluster keeps serving
+                print(f"[lirify] song indexes not created: {exc}", flush=True)
+            operaciones = [
+                UpdateOne(
+                    {"videoId": cancion["videoId"]},
+                    {
+                        "$set": cancion,
+                        "$setOnInsert": {"createdAt": cancion["updatedAt"]},
+                    },
+                    upsert=True,
+                )
+                for cancion in canciones
+            ]
+            resultado = base["songs"].bulk_write(operaciones, ordered=False)
+            escritos = int(resultado.upserted_count + resultado.modified_count)
+
+            estadisticas = self.estadisticas()
             base["index_stats"].update_one(
                 {"_id": "global"},
                 {
@@ -1369,6 +1383,9 @@ class Indexer:
                     f"{creada.text[:300]}"
                 )
 
+        elif respuesta.status_code >= 400:
+            raise RuntimeError(f"Qdrant collection lookup failed ({respuesta.status_code})")
+
         escritos = 0
         for inicio in range(0, len(puntos), max(1, lote)):
             chunk = puntos[inicio : inicio + max(1, lote)]
@@ -1378,7 +1395,7 @@ class Indexer:
                 json={"points": chunk},
                 timeout=60,
             )
-            if subida.status_code >= 400:
+            if subida.status_code >= 400 or (subida.json().get("result") or {}).get("status") != "completed":
                 raise RuntimeError(
                     f"qdrant upsert -> {subida.status_code}: {subida.text[:300]}"
                 )

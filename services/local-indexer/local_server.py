@@ -21,7 +21,7 @@ from grpc import aio as grpc_aio
 from lirifypb import lirify_pb2 as pb
 from lirifypb import lirify_pb2_grpc as pb_grpc
 from lyrics_sources import PROVIDERS
-from pipeline import Pipeline
+from pipeline import MAX_PENDING_JOBS, Pipeline, QueueFull
 
 MAX_MESSAGE = 16 * 1024 * 1024
 PIPELINE = Pipeline()
@@ -29,6 +29,13 @@ PIPELINE = Pipeline()
 
 def _thumb(video_id: str) -> str:
     return f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg"
+
+
+async def _encolar(urls, limite, source, context):
+    try:
+        return await PIPELINE.encolar_varias(urls, limite, source)
+    except QueueFull as exc:
+        await context.abort(grpc.StatusCode.RESOURCE_EXHAUSTED, str(exc))
 
 
 def _job(job: dict[str, Any]) -> Any:
@@ -198,31 +205,21 @@ class LocalServicer(pb_grpc.LirifyServiceServicer):
             url = ingest.validar_url_playlist(request.playlist_url)
         except ValueError as exc:
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(exc))
-        job = await PIPELINE.encolar(
-            url, request.limit or None, request.source or "local-ui"
-        )
+        job, = await _encolar([url], request.limit or None, request.source or "local-ui", context)
         return _job(job)
 
     async def QueuePlaylists(self, request, context):
-        jobs = []
-        for raw in request.playlist_urls:
-            try:
-                url = ingest.validar_url_playlist(raw)
-            except ValueError as exc:
-                await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(exc))
-            job = await PIPELINE.encolar(
-                url, request.limit or None, request.source or "local-ui"
-            )
-            jobs.append(_job(job))
-        return pb.QueuePlaylistsResponse(
-            jobs=jobs,
-            queue_size=sum(
-                1 for j in PIPELINE.jobs.values() if j["status"] == "queued"
-            ),
-        )
+        if len(request.playlist_urls) > MAX_PENDING_JOBS:
+            await context.abort(grpc.StatusCode.RESOURCE_EXHAUSTED, "Batch exceeds the indexer queue capacity")
+        try:
+            urls = [ingest.validar_url_playlist(raw) for raw in request.playlist_urls]
+        except ValueError as exc:
+            await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(exc))
+        jobs = await _encolar(urls, request.limit or None, request.source or "local-ui", context)
+        return pb.QueuePlaylistsResponse(jobs=[_job(job) for job in jobs], queue_size=PIPELINE.en_espera())
 
     async def GetJob(self, request, context):
-        job = PIPELINE.jobs.get(request.job_id)
+        job = PIPELINE.trabajo(request.job_id)
         if job is None:
             await context.abort(grpc.StatusCode.NOT_FOUND, "Unknown job id")
         return pb.GetJobResponse(job=_job(job))
@@ -290,9 +287,7 @@ class LocalServicer(pb_grpc.LirifyServiceServicer):
             url = ingest.validar_url_playlist(request.playlist_url)
         except ValueError as exc:
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(exc))
-        job = await PIPELINE.encolar(
-            url, request.limit or None, f"bot:{request.source_bot or 'unknown'}"
-        )
+        job, = await _encolar([url], request.limit or None, f"bot:{request.source_bot or 'unknown'}", context)
         return pb.IndexPlaylistFromBotResponse(
             accepted=True, job=_job(job), job_status_url=str(job["job_id"])
         )
@@ -366,7 +361,8 @@ async def start_local_server(port: int | None = None) -> grpc_aio.Server:
     pb_grpc.add_LirifyServiceServicer_to_server(LocalServicer(), server)
     pb_grpc.add_LirifyIndexerServiceServicer_to_server(LocalIndexerServicer(), server)
     _install_reflection(server)
-    server.add_insecure_port(f"0.0.0.0:{port}")
+    host = os.environ.get("GRPC_HOST", "127.0.0.1")
+    server.add_insecure_port(f"{host}:{port}")
     await server.start()
     print(
         f"[lirify] local-indexer gRPC listening on :{port} "
@@ -379,7 +375,7 @@ async def start_local_server(port: int | None = None) -> grpc_aio.Server:
 async def start_admin_server() -> tuple[uvicorn.Server, asyncio.Task]:
     config = uvicorn.Config(
         admin_api.build_app(PIPELINE),
-        host="0.0.0.0",
+        host=os.environ.get("ADMIN_HOST", "127.0.0.1"),
         port=int(os.environ.get("ADMIN_PORT", "8080")),
         log_level=os.environ.get("ADMIN_LOG_LEVEL", "warning"),
         access_log=False,
@@ -387,7 +383,7 @@ async def start_admin_server() -> tuple[uvicorn.Server, asyncio.Task]:
     server = uvicorn.Server(config)
     task = asyncio.create_task(server.serve())
     print(
-        f"[lirify] database admin listening on :{config.port} (localhost only)",
+        f"[lirify] database admin listening on {config.host}:{config.port}",
         flush=True,
     )
     return server, task
