@@ -9,7 +9,7 @@ from fastapi import HTTPException
 
 import cloud_import
 import player_api
-from player_api import ImportIn
+from player_ingest import ImportIn
 from store import MemoryStore
 
 

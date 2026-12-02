@@ -5,7 +5,7 @@ from fastapi import HTTPException
 
 import indexer_client
 import player_api
-from player_api import ImportIn
+from player_ingest import ImportIn
 
 
 def route(router, path):
