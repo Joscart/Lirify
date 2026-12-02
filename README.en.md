@@ -2,8 +2,8 @@
 
 # 🎵 UPSpotify — Multilingual Lyrics Search & Music Recommendation Engine
 
-[![Astro](https://img.shields.io/badge/Astro-4.16%2B-BC52EE?style=for-the-badge&logo=astro&logoColor=white)](https://astro.build/)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![Astro](https://img.shields.io/badge/Astro-7.4-BC52EE?style=for-the-badge&logo=astro&logoColor=white)](https://astro.build/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.165-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
 [![uv](https://img.shields.io/badge/uv-Workspace-DE5FE9?style=for-the-badge&logo=uv&logoColor=white)](https://docs.astral.sh/uv/)
 [![pnpm](https://img.shields.io/badge/pnpm-10.28-F69220?style=for-the-badge&logo=pnpm&logoColor=white)](https://pnpm.io/)
@@ -128,10 +128,10 @@ flowchart LR
 
 | Service | Stack | Local Port | Responsibility |
 | --- | --- | --- | --- |
-| `astro-webui` | Astro SSR + TypeScript (`pnpm`) | `4321` | UPSpotify web UI (*Salesian Night & Vinyl Gold*), live ES/EN i18n, voice dictation, gapless persistent YouTube IFrame player, and per-song editable numeric lyric sync offsets in both the side lyrics panel and Theater mode. |
+| `astro-webui` | Astro 7 SSR + TypeScript (`pnpm`) | `4321` | UPSpotify web UI (*Salesian Night & Vinyl Gold*), live ES/EN i18n, voice dictation, gapless persistent YouTube IFrame player, and per-song editable numeric lyric sync offsets in both the side lyrics panel and Theater mode. |
 | `python-backend` | FastAPI + gRPC + Caddy h2c (`uv`) | `8000` / `50051` | In-memory sparse TF-IDF index (`tfidf_engine.py`), Qwen3 semantic search, `/api/player/course-search`, safe single-track import (with or without public lyrics), and Whisper inference. |
-| `go-webui` | Go 1.22 + gRPC | `8080` / `8090` | Read-only operational dashboard in production (`8080`) or batch job control on the local indexer (`8090`). |
-| `local-indexer` | Python + PyTorch CUDA + `yt-dlp` (`uv`) | `8082` / `50052` | YouTube + 9-provider lyrics extraction, 11-language NLP (Snowball + *lingua*), `fp16` Qwen3 embeddings, and atomic 200-track batch commits. |
+| `go-webui` | Go 1.22 + gRPC | `8080` / `8090` | Read-only operational dashboard with IAM on Cloud Run. In Compose, the serving dashboard is on `8080` and indexer controls are on `8090`. |
+| `local-indexer` | Python + PyTorch CPU/CUDA + `yt-dlp` (`uv`) | `8082` / `50052` | YouTube + 9-provider lyrics extraction, 11-language NLP (Snowball + *lingua*), `fp16` Qwen3 embeddings, and configurable publication batches of 200 tracks by default. |
 
 ---
 
@@ -213,59 +213,93 @@ Copy `.env.example` to `.env` and configure for your environment:
 
 ## Quick Start with Docker Desktop
 
-1. **Configure environment variables:**
-   ```bash
-   cp .env.example .env
-   ```
-2. **Start the full stack:**
-   ```bash
-   # With local database containers (MongoDB + Qdrant):
-   docker compose --profile local-db up -d --build
+From the repository root, create `.env` with the sample local settings if
+the file does not exist. The commands use Bash.
 
-   # Or connected directly to MongoDB Atlas + Qdrant Cloud:
-   docker compose up -d --build
-   ```
-3. **Optional local indexer (GPU / CPU):**
-   ```bash
-   docker compose --profile indexer up -d --build   # CPU
-   docker compose --profile gpu up -d --build       # NVIDIA GPU (CUDA)
-   ```
-4. **Access the services:**
-   - **UPSpotify Web Player:** `http://localhost:4321`
-   - **Go Operational Dashboard:** `http://localhost:8080`
-   - **Swagger API Docs:** `http://localhost:8000/docs`
-   - **Qdrant Dashboard:** `http://localhost:6333/dashboard`
+```bash
+test -f .env || cp .env.example .env
+docker compose --profile local-db up -d --build
+```
+
+Open the player at `http://127.0.0.1:4321`, the dashboard at
+`http://127.0.0.1:8080`, Swagger at `http://127.0.0.1:8000/docs`, and Qdrant
+at `http://127.0.0.1:6333/dashboard`. With Atlas and Qdrant Cloud configured
+in `.env`, you can run `docker compose up -d --build`.
+
+To add an indexer to the local database setup, choose one profile.
+
+```bash
+docker compose --profile local-db --profile indexer up -d --build  # CPU
+docker compose --profile local-db --profile gpu up -d --build      # NVIDIA CUDA
+```
+
+The indexer dashboard is at `http://127.0.0.1:8090`. Its HTTP admin and gRPC
+ports are published locally on 8082 and 50052. To send player imports to the
+indexer, set `LOCAL_INDEXER_TARGET=local-indexer:50051` for CPU or
+`LOCAL_INDEXER_TARGET=local-indexer-gpu:50051` for GPU.
+
+These commands rebuild the API, web, and dashboard in a running local stack while
+preserving the MongoDB and Qdrant containers and volumes.
+
+```bash
+docker compose --profile local-db build api web go-ui
+docker compose --profile local-db up -d --no-deps --no-build --wait api
+docker compose --profile local-db up -d --no-deps --no-build --wait web go-ui
+```
+
+`http://127.0.0.1:8000/health` checks that the API responds.
+`http://127.0.0.1:8000/readyz` checks the catalogue and gRPC, and
+`http://127.0.0.1:8080/readyz` checks the dashboard's connection to the API.
+The Cloud Run dashboard requires IAM access.
+[Deployment runbook](docs/DEPLOYMENT.md).
 
 ---
 
 ## Local Development with `uv` & `pnpm`
 
-```bash
-# Python (uv workspace with pyproject.toml at root, api, and local-indexer)
-uv sync --all-packages
-uv run pytest
+Use Python 3.11 for tests and Node.js 24 with pnpm 10.28.2 for the web app.
+Install from the same dependency files used by CI.
 
-# Web frontend (Astro SSR with pnpm)
+```bash
+uv venv --python 3.11 .venv
+uv pip sync --python .venv/bin/python services/api/requirements.txt scripts/requirements-ci.txt
+(cd services/web && pnpm install --frozen-lockfile)
+```
+
+In Git Bash on Windows, use `.venv/Scripts/python.exe` to install dependencies
+and `source .venv/Scripts/activate` to activate the environment.
+
+With the local API running, serve the development web app on port 4322
+while Docker uses 4321.
+
+```bash
 cd services/web
-pnpm install --frozen-lockfile
-pnpm run dev      # http://localhost:4321
-pnpm run build    # production build
+PYTHON_BACKEND_URL=http://127.0.0.1:8000 GRPC_TARGET=127.0.0.1:50051 \
+  GRPC_INSECURE=true pnpm run dev --port 4322
 ```
 
 ---
 
 ## Verification, CI & Automated Tests
 
-[`.github/workflows/quality.yml`](.github/workflows/quality.yml) validates five jobs on every `push` and `pull_request`: `api` (`uv`), `go-ui`, `proto`, `browser` (`pnpm` + Playwright Chromium), and `docker` buildx checks (`api`, `web`, `go-ui`).
+From the repository root, activate the Python environment created above and
+run the checks.
 
 ```bash
-python3 -m py_compile services/api/app/*.py services/local-indexer/*.py scripts/eval_retrieval.py
-PYTHONPATH=services/api/app python3 -m unittest discover -s services/api/tests -p 'test_*.py' -v
-(cd services/web && pnpm run build)
-PYTHONPATH=services/api/app python3 scripts/eval_retrieval.py
-# Optional live MongoDB Atlas catalog inspection:
-MONGODB_URI="mongodb+srv://..." PYTHONPATH=services/api/app python3 scripts/eval_retrieval.py --from-mongo
+source .venv/bin/activate
+PYTHONPATH=services/api/app python -m unittest discover -s services/api/tests -v
+python -c "from nltk import download; assert download('stopwords', quiet=True, raise_on_error=True)"
+(cd services/local-indexer && python -m unittest discover -s tests -v)
+(cd services/web && pnpm run check && pnpm run build)
+python services/web/tests/browser_search.py --smoke-only
+PYTHONPATH=services/api/app python scripts/eval_retrieval.py
 ```
+
+The Astro → gRPC → API smoke test starts servers on available loopback
+ports and uses a synthetic catalogue. To run the Chromium checks as well,
+install the browser with `python -m playwright install chromium` and run
+the script without `--smoke-only`.
+[CI workflow](.github/workflows/quality.yml) · [Separate Qwen3 evaluation](docs/DEPLOYMENT.md#109-evaluate-tf-idf-and-qwen3-separately).
 
 ---
 

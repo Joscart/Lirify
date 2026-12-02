@@ -2,6 +2,23 @@
 
 All notable changes on branch `feat/v2-production-polish` compared to `main` (`bc02a61`).
 
+## [Unreleased]
+
+### Changed
+- The web player loads similar songs as each result panel opens. The REST search API still returns recommendations by default.
+- The indexer accepts up to 32 active jobs and retains the most recent 100 finished jobs.
+- Vector rebuilds verify a staging collection before switching the Qdrant alias. The previous collection remains available for rollback.
+- The Cloud Run dashboard requires IAM access. Local administrative ports bind to loopback.
+
+### Fixed
+- Theater mode moves focus into the dialog, keeps Tab navigation inside it, and restores focus to the opening control on exit.
+- A failed publication can be retried by submitting the same playlist. The API publishes catalogue metadata, TF-IDF, and revision together.
+- External imports validate destinations and redirects before fetching metadata. Audio uploads have a 5 MiB limit enforced while receiving the body.
+- CI installs from pinned Python and pnpm dependency files and checks Astro types, the dependency audit, and the local Astro-to-gRPC path.
+
+### Removed
+- Removed the global playback session, manual `POST /admin/reload`, and legacy player matrix preview. Catalogue reads pick up published revisions automatically. Server-side streaming returns gRPC `UNIMPLEMENTED` on the serving replica.
+
 ## [2.1.0] — 2026-11-30
 
 ### Added

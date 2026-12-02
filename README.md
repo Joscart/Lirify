@@ -2,8 +2,8 @@
 
 # 🎵 UPSpotify — Buscador y Recomendador Musical Inteligente por Letras
 
-[![Astro](https://img.shields.io/badge/Astro-4.16%2B-BC52EE?style=for-the-badge&logo=astro&logoColor=white)](https://astro.build/)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![Astro](https://img.shields.io/badge/Astro-7.4-BC52EE?style=for-the-badge&logo=astro&logoColor=white)](https://astro.build/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.165-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
 [![uv](https://img.shields.io/badge/uv-Workspace-DE5FE9?style=for-the-badge&logo=uv&logoColor=white)](https://docs.astral.sh/uv/)
 [![pnpm](https://img.shields.io/badge/pnpm-10.28-F69220?style=for-the-badge&logo=pnpm&logoColor=white)](https://pnpm.io/)
@@ -128,10 +128,10 @@ flowchart LR
 
 | Servicio | Tecnología | Puerto local | Responsabilidad |
 | --- | --- | --- | --- |
-| `astro-webui` | Astro SSR + TypeScript (`pnpm`) | `4321` | Interfaz web UPSpotify (*Salesian Night & Vinyl Gold*), i18n ES/EN en vivo, dictado por voz, reproductor YouTube IFrame persistente sin cortes y desfase de letra por canción editable manualmente tanto en el panel lateral como en modo cine. |
+| `astro-webui` | Astro 7 SSR + TypeScript (`pnpm`) | `4321` | Interfaz web UPSpotify (*Salesian Night & Vinyl Gold*), i18n ES/EN en vivo, dictado por voz, reproductor YouTube IFrame persistente sin cortes y desfase de letra por canción editable manualmente tanto en el panel lateral como en modo cine. |
 | `python-backend` | FastAPI + gRPC + Caddy h2c (`uv`) | `8000` / `50051` | Índice TF-IDF disperso en RAM (`tfidf_engine.py`), búsqueda semántica Qwen3, `/api/player/course-search`, importación segura (con o sin letra pública) e inferencia Whisper. |
-| `go-webui` | Go 1.22 + gRPC | `8080` / `8090` | Panel operativo de solo lectura en producción (`8080`) o control de trabajos en el indexador local (`8090`). |
-| `local-indexer` | Python + PyTorch CUDA + `yt-dlp` (`uv`) | `8082` / `50052` | Extracción de YouTube y 9 proveedores de letras, NLP en 11 idiomas (Snowball + *lingua*), embeddings Qwen3 en `fp16` y publicación por lotes de 200 pistas. |
+| `go-webui` | Go 1.22 + gRPC | `8080` / `8090` | Panel operativo de solo lectura con IAM en Cloud Run. En Compose, panel operativo en `8080` y control del indexador en `8090`. |
+| `local-indexer` | Python + PyTorch CPU/CUDA + `yt-dlp` (`uv`) | `8082` / `50052` | Extracción de YouTube y 9 proveedores de letras, NLP en 11 idiomas (Snowball + *lingua*), embeddings Qwen3 en `fp16` y publicación por lotes de 200 pistas. |
 
 ---
 
@@ -213,59 +213,93 @@ Copia `.env.example` a `.env` y ajusta según tu entorno:
 
 ## Inicio Rápido con Docker Desktop
 
-1. **Prepara las variables de entorno:**
-   ```bash
-   cp .env.example .env
-   ```
-2. **Levanta la pila completa:**
-   ```bash
-   # Con bases de datos locales en contenedores (MongoDB + Qdrant):
-   docker compose --profile local-db up -d --build
+Desde la raíz del repositorio, crea `.env` con los valores locales de ejemplo
+si todavía no existe. Los comandos usan Bash.
 
-   # O conectado directamente a MongoDB Atlas + Qdrant Cloud:
-   docker compose up -d --build
-   ```
-3. **Indexación local opcional (GPU / CPU):**
-   ```bash
-   docker compose --profile indexer up -d --build   # CPU
-   docker compose --profile gpu up -d --build       # GPU NVIDIA (CUDA)
-   ```
-4. **Accede a los servicios:**
-   - **Reproductor Web UPSpotify:** `http://localhost:4321`
-   - **Panel Operativo Go:** `http://localhost:8080`
-   - **Documentación Swagger API:** `http://localhost:8000/docs`
-   - **Dashboard Qdrant:** `http://localhost:6333/dashboard`
+```bash
+test -f .env || cp .env.example .env
+docker compose --profile local-db up -d --build
+```
+
+Abre el reproductor en `http://127.0.0.1:4321`, el dashboard en
+`http://127.0.0.1:8080`, Swagger en `http://127.0.0.1:8000/docs` y el panel de
+Qdrant en `http://127.0.0.1:6333/dashboard`. Con Atlas y Qdrant Cloud
+configurados en `.env`, puedes ejecutar `docker compose up -d --build`.
+
+Para añadir el indexador al entorno con bases locales, elige un perfil.
+
+```bash
+docker compose --profile local-db --profile indexer up -d --build  # CPU
+docker compose --profile local-db --profile gpu up -d --build      # NVIDIA CUDA
+```
+
+El panel del indexador está en `http://127.0.0.1:8090`. El servicio de
+administración HTTP y gRPC del indexador se publican en los puertos locales
+8082 y 50052. Para enviar importaciones del reproductor al indexador,
+configura `LOCAL_INDEXER_TARGET=local-indexer:50051` para CPU o
+`LOCAL_INDEXER_TARGET=local-indexer-gpu:50051` para GPU.
+
+Estos comandos reconstruyen la API, la web y el dashboard del stack local y conservan
+los contenedores y volúmenes de MongoDB y Qdrant.
+
+```bash
+docker compose --profile local-db build api web go-ui
+docker compose --profile local-db up -d --no-deps --no-build --wait api
+docker compose --profile local-db up -d --no-deps --no-build --wait web go-ui
+```
+
+`http://127.0.0.1:8000/health` confirma que la API responde.
+`http://127.0.0.1:8000/readyz` comprueba el catálogo y gRPC, y
+`http://127.0.0.1:8080/readyz` comprueba la conexión del dashboard con la API.
+El dashboard de Cloud Run requiere acceso IAM.
+[Runbook de despliegue](docs/DEPLOYMENT.md).
 
 ---
 
 ## Desarrollo Local con `uv` y `pnpm`
 
-```bash
-# Python (workspace uv con pyproject.toml en raíz, api y local-indexer)
-uv sync --all-packages
-uv run pytest
+Usa Python 3.11 para las pruebas y Node.js 24 con pnpm 10.28.2 para la web.
+Instala desde los mismos archivos de dependencias que usa CI.
 
-# Frontend web (Astro SSR con pnpm)
+```bash
+uv venv --python 3.11 .venv
+uv pip sync --python .venv/bin/python services/api/requirements.txt scripts/requirements-ci.txt
+(cd services/web && pnpm install --frozen-lockfile)
+```
+
+En Git Bash para Windows, usa `.venv/Scripts/python.exe` para instalar las
+dependencias y `source .venv/Scripts/activate` para activar el entorno.
+
+Con la API local levantada, puedes servir la web de desarrollo en el puerto
+4322 mientras Docker usa el 4321.
+
+```bash
 cd services/web
-pnpm install --frozen-lockfile
-pnpm run dev      # http://localhost:4321
-pnpm run build    # compilación de producción
+PYTHON_BACKEND_URL=http://127.0.0.1:8000 GRPC_TARGET=127.0.0.1:50051 \
+  GRPC_INSECURE=true pnpm run dev --port 4322
 ```
 
 ---
 
 ## Verificación, CI y Pruebas Automatizadas
 
-El workflow [`.github/workflows/quality.yml`](.github/workflows/quality.yml) valida en cada `push` y `pull_request` cinco trabajos independientes (`api` con `uv`, `go-ui`, `proto`, `browser` con `pnpm` + Playwright Chromium y `docker` buildx para `api`, `web` y `go-ui`).
+Desde la raíz, activa el entorno Python creado arriba y ejecuta las pruebas.
 
 ```bash
-python3 -m py_compile services/api/app/*.py services/local-indexer/*.py scripts/eval_retrieval.py
-PYTHONPATH=services/api/app python3 -m unittest discover -s services/api/tests -p 'test_*.py' -v
-(cd services/web && pnpm run build)
-PYTHONPATH=services/api/app python3 scripts/eval_retrieval.py
-# Inspección opcional del catálogo completo en MongoDB Atlas:
-MONGODB_URI="mongodb+srv://..." PYTHONPATH=services/api/app python3 scripts/eval_retrieval.py --from-mongo
+source .venv/bin/activate
+PYTHONPATH=services/api/app python -m unittest discover -s services/api/tests -v
+python -c "from nltk import download; assert download('stopwords', quiet=True, raise_on_error=True)"
+(cd services/local-indexer && python -m unittest discover -s tests -v)
+(cd services/web && pnpm run check && pnpm run build)
+python services/web/tests/browser_search.py --smoke-only
+PYTHONPATH=services/api/app python scripts/eval_retrieval.py
 ```
+
+La prueba Astro → gRPC → API arranca servidores en puertos de loopback
+disponibles con un catálogo ficticio. Para ejecutar también las comprobaciones
+en Chromium, instala el navegador con `python -m playwright install chromium`
+y ejecuta el script sin `--smoke-only`.
+[Flujo de CI](.github/workflows/quality.yml) · [Evaluación independiente de Qwen3](docs/DEPLOYMENT.md#109-evaluate-tf-idf-and-qwen3-separately).
 
 ---
 
