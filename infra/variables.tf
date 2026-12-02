@@ -111,13 +111,33 @@ variable "python_public" {
   description = <<-EOT
     Allow unauthenticated invocations of python-backend.
     Required for gRPC from the two web UIs, which do not mint Google ID tokens.
-    The service is a read-only serving replica (SERVE_ONLY=true); reads only
-    expose the public lyric index and BOT_INGEST_API_KEY now guards
-    POST /admin/reload. Set to false if you front the service with an
-    authenticated load balancer or add ID-token auth.
+    The serving replica exposes the public lyric index. Set to false if you
+    front the service with an authenticated load balancer or add ID-token auth.
   EOT
   type        = bool
   default     = true
+}
+
+variable "dashboard_invoker_members" {
+  description = "IAM principals allowed to invoke the private dashboard, for example group:operators@example.org."
+  type        = set(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for member in var.dashboard_invoker_members : !contains(["allUsers", "allAuthenticatedUsers"], member)])
+    error_message = "Dashboard access must be granted to specific IAM principals."
+  }
+}
+
+variable "dashboard_ci_member" {
+  description = "Service account principal for the authenticated dashboard smoke test."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.dashboard_ci_member == "" || startswith(var.dashboard_ci_member, "serviceAccount:")
+    error_message = "Set the CI principal to serviceAccount:EMAIL."
+  }
 }
 
 # --- application configuration ---------------------------------------------
@@ -147,7 +167,7 @@ variable "qdrant_api_key" {
 }
 
 variable "bot_ingest_api_key" {
-  description = "Bearer token for the local/lab API write surface and for POST /admin/reload on the serving replica."
+  description = "Bearer token for the local/lab bot ingestion surface."
   type        = string
   sensitive   = true
 }

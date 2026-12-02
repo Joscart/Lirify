@@ -518,12 +518,14 @@ resource "google_cloud_run_v2_service_iam_member" "web_public" {
   member   = "allUsers"
 }
 
-resource "google_cloud_run_v2_service_iam_member" "go_public" {
+resource "google_cloud_run_v2_service_iam_member" "go_invoker" {
+  for_each = setunion(var.dashboard_invoker_members, var.dashboard_ci_member == "" ? toset([]) : toset([var.dashboard_ci_member]))
+
   project  = var.project_id
   location = google_cloud_run_v2_service.go.location
   name     = google_cloud_run_v2_service.go.name
   role     = "roles/run.invoker"
-  member   = "allUsers"
+  member   = each.value
 }
 
 # ---------------------------------------------------------------------------

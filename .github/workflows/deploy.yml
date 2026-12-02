@@ -256,11 +256,14 @@ jobs:
       TF_VAR_project_id: ${{ vars.GCP_PROJECT_ID }}
       TF_VAR_region: ${{ vars.GCP_REGION }}
       TF_VAR_app_version: ${{ github.sha }}
+      TF_VAR_dashboard_invoker_members: ${{ vars.DASHBOARD_INVOKER_MEMBERS || '[]' }}
+      TF_VAR_dashboard_ci_member: serviceAccount:${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
       TF_VAR_python_image: ${{ needs.images.outputs.python }}
       TF_VAR_web_image: ${{ needs.images.outputs.web }}
       TF_VAR_go_image: ${{ needs.images.outputs.go }}
       TF_VAR_mongodb_uri: ${{ secrets.MONGODB_URI }}
       TF_VAR_qdrant_url: ${{ secrets.QDRANT_URL }}
+      TF_VAR_qdrant_collection: ${{ vars.QDRANT_COLLECTION || 'lirify_lyrics_qwen3' }}
       TF_VAR_qdrant_api_key: ${{ secrets.QDRANT_API_KEY }}
       TF_VAR_bot_ingest_api_key: ${{ secrets.BOT_INGEST_API_KEY }}
       # Optional query embeddings (Qwen3-Embedding-0.6B through Workers AI).
@@ -383,6 +386,10 @@ jobs:
           echo "astro-webui   : $web"
           echo "go-webui      : $index"
 
+          gcloud run services proxy "$SERVICE_GO" --region "$REGION" --port 8183 >dashboard-proxy.log 2>&1 &
+          proxy_pid=$!
+          trap 'kill "$proxy_pid" 2>/dev/null || true' EXIT
+
           fail=0
           check() {
             name="$1"
@@ -404,6 +411,6 @@ jobs:
 
           check python            "$api/health"   || fail=1
           check web               "$web/health"   || fail=1
-          check index             "$index/health" || fail=1
-          check "index->python"   "$index/readyz" || fail=1
+          check index             "http://127.0.0.1:8183/health" || fail=1
+          check "index->python"   "http://127.0.0.1:8183/readyz" || fail=1
           exit "$fail"
