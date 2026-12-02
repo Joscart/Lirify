@@ -1,0 +1,4 @@
+httpx2
+langdetect
+nltk
+playwright==1.57.0
