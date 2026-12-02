@@ -6,7 +6,7 @@
 #
 # Requirements:
 #   protoc >= 3.21, grpcio-tools (python fallback), protoc-gen-go,
-#   protoc-gen-go-grpc, npm (for @grpc/proto-loader types we only need the .proto)
+#   protoc-gen-go-grpc, pnpm with web dependencies installed
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -79,33 +79,27 @@ find "$GO_OUT" -name '*.pb.go' -exec sh -c '
 
 echo "==> typescript types"
 TS_GEN="$ROOT/services/web/node_modules/@grpc/proto-loader/build/bin/proto-loader-gen-types.js"
-if [ -f "$TS_GEN" ]; then
-  # Run from the repository root with a repo-relative proto path: the generator
-  # writes "// Original file: <path>" into every file, and an absolute path makes
-  # the output differ between machines (which is what broke CI).
-  ( cd "$ROOT" && node "$TS_GEN" \
-      --longs=String --enums=String --defaults --oneofs \
-      --grpcLib=@grpc/grpc-js \
-      --outDir="$TS_OUT" proto/lirify.proto )
-
-  # Belt and braces: normalise the header no matter how the generator was run.
-  find "$TS_OUT" -name '*.ts' -exec sed -i -E \
-    's|^// Original file: .*/proto/lirify\.proto$|// Original file: proto/lirify.proto|' {} +
-else
-  echo "    skipped: run 'npm install' in services/web first" >&2
+if [[ ! -f "$TS_GEN" ]]; then
+  echo "Install web dependencies with: (cd services/web && pnpm install --frozen-lockfile)" >&2
+  exit 1
 fi
+# The generator embeds the input path in every file.
+( cd "$ROOT" && node "$TS_GEN" \
+    --longs=String --enums=String --defaults --oneofs \
+    --grpcLib=@grpc/grpc-js \
+    --outDir="$TS_OUT" proto/lirify.proto )
 
 if [[ "$CHECK" == "--check" ]]; then
   echo "==> diffing generated stubs"
-  diff -ru -x '__pycache__' -x '*.pyc' "$ROOT/services/web/src/generated" "$TS_OUT" || {
+  diff -ru --strip-trailing-cr -x '__pycache__' -x '*.pyc' "$ROOT/services/web/src/generated" "$TS_OUT" || {
     echo "typescript stubs are stale: run ./scripts/gen_proto.sh" >&2
     exit 1
   }
-  diff -ru -x '__pycache__' -x '*.pyc' "$ROOT/services/api/app/lirifypb" "$PY_OUT" || {
+  diff -ru --strip-trailing-cr -x '__pycache__' -x '*.pyc' "$ROOT/services/api/app/lirifypb" "$PY_OUT" || {
     echo "python stubs are stale: run ./scripts/gen_proto.sh" >&2
     exit 1
   }
-  diff -ru -x '__pycache__' -x '*.pyc' "$ROOT/services/go-ui/internal/lirifypb" "$GO_OUT" || {
+  diff -ru --strip-trailing-cr -x '__pycache__' -x '*.pyc' "$ROOT/services/go-ui/internal/lirifypb" "$GO_OUT" || {
     echo "go stubs are stale: run ./scripts/gen_proto.sh" >&2
     exit 1
   }

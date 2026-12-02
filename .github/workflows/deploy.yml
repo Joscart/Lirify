@@ -37,7 +37,7 @@ env:
   SERVICE_GO: lirify-index
   PYTHON_VERSION: "3.11"
   GO_VERSION: "1.22"
-  NODE_VERSION: "22"
+  NODE_VERSION: "24"
 
 jobs:
   quality:
@@ -63,11 +63,14 @@ jobs:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: services/go-ui/go.sum
 
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.2
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: npm
-          cache-dependency-path: services/web/package-lock.json
+          cache: pnpm
+          cache-dependency-path: services/web/pnpm-lock.yaml
 
       - name: Install protoc, Python and Go gRPC plugins
         env:
@@ -90,7 +93,7 @@ jobs:
 
       - name: Install web dependencies
         working-directory: services/web
-        run: npm ci
+        run: pnpm install --frozen-lockfile --strict-peer-dependencies
 
       - name: Validate proto stubs are up to date (python, go, typescript)
         run: ./scripts/gen_proto.sh --check
@@ -107,7 +110,7 @@ jobs:
 
       - name: Astro build (SSR)
         working-directory: services/web
-        run: npm run build
+        run: pnpm run build
 
   # ---------------------------------------------------------------------------
   # 2. Fail fast with an actionable message when repository configuration is

@@ -24,8 +24,8 @@ jobs:
       - name: Install API dependencies with uv
         run: |
           uv venv .venv
-          uv pip install --python .venv/bin/python -r services/api/pyproject.toml nltk langdetect httpx2
-          .venv/bin/python -c "import nltk; nltk.download('stopwords', quiet=True)"
+          uv pip sync --python .venv/bin/python services/api/requirements.txt scripts/requirements-ci.txt
+          uv pip check --python .venv/bin/python
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - name: Run API unit tests
         env:
@@ -33,7 +33,9 @@ jobs:
         run: python -m unittest discover -s services/api/tests -v
       - name: Run local-indexer unit tests
         working-directory: services/local-indexer
-        run: python -m unittest discover -s tests -v
+        run: |
+          python -c "from nltk import download; assert download('stopwords', quiet=True, raise_on_error=True)"
+          python -m unittest discover -s tests -v
       - name: Run TF-IDF retrieval verification benchmark
         env:
           PYTHONPATH: services/api/app
@@ -81,21 +83,24 @@ jobs:
           version: 10.28.2
       - uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: "24"
           cache: pnpm
           cache-dependency-path: services/web/pnpm-lock.yaml
       - name: Install Python + Playwright with uv
         run: |
           uv venv .venv
-          uv pip install --python .venv/bin/python -r services/api/pyproject.toml playwright==1.57.0
+          uv pip sync --python .venv/bin/python services/api/requirements.txt scripts/requirements-ci.txt
           .venv/bin/python -m playwright install --with-deps chromium
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - name: Install web dependencies with pnpm
         working-directory: services/web
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --strict-peer-dependencies
       - name: Audit web dependencies
         working-directory: services/web
-        run: pnpm audit --audit-level=high || true
+        run: pnpm audit --audit-level=high
+      - name: Check Astro and TypeScript types
+        working-directory: services/web
+        run: pnpm run check
       - name: Build Astro SSR app
         working-directory: services/web
         run: pnpm run build

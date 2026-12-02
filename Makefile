@@ -23,4 +23,4 @@ proto:
 	./scripts/gen_proto.sh
 
 build-web:
-	cd services/web && npm run build
+	cd services/web && pnpm run build
