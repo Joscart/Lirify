@@ -10,7 +10,7 @@
 #   docker compose --profile indexer up -d --build
 #
 # Local laptop indexer with NVIDIA GPU:
-#   docker compose --profile indexer --profile gpu up -d --build
+#   docker compose --profile gpu up -d --build
 
 services:
   api:
@@ -29,7 +29,7 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health')"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -47,7 +47,7 @@ services:
       PUBLIC_PLAYER_URL: ${PUBLIC_PLAYER_URL:-http://localhost:4321}
       DASHBOARD_MODE: readonly
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     depends_on:
       api:
         condition: service_healthy
@@ -134,8 +134,6 @@ services:
     build:
       context: .
       dockerfile: services/local-indexer/Dockerfile
-      args:
-        TORCH_INDEX_URL: ${TORCH_INDEX_URL:-https://download.pytorch.org/whl/cpu}
     container_name: lirify-local-indexer
     profiles: ["indexer"]
     env_file:
@@ -144,7 +142,7 @@ services:
       GRPC_PORT: "50051"
       EMBEDDING_MODEL: Qwen/Qwen3-Embedding-0.6B
       EMBEDDING_DIM: "1024"
-      QDRANT_COLLECTION: lirify_lyrics_qwen3
+      QDRANT_COLLECTION: ${QDRANT_COLLECTION:-lirify_lyrics_qwen3}
       PUBLISH_ON_INDEX: "1"
       PUBLISH_BATCH_SIZE: ${PUBLISH_BATCH_SIZE:-200}
       LOAD_ON_START: "1"
@@ -160,7 +158,7 @@ services:
       - hf_cache:/root/.cache/huggingface
       - embedding_cache:/data/embedding-cache
     ports:
-      - "50052:50051"
+      - "127.0.0.1:50052:50051"
       - "127.0.0.1:8082:8080"
     restart: unless-stopped
 
@@ -176,7 +174,7 @@ services:
       GRPC_PORT: "50051"
       EMBEDDING_MODEL: Qwen/Qwen3-Embedding-0.6B
       EMBEDDING_DIM: "1024"
-      QDRANT_COLLECTION: lirify_lyrics_qwen3
+      QDRANT_COLLECTION: ${QDRANT_COLLECTION:-lirify_lyrics_qwen3}
       PUBLISH_ON_INDEX: "1"
       PUBLISH_BATCH_SIZE: ${PUBLISH_BATCH_SIZE:-200}
       LOAD_ON_START: "1"
@@ -192,7 +190,7 @@ services:
       - hf_cache:/root/.cache/huggingface
       - embedding_cache:/data/embedding-cache
     ports:
-      - "50052:50051"
+      - "127.0.0.1:50052:50051"
       - "127.0.0.1:8082:8080"
     deploy:
       resources:
@@ -203,11 +201,13 @@ services:
               capabilities: [gpu]
     restart: unless-stopped
 
-  local-ui:
+  local-ui: &local-ui
     build: ./services/go-ui
     container_name: lirify-local-ui
-    profiles: ["indexer", "gpu"]
-    environment:
+    profiles: ["indexer"]
+    depends_on:
+      - local-indexer
+    environment: &local-ui-environment
       PORT: "8080"
       DASHBOARD_MODE: local
       GRPC_TARGET: local-indexer:50051
@@ -215,8 +215,19 @@ services:
       ADMIN_API_URL: http://local-indexer:8080
       PUBLIC_PLAYER_URL: http://localhost:4321
     ports:
-      - "8090:8080"
+      - "127.0.0.1:8090:8080"
     restart: unless-stopped
+
+  local-ui-gpu:
+    <<: *local-ui
+    container_name: lirify-local-ui-gpu
+    profiles: ["gpu"]
+    depends_on:
+      - local-indexer-gpu
+    environment:
+      <<: *local-ui-environment
+      GRPC_TARGET: local-indexer-gpu:50051
+      ADMIN_API_URL: http://local-indexer-gpu:8080
 
   # --- Optional profile: public edge --------------------------------------
   proxy:
@@ -229,7 +240,6 @@ services:
       - "443:443/udp"
     environment:
       LIRIFY_DOMAIN: ${LIRIFY_DOMAIN}
-      LIRIFY_INDEX_DOMAIN: ${LIRIFY_INDEX_DOMAIN}
       LIRIFY_EMAIL: ${LIRIFY_EMAIL}
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro

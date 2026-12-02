@@ -7,7 +7,6 @@
 #   https://upspotify-grupo935.joscart.win        -> astro-webui (SSR player, proxies /api/player)
 #   https://upspotify-grupo935.joscart.win/api/v1/bot/*  -> python-backend REST (bot ingestion)
 #   https://upspotify-grupo935.joscart.win/api/*         -> python-backend core API (prefix stripped)
-#   https://index.joscart.win        -> go-webui (playlist indexer dashboard)
 #
 # HTTPS certificates are issued automatically once DNS points here and ports
 # 80/443 are reachable.
@@ -47,9 +46,4 @@
 			reverse_proxy web:8080
 		}
 	}
-}
-
-{$LIRIFY_INDEX_DOMAIN:index.joscart.win} {
-	encode zstd gzip
-	reverse_proxy go-ui:8080
 }

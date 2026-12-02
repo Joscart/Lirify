@@ -13,7 +13,7 @@ VOLUME="${VOLUME:-lirify_hf_cache}"
 
 docker image inspect "$IMAGE" >/dev/null 2>&1 || {
   echo "image $IMAGE is missing; build it first:" >&2
-  echo "  docker compose -f docker-compose.yml -f docker-compose.local-indexer.yml build local-indexer" >&2
+  echo "  docker compose --profile indexer build local-indexer" >&2
   exit 1
 }
 
@@ -31,7 +31,6 @@ docker run -d --name "$NAME" \
   -e ADMIN_PORT=8080 \
   -e EMBEDDING_MODEL="${EMBEDDING_MODEL:-Qwen/Qwen3-Embedding-0.6B}" \
   -e EMBEDDING_DIM=1024 \
-  -e QDRANT_COLLECTION="${QDRANT_COLLECTION:-lirify_lyrics_qwen3}" \
   -e PUBLISH_ON_INDEX="${PUBLISH_ON_INDEX:-1}" \
   -e LOAD_ON_START="${LOAD_ON_START:-0}" \
   -e EMBEDDING_DEVICE="${EMBEDDING_DEVICE:-auto}" \
