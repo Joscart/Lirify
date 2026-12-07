@@ -1,10 +1,10 @@
-\documentclass[tikz,border=6pt]{standalone}
+\documentclass[tikz,border=8pt]{standalone}
 \usepackage[T1]{fontenc}
 \usepackage[utf8]{inputenc}
 \usepackage{newtxtext}
 \usepackage[varvw]{newtxmath}
 \usepackage{tikz}
-\usetikzlibrary{arrows.meta,positioning,fit,backgrounds}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,calc}
 
 \definecolor{upsnavy}{HTML}{0F294A}
 \definecolor{upsblue}{HTML}{1D4ED8}
@@ -15,34 +15,38 @@
 \begin{document}
 \begin{tikzpicture}[
   font=\sffamily\footnotesize,
-  box/.style={draw=#1, thick, rounded corners=4pt, fill=white, align=center, inner sep=5pt, minimum width=2.85cm, minimum height=0.95cm},
+  box/.style={draw=#1, thick, rounded corners=4pt, fill=white, align=center, inner sep=5pt, minimum height=1.0cm},
   arr/.style={-{Stealth[length=5pt]}, thick, color=upsslate}
 ]
 
 % Entrada
-\node[box=upsnavy] (input) {\textbf{Consulta de usuario $q$}\\{\scriptsize Texto o voz (Web Speech / Whisper)}};
+\node[box=upsnavy, text width=3.1cm] (input) {\textbf{Consulta de usuario $q$}\\{\scriptsize Texto o voz\\(Web Speech / Whisper)}};
 
-% Dos ramas de recuperacion
-\node[box=upsblue, above right=0.55cm and 1.2cm of input] (tfidf) {\textbf{Rama A: TF--IDF disperso}\\{\scriptsize $\mathrm{tf}_{t,d}\cdot\mathrm{idf}_t$, norma $L_2$, coseno}};
-\node[box=upsgold, below right=0.55cm and 1.2cm of input] (qwen) {\textbf{Rama B: Qwen3-0.6B (LLM)}\\{\scriptsize 2 tareas paralelas $\rightarrow$ Qdrant HNSW}};
+% Dos ramas de recuperación con separación vertical garantizada (anchor=south west / north west)
+\node[box=upsblue, text width=3.8cm, above right=0.28cm and 1.15cm of input.east, anchor=south west] (tfidf) {\textbf{Rama A: TF--IDF disperso}\\{\scriptsize $\mathrm{tf}_{t,d}\cdot\mathrm{idf}_t$, norma $L_2$, coseno}};
+\node[box=upsgold, text width=3.8cm, below right=0.28cm and 1.15cm of input.east, anchor=north west] (qwen) {\textbf{Rama B: Qwen3-0.6B (LLM)}\\{\scriptsize 2 instrucciones $\rightarrow$ Qdrant HNSW}};
 
-% Fusion y Ranking
-\node[box=upsnavy, right=4.9cm of input, minimum width=3.3cm] (fusion) {\textbf{Fusión ponderada $[0,1]$}\\{\scriptsize $0{,}85\cos + 0{,}10 J_{\text{título}} + 0{,}05 J_{\text{artista}}$}};
-
-% Salida Top 10 + 3 recomendaciones disjuntas
-\node[box=upsemerald, right=1.15cm of fusion, minimum width=3.2cm] (top10) {\textbf{Top 10 + 3 recomendaciones}\\{\scriptsize Fragmento + 3 pistas con $R_k \cap \mathcal{T}_{10} = \emptyset$}};
-
-% Fondos
+% Marco del motor dual
 \begin{scope}[on background layer]
-  \node[draw=upsslate!40, dashed, rounded corners=6pt, fill=upsblue!4, fit=(tfidf)(qwen), inner sep=8pt, label={[font=\bfseries\scriptsize,text=upsnavy]above:Motor dual seleccionable (\texttt{mode=tfidf|llm})}] {};
+  \node[draw=upsslate!45, dashed, rounded corners=6pt, fill=upsblue!4, fit=(tfidf)(qwen), inner sep=8pt, label={[font=\bfseries\scriptsize,text=upsnavy]above:Motor dual seleccionable (\texttt{mode=tfidf|llm})}] (dualbox) {};
 \end{scope}
 
-% Conexiones
-\draw[arr] (input.east) -- ++(0.45,0) |- (tfidf.west);
-\draw[arr] (input.east) -- ++(0.45,0) |- (qwen.west);
-\draw[arr] (tfidf.east) -- ++(0.45,0) |- (fusion.west);
-\draw[arr] (qwen.east) -- ++(0.45,0) |- (fusion.west);
-\draw[arr] (fusion) -- (top10);
+% Fusión y Ranking (alineado verticalmente con input y separado del borde derecho de dualbox)
+\node[box=upsnavy, text width=3.45cm, right=1.05cm of dualbox.east, anchor=west] (fusion) {\textbf{Puntaje ponderado}\\{\scriptsize $0{,}85\cos + 0{,}10 J_{\text{tít}} + 0{,}05 J_{\text{int}}$}};
+
+% Resultados y recomendaciones
+\node[box=upsemerald, text width=3.3cm, right=0.95cm of fusion.east, anchor=west] (top10) {\textbf{Hasta 10 resultados}\\{\scriptsize Fragmento coincidente y\\hasta 3 rec.\ ($R_k \cap \mathcal{T}_{10} = \emptyset$)}};
+
+% Coordenadas limpias para codos de flechas (exactamente en la línea horizontal de input/fusion)
+\coordinate (split) at ($(input.east)!0.48!(dualbox.west)$);
+\coordinate (merge) at ($(dualbox.east)!0.52!(fusion.west)$);
+
+% Conexiones estrictamente ortogonales
+\draw[arr] (input.east) -- (input.east -| split) |- (tfidf.west);
+\draw[arr] (input.east) -- (input.east -| split) |- (qwen.west);
+\draw[arr] (tfidf.east) -- (tfidf.east -| merge) |- (fusion.west);
+\draw[arr] (qwen.east) -- (qwen.east -| merge) |- (fusion.west);
+\draw[arr] (fusion.east) -- (top10.west);
 
 \end{tikzpicture}
 \end{document}
