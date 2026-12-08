@@ -165,7 +165,7 @@ CORPUS: list[dict[str, str]] = [
     {"video_id": "s33", "track": "Hotel California", "artist": "Eagles", "language": "en", "lyrics": "On a dark desert highway cool wind in my hair\nWelcome to the Hotel California\nSuch a lovely place"},
     {"video_id": "s34", "track": "Fix You", "artist": "Coldplay", "language": "en", "lyrics": "When you try your best but you do not succeed\nLights will guide you home and ignite your bones\nAnd I will try to fix you"},
     {"video_id": "s35", "track": "Gangnam Style", "artist": "PSY", "language": "ko", "lyrics": "Oppa Gangnam Style\n커피 한잔의 여유를 아는 품격 있는 여자\n밤이 오면 심장이 뜨거워지는 여자"},
-    {"video_id": "s36", "track": "Dynamite", "artist": "BTS", "language": "ko", "lyrics": "Cos I am in the stars tonight\nSo watch me bring the fire and set the night alight\nShining through the city with a little funk and soul"},
+    {"video_id": "s36", "track": "Dynamite", "artist": "BTS", "language": "en", "lyrics": "Cos I am in the stars tonight\nSo watch me bring the fire and set the night alight\nShining through the city with a little funk and soul"},
     {"video_id": "s37", "track": "La Vie En Rose", "artist": "Edith Piaf", "language": "fr", "lyrics": "Quand il me prend dans ses bras\nIl me parle tout bas je vois la vie en rose\nDes mots de tous les jours"},
     {"video_id": "s38", "track": "Alors On Danse", "artist": "Stromae", "language": "fr", "lyrics": "Qui dit etude dit travail\nQui dit argent dit depenses\nAlors on danse quand la vie devient difficile"},
     {"video_id": "s39", "track": "Garota de Ipanema", "artist": "Tom Jobim", "language": "pt", "lyrics": "Olha que coisa mais linda mais cheia de graca\nE ela menina que vem e que passa\nNum doce balanco a caminho do mar"},
