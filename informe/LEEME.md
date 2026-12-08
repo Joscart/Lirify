@@ -1,4 +1,6 @@
-# Informe del proyecto — UPSpotify
+# Informe de UPSpotify
+
+El informe presenta el diseño, la implementación y la evaluación del proyecto. El [PDF](informe.pdf) puede consultarse directamente. La [fuente LaTeX](informe.tex) usa la plantilla Springer LNCS y las [referencias BibTeX](referencias.bib).
 
 Formato oficial **Springer LNCS** (`llncs.cls` v2.25 y `splncs04.bst`, descargados directamente del *LaTeX2e Proceedings Template* oficial de Springer).
 
@@ -22,6 +24,8 @@ Formato oficial **Springer LNCS** (`llncs.cls` v2.25 y `splncs04.bst`, descargad
 | `figures/fig05-corpus-nube.tex` | Nube de términos del conjunto de verificación y métricas TF–IDF por categoría. |
 
 ## Compilación local
+
+Desde la raíz del repositorio, ejecuta estos comandos con una distribución de LaTeX que incluya `pdflatex` y `bibtex`.
 
 ```bash
 cd informe

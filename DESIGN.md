@@ -1,29 +1,24 @@
-# UPSpotify — Design Direction (`DESIGN.md`)
+# Diseño de UPSpotify
 
-- **Product:** UPSpotify (powered by the Lirify lyrics-first ML index).
-- **Audience:** Listeners, students and faculty exploring music by remembered lyrics, mood and cross-lingual semantic similarity.
-- **Dials:** `ENERGY 2 / RHYTHM 2 / MOTION 2`
+La interfaz prioriza la búsqueda por letra, la lectura de resultados y el acceso a los controles del reproductor.
 
-## Palette — *Salesian Night & Vinyl Gold*
+## Paleta
 
-### Dark Mode (default)
-- **Surfaces:** Deep Salesian midnight navy (`#0b1220` → `#111b2e` → `#18253d`).
-- **Text:** `#f4f7fb` (primary), `#b7c4d9` (secondary), `#8596b3` (muted).
-- **Primary Accent:** Salesian Gold (`#f5b841`, hover `#ffd06b`, contrast `#1b1407`). Reserved for primary play CTAs, match scores, active focus and waveform progress.
-- **Secondary Accent:** Cobalt Blue (`#5b9cf6`) for semantic ML indicators and secondary links.
+| Uso | Tema oscuro | Tema claro |
+| --- | --- | --- |
+| Superficies | `#0b1220`, `#111b2e`, `#18253d` | `#f7f4ec`, `#fffdf7`, `#ede8dc` |
+| Texto principal y secundario | `#f4f7fb`, `#b7c4d9` | `#0e223d`, `#2f4563` |
+| Acento principal | `#f5b841` | `#004b8d` |
+| Acento secundario | `#5b9cf6` | `#b87900` |
 
-### Light Mode (*Warm Paper & UPS Cobalt*)
-- **Surfaces:** Warm ivory paper (`#f7f4ec` → `#fffdf7` → `#ede8dc`).
-- **Text:** Deep ink navy (`#0e223d` primary, `#2f4563` secondary).
-- **Primary Accent:** UPS Cobalt (`#004b8d`, hover `#00396d`, contrast `#ffffff`).
-- **Secondary Accent:** Warm Gold (`#b87900`).
+El acento principal identifica la acción de reproducción y los controles activos. El color secundario distingue los enlaces y los indicadores de búsqueda en el tema oscuro.
 
-## Typography
-- **Display:** `Outfit` — crisp geometric headlines with studio presence.
-- **UI & Lyrics:** `DM Sans` — high legibility across Spanish, English and multilingual lyrics.
-- **Mono:** `IBM Plex Mono` — strictly for durations, percentages (`84.6 %`), language codes (`ES`/`EN`) and ML engine telemetry.
+## Tipografía
 
-## Layout & Motion Rules
-- One focal point per screen; consistent `PageHeader`, `EmptyState`, `ErrorState` and `Skeleton` across every route.
-- Motion has UX purpose: staggered result entrance (`35ms`), smooth recommendation expansion, animated ML similarity breakdown bars, reactive mic ring **only while recording**, and subtle cover zoom (`scale(1.03)`). All motion honors `prefers-reduced-motion: reduce`.
-- Maximum 2 `backdrop-filter` surfaces (Theater overlay and floating MiniPlayer) to keep mobile scrolling crisp.
+- **Outfit** para títulos.
+- **DM Sans** para la interfaz y las letras.
+- **IBM Plex Mono** para duraciones, porcentajes y códigos de idioma.
+
+## Interacción
+
+Usa los mismos componentes para encabezados, estados vacíos, errores y cargas. Las animaciones acompañan cambios de estado, como la expansión de recomendaciones o la grabación de una consulta. Respeta `prefers-reduced-motion`. Reserva el desenfoque de fondo para el modo teatro y el minirreproductor.
