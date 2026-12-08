@@ -17,6 +17,13 @@ tfplan
 terraform.tfvars
 crash.log
 
+# --- LaTeX build artifacts (docs/report) -----------------------------------
+docs/report/*.aux
+docs/report/*.bbl
+docs/report/*.blg
+docs/report/*.out
+docs/report/*.toc
+
 # --- local env -------------------------------------------------------------
 .env
 .env.local
