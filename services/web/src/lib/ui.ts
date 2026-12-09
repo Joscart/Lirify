@@ -72,11 +72,7 @@ function setImage(
   img.dataset.src = primary;
   img.src = primary;
 }
-
-// ---------------------------------------------------------------------------
 // Toasts
-// ---------------------------------------------------------------------------
-
 function addToast(message: string, variant: "info" | "error" = "info"): void {
   const host = $("toasts");
   if (!host) return;
@@ -92,11 +88,7 @@ function addToast(message: string, variant: "info" | "error" = "info"): void {
     window.setTimeout(() => el.remove(), 220);
   }, 3800);
 }
-
-// ---------------------------------------------------------------------------
 // Player chrome
-// ---------------------------------------------------------------------------
-
 function renderPlayerMeta(): void {
   const track = player.state.current;
   const title = $("pb-title");
@@ -308,11 +300,7 @@ function renderAllChrome(): void {
   theater.render();
   renderQueue();
 }
-
-// ---------------------------------------------------------------------------
 // Accent
-// ---------------------------------------------------------------------------
-
 function fillSidebar(data: Bootstrap): void {
   const list = $("sidebar-playlists");
   if (list) {
@@ -344,11 +332,7 @@ function fillSidebar(data: Bootstrap): void {
     `${data.library.songs} songs in the catalogue`,
   );
 }
-
-// ---------------------------------------------------------------------------
 // Router
-// ---------------------------------------------------------------------------
-
 function navKey(): string {
   const route = parseRoute();
   if (route.name === "home") return "home";
@@ -395,11 +379,7 @@ function setHistoryNav(): void {
   if (back) back.onclick = () => history.back();
   if (forward) forward.onclick = () => history.forward();
 }
-
-// ---------------------------------------------------------------------------
 // Search / suggestions
-// ---------------------------------------------------------------------------
-
 function hideSuggestions(): void {
   suggestToken++;
   const host = $("search-suggest");
@@ -553,11 +533,7 @@ function bindSearch(): void {
     }
   }
 }
-
-// ---------------------------------------------------------------------------
 // Panels
-// ---------------------------------------------------------------------------
-
 type SideTab = "queue" | "lyrics";
 
 function collapseSidePanel(): void {
@@ -676,11 +652,7 @@ function setMini(enabled: boolean): void {
 function toggleMini(): void {
   setMini(document.body.dataset.mini !== "on");
 }
-
-// ---------------------------------------------------------------------------
 // Queue
-// ---------------------------------------------------------------------------
-
 function queueRow(
   track: Track,
   options: { current?: boolean; orderPosition?: number; related?: boolean } = {},
@@ -727,7 +699,7 @@ function renderQueue(): void {
     ? upcoming
         .map(({ track, orderPosition }) => queueRow(track, { orderPosition }))
         .join("")
-    : `<div class="queue-label" style="letter-spacing:0;text-transform:none;color:var(--text-4)">The queue is empty — Automix will refill it when this track ends.</div>`;
+    : `<div class="queue-label" style="letter-spacing:0;text-transform:none;color:var(--text-4)">The queue is empty. Automix will refill it when this track ends.</div>`;
   const played = player.history(8);
   history.innerHTML = played.map((track) => queueRow(track)).join("");
   if (historyLabel) historyLabel.hidden = !played.length;
@@ -837,11 +809,7 @@ function bindQueue(): void {
     if (target.closest("[data-queue-toggle]")) player.toggle();
   });
 }
-
-// ---------------------------------------------------------------------------
 // Context menu
-// ---------------------------------------------------------------------------
-
 interface ContextItem {
   label: string;
   icon: string;
@@ -995,11 +963,7 @@ function bindContext(): void {
     $("topbar")?.classList.toggle("is-stuck", ($("view-scroll")?.scrollTop || 0) > 8);
   }, { passive: true });
 }
-
-// ---------------------------------------------------------------------------
 // Player binding
-// ---------------------------------------------------------------------------
-
 function bindPlayer(): void {
   $("btn-play")?.addEventListener("click", () => player.toggle());
   $("btn-prev")?.addEventListener("click", () => player.prev());
@@ -1348,11 +1312,7 @@ function bindPanels(): void {
 function closeMobileMenu(): void {
   setMobileMenu(false);
 }
-
-// ---------------------------------------------------------------------------
 // Keyboard
-// ---------------------------------------------------------------------------
-
 function isTypingTarget(target: EventTarget | null): boolean {
   const element = target as HTMLElement | null;
   if (!element) return false;
@@ -1438,11 +1398,7 @@ function bindKeyboard(): void {
     }
   });
 }
-
-// ---------------------------------------------------------------------------
 // Bus wiring
-// ---------------------------------------------------------------------------
-
 function bindBus(): void {
   on("toast", (message: string) => addToast(message));
   on("error", (message: string) => addToast(message, "error"));
@@ -1498,11 +1454,7 @@ function bindBus(): void {
     });
   });
 }
-
-// ---------------------------------------------------------------------------
 // Boot
-// ---------------------------------------------------------------------------
-
 function bindTheme(): void {
   const root = document.documentElement;
   const button = $("theme-toggle");

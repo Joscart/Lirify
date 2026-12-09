@@ -53,12 +53,7 @@ LANGUAGE_NAMES = {
     "th": "ไทย",
     "unknown": "Unknown",
 }
-
-
-# ---------------------------------------------------------------------------
 # Tiny helpers
-# ---------------------------------------------------------------------------
-
 def slugify(text: str) -> str:
     value = re.sub(r"[^a-z0-9]+", "-", (text or "").lower()).strip("-")
     return value or "unknown"
@@ -72,12 +67,7 @@ def thumb(video_id: str, size: str = "hq") -> str:
 
 def language_name(code: str) -> str:
     return LANGUAGE_NAMES.get((code or "").lower(), (code or "?").upper())
-
-
-# ---------------------------------------------------------------------------
 # Lyrics: LRC / enhanced LRC -> timed lines (and word timings when present)
-# ---------------------------------------------------------------------------
-
 _TIME_TAG = re.compile(r"\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]")
 _META_TAG = re.compile(r"^\[(ar|ti|al|by|offset|length|re|ve|au):(.*)\]$", re.I)
 _WORD_TAG = re.compile(r"<(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?>")
@@ -265,12 +255,7 @@ def estimated_duration(song: Dict[str, Any]) -> Tuple[float, bool]:
     if parsed.get("duration"):
         return round(float(parsed["duration"]), 2), True
     return 0.0, True
-
-
-# ---------------------------------------------------------------------------
 # Track / artist / playlist shaping
-# ---------------------------------------------------------------------------
-
 def _song_list(state: Dict[str, Any]) -> List[Dict[str, Any]]:
     return list(state.get("songs") or [])
 

@@ -53,10 +53,7 @@ class Pipeline:
         # Publish every N newly committed songs instead of waiting for the whole
         # playlist. 0 keeps the old all-at-once behaviour.
         self.publish_batch = max(0, int(os.environ.get("PUBLISH_BATCH_SIZE", "200")))
-
-    # ------------------------------------------------------------------
     # Ciclo de vida
-    # ------------------------------------------------------------------
     async def arrancar(self) -> None:
         if _bandera("LOAD_ON_START", "1"):
             try:
@@ -69,10 +66,7 @@ class Pipeline:
         for tarea in list(self.tareas):
             tarea.cancel()
         self.tareas.clear()
-
-    # ------------------------------------------------------------------
     # Indexación
-    # ------------------------------------------------------------------
     async def encolar(
         self, url: str, limite: int | None = None, source: str = "local-ui"
     ) -> dict[str, Any]:
@@ -251,10 +245,7 @@ class Pipeline:
         if "yt-dlp" in texto:
             return "network_error"
         return "index_failed"
-
-    # ------------------------------------------------------------------
     # Publicación
-    # ------------------------------------------------------------------
     def publicar(
         self, lote: int = 64, solo: list[dict[str, Any]] | None = None
     ) -> dict[str, Any]:
@@ -327,10 +318,7 @@ class Pipeline:
         with self._lock:
             self.indexer.limpiar()
         return self.cargar_desde_atlas()
-
-    # ------------------------------------------------------------------
     # Lecturas
-    # ------------------------------------------------------------------
     def estadisticas(self) -> dict[str, Any]:
         with self._lock:
             stats = self.indexer.estadisticas()

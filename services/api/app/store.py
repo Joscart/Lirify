@@ -61,11 +61,7 @@ COLLECTIONS = {
     "rate": "bot_rate_limits",
     "idempotency": "bot_idempotency",
 }
-
-# ---------------------------------------------------------------------------
 # Validation / indexes. Mirrors docs/MONGODB_SCHEMA.md (Mongoose definitions).
-# ---------------------------------------------------------------------------
-
 _VALIDATORS: Dict[str, Dict[str, Any]] = {
     COLLECTIONS["songs"]: {
         "bsonType": "object",
@@ -260,13 +256,7 @@ class Store:
 
     def ping(self) -> bool:
         raise NotImplementedError
-
-
-# ---------------------------------------------------------------------------
 # MongoDB Atlas
-# ---------------------------------------------------------------------------
-
-
 def _song_from_doc(doc: Dict[str, Any]) -> Dict[str, Any]:
     """Atlas document -> the song shape the API keeps in STATE."""
     return {
@@ -767,13 +757,7 @@ class MongoStore(Store):
             )
         except Exception:
             pass
-
-
-# ---------------------------------------------------------------------------
 # In-memory fallback for `docker compose up` without Atlas
-# ---------------------------------------------------------------------------
-
-
 class MemoryStore(Store):
     backend = "memory"
     init_error = ""
@@ -974,12 +958,7 @@ class MemoryStore(Store):
         _forbid_write("remember_idempotent_job")
         if key:
             self._idem[key] = job_id
-
-
-# ---------------------------------------------------------------------------
 # Factory
-# ---------------------------------------------------------------------------
-
 _STORE: Optional[Store] = None
 
 
