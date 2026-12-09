@@ -4,7 +4,23 @@ UPSpotify es una aplicación web para encontrar canciones a partir de fragmentos
 
 [Probar la demo](https://upspotify-grupo935.joscart.win) · [Leer el informe del proyecto (PDF)](informe/informe.pdf)
 
-![Búsqueda por letra y recomendaciones en UPSpotify](docs/screenshots/search-tfidf.png)
+## Capturas de pantalla
+
+### Modo claro
+
+| Búsqueda principal | Resultados y recomendaciones |
+| :---: | :---: |
+| ![Búsqueda principal en modo claro](docs/screenshots/home-light.png) | ![Resultados y recomendaciones en modo claro](docs/screenshots/search-light.png) |
+| **Descubrir** | **Biblioteca y letra sincronizada** |
+| ![Vista Descubrir en modo claro](docs/screenshots/discover-light.png) | ![Biblioteca y letra sincronizada en modo claro](docs/screenshots/library-light.png) |
+
+### Modo oscuro
+
+| Búsqueda principal | Resultados y recomendaciones |
+| :---: | :---: |
+| ![Búsqueda principal en modo oscuro](docs/screenshots/home-dark.png) | ![Resultados y recomendaciones en modo oscuro](docs/screenshots/search-dark.png) |
+| **Descubrir** | **Biblioteca y letra sincronizada** |
+| ![Vista Descubrir en modo oscuro](docs/screenshots/discover-dark.png) | ![Biblioteca y letra sincronizada en modo oscuro](docs/screenshots/library-dark.png) |
 
 ## Inicio rápido
 
