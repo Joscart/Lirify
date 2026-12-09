@@ -88,15 +88,14 @@ Universidad Politécnica Salesiana, Ecuador\\
 Cuando una persona recuerda parte de una letra, buscar por título o intérprete puede resultar insuficiente.
 Para resolver este problema, se desarrolló UPSpotify.
 La aplicación recibe una consulta de texto, voz o fragmento de audio, muestra hasta diez canciones con un fragmento de letra y sugiere hasta tres pistas distintas de las que aparecen en los resultados principales.
-El catálogo se construyó a partir de listas públicas de YouTube y proveedores de letras, y alcanzó 7\,651 canciones al cierre de las pruebas.
+El catálogo se construyó a partir de listas públicas de YouTube y proveedores de letras, alcanzando 7\,651 canciones al cierre de noviembre de 2026 y 7\,659 en el despliegue verificado en diciembre.
 La codificación de las letras se ejecuta en una estación local con GPU, mientras la aplicación y la API se alojan en un servidor en la nube.
 La búsqueda permite elegir entre TF--IDF, que compara términos por similitud coseno, y Qwen3-Embedding-0.6B, que compara representaciones densas.
 
 Para verificar TF--IDF, el equipo preparó un conjunto de 40 fragmentos y 35 consultas.
-El motor situó en primera posición la pista esperada en las 30 consultas literales o de título e intérprete, y en una de las cinco paráfrasis.
-En siete consultas sobre el catálogo de producción, la combinación de dos instrucciones de Qwen3 elevó el rango recíproco medio de 0,29 a 0,79 frente a la variante sin instrucciones.
-Los resultados verifican la recuperación léxica en casos con coincidencias y muestran el efecto de las instrucciones en los ejemplos semánticos.
-La comparación directa entre motores requiere aplicar ambos al mismo conjunto anotado.
+El motor situó en primera posición la pista esperada en las 30 consultas literales o de título e intérprete, y en una de las cinco consultas de paráfrasis o en otro idioma.
+En siete consultas exploratorias sobre el catálogo de producción para ajustar las instrucciones de Qwen3, la combinación de dos instrucciones elevó los aciertos en primera posición de 1/7 a 5/7, mientras que la instrucción de orden ubicó las siete pistas entre las diez primeras.
+Los resultados verifican la recuperación léxica ante coincidencias literales y muestran el impacto de las instrucciones en la búsqueda semántica.
 
 \keywords{recuperación de información \and TF--IDF \and similitud coseno \and búsqueda semántica \and letras de canciones \and reconocimiento de voz.}
 \end{abstract}
@@ -125,7 +124,7 @@ El proyecto integra recuperación por términos y por significado en un mismo ca
 
 El sistema evolucionó de forma incremental a partir de las restricciones observadas en producción. La primera versión ejecutaba la indexación y los servicios REST y gRPC dentro de Cloud Run, pero el consumo de memoria y la ausencia de GPU hicieron inviable codificar letras en línea. Por ello se unificaron REST y gRPC en un solo proceso y se trasladó la ingesta y codificación neuronal a una estación local con GPU.
 
-En la arquitectura resultante (Fig.~\ref{fig:arquitectura}), la estación local procesa listas públicas y publica nuevas revisiones en MongoDB Atlas y Qdrant Cloud. En Cloud Run, la API lee letras y metadatos de Atlas, consulta vectores en Qdrant y delega la codificación de consultas y la transcripción de audio en Cloudflare Workers AI. Cada vez que se incrementa el contador de revisión en la base de datos, la API recarga el catálogo en memoria. La aplicación desplegada se publicó en \url{https://upspotify-grupo935.joscart.win}.\footnote{El repositorio conserva el nombre interno \emph{Lirify} en los identificadores de servicios, colecciones y contratos. UPSpotify es el nombre de la aplicación.}
+En la arquitectura resultante (Fig.~\ref{fig:arquitectura}), la estación local (organizada alrededor de \texttt{core.py} con módulos separados para procesamiento lingüístico, caché de vectores y publicación) procesa listas públicas y publica nuevas revisiones en MongoDB Atlas y Qdrant Cloud. En Cloud Run, la API lee letras y metadatos de Atlas, consulta vectores en Qdrant y delega la codificación de consultas y la transcripción de audio en Cloudflare Workers AI; la réplica en la nube es de solo lectura para búsqueda y recomendaciones, con la única excepción acotada de la importación individual de pistas (\texttt{POST /api/player/import}). Cada vez que se incrementa el contador de revisión en la base de datos, la API recarga el catálogo en memoria. La aplicación desplegada se publicó en \url{https://upspotify-grupo935.joscart.win}.\footnote{El repositorio conserva el nombre interno \emph{Lirify} en los identificadores de servicios, colecciones y contratos. UPSpotify es el nombre de la aplicación.}
 
 \begin{figure}[tb]
 \centering
@@ -136,7 +135,7 @@ En la arquitectura resultante (Fig.~\ref{fig:arquitectura}), la estación local 
 
 \subsection{Construcción del catálogo}\label{sec:catalogo}
 
-El indexador extrae los identificadores de las listas públicas de YouTube y consulta nueve proveedores de letras en un orden fijo. Después de normalizar cada respuesta, conserva la primera letra no vacía. Las pistas sin letra quedan fuera del catálogo de indexación por listas. La normalización y la reducción de términos con Snowball alimentan el índice local.\footnote{M. F. Porter, \emph{Snowball: A language for stemming algorithms}, 2001. \url{https://snowballstem.org/texts/introduction.html}.} Para Qwen3 se codifica el texto de la letra truncado a 6\,000 caracteres, y la API construye su índice TF--IDF con su propio tokenizador y normalización de acentos.
+El indexador extrae los identificadores de las listas públicas de YouTube y consulta nueve rutas de proveedores de letras en un orden fijo (incluidas dos rutas de LRCLIB; el catálogo conserva también pistas de un proveedor previo retirado del código actual). Después de normalizar cada respuesta, conserva la primera letra no vacía. Las pistas sin letra quedan fuera del catálogo de indexación por listas. La normalización y la reducción de términos con Snowball alimentan el índice local.\footnote{M. F. Porter, \emph{Snowball: A language for stemming algorithms}, 2001. \url{https://snowballstem.org/texts/introduction.html}.} Para Qwen3 se codifica el texto de la letra truncado a 6\,000 caracteres con un límite máximo de 1\,024 \emph{tokens}, y la API construye su índice TF--IDF con su propio tokenizador y normalización de acentos.
 
 La codificación se procesa en bloques. Si la GPU agota su memoria, el indexador reduce el lote a la mitad y vuelve a intentarlo. Los vectores ya calculados se conservan en una caché SQLite para evitar repetir trabajo. La publicación puede dividir una lista extensa en lotes de hasta 200 pistas (Fig.~\ref{fig:pipeline}).
 
@@ -156,7 +155,7 @@ w_{t,d} = \big(1 + \log_{10} f_{t,d}\big) \cdot \left(\log_{10}\frac{N+1}{\mathr
 \end{equation}
 
 En el modo semántico, Qwen3 codifica la misma consulta con dos instrucciones.\footnote{Las instrucciones predeterminadas son «Retrieve the song that contains this lyric fragment» y «Given a web search query, retrieve relevant passages that answer the query; order the results by relevance». El servicio las antepone a la consulta mediante los campos \texttt{Instruct} y \texttt{Query}.}
-El servicio recupera candidatos en Qdrant para cada representación y conserva el mayor puntaje de cada canción. En ambos modos se combina la similitud de la letra con las coincidencias de título e intérprete:
+El servicio recupera candidatos en Qdrant para cada representación y conserva el mayor puntaje de cada canción; si falla la generación de vectores en la nube, recurre automáticamente a TF--IDF. En ambos modos se combina la similitud de la letra con las coincidencias de título e intérprete:
 \begin{align}
 \mathrm{score}(q,s) &= 0{,}85\,\cos\big(E_m(q),E_m(s)\big) \nonumber\\
  &\quad + 0{,}10\,J\big(T(q),T(\text{título}_s)\big) + 0{,}05\,J\big(T(q),T(\text{intérprete}_s)\big).
@@ -222,11 +221,12 @@ En las recomendaciones, la canción semilla ocupa el lugar de la consulta: se co
 \Require consulta $q$, modo $m \in \{\text{tfidf}, \text{llm}\}$
 \Ensure lista de hasta 10 resultados con fragmento y hasta 3 recomendaciones disjuntas
 \State $C \gets \textsc{buscar}(q, \text{límite}=60, \text{modo}=m)$ \Comment{Ecuación~\eqref{eq:scoring}}
-\State $R \gets [\,c\in C \mid c.\text{puntaje}>0\,][0{:}10]$;\quad $I_{\text{top}} \gets \{\,r.\text{video\_id} \mid r \in R\,\}$
+\State $R \gets [\,c\in C \mid c.\text{puntaje}>0\,][0{:}10]$ \Comment{respaldo: $C[0{:}10]$ si está vacío}
+\State $I_{\text{top}} \gets \{\,r.\text{video\_id} \mid r \in R\,\}$
 \For{\textbf{cada} canción $r \in R$}
   \State $r.\text{fragmento} \gets \textsc{mejor\_línea}(r.\text{letra}, q)$ \Comment{respaldo: primeras líneas}
-  \State $V \gets \textsc{recomendar}(r.\text{video\_id}, \text{límite}=60, \text{modo}=m)$
-  \State $r.\text{recomendaciones} \gets \textsc{seleccionar}(V, I_{\text{top}}, r, 3)$ \Comment{sin duplicados ni puntajes nulos}
+  \State $V \gets \textsc{recomendar}(r.\text{video\_id}, \text{límite}=50, \text{modo}=m)$
+  \State $r.\text{recomendaciones} \gets \textsc{seleccionar}(V, I_{\text{top}}, r, 3)$ \Comment{sin duplicados ni ítems de $I_{\text{top}}$}
 \EndFor
 \State \Return $R$
 \end{algorithmic}
@@ -261,50 +261,59 @@ Procesamiento lingüístico & Snowball (\texttt{nltk}), detección con \emph{lin
 
 \subsection{Conjuntos de datos}\label{sec:corpus}
 
-El catálogo de producción alcanzó 7\,651 canciones en las pruebas de noviembre de 2026. La lista \emph{cianuro} aportó 4\,084 letras de 4\,625 pistas procesadas (88,3\,\%). Para verificar TF--IDF sin acceder al catálogo de producción, el equipo construyó un segundo conjunto con 40 fragmentos, de 108 caracteres en promedio, y 35 consultas anotadas. El corpus de verificación y las consultas están incluidos en \texttt{scripts/eval\_retrieval.py}.
+El catálogo de producción alcanzó 7\,651 canciones en las pruebas de noviembre de 2026 (7\,659 pistas verificadas en el despliegue el 9 de diciembre de 2026, revisión 55). Durante la ingesta local de noviembre, la lista \emph{cianuro} publicó 4\,084 canciones nuevas a partir de 4\,625 pistas procesadas (88,3\,\%); el resto correspondió a pistas sin letra disponible o duplicadas. Para verificar TF--IDF sin depender del catálogo vivo, el equipo construyó un conjunto propio de verificación con 40 fragmentos multilingües, de 108 caracteres en promedio, y 35 consultas anotadas (Fig.~\ref{fig:nube}). El conjunto de verificación y las consultas están incluidos en \texttt{scripts/eval\_retrieval.py}.
+
+\begin{figure}[tb]
+\centering
+\includegraphics[width=\textwidth]{fig05-corpus-nube.pdf}
+\caption{(a) Nube de términos frecuentes del conjunto de verificación de 40 fragmentos. (b) Porcentaje de aciertos en primera posición de TF--IDF por categoría.}
+\label{fig:nube}
+\end{figure}
 
 \subsection{Verificación del motor TF--IDF}\label{sec:tfidf_eval}
 
-Las 35 consultas se repartieron entre 20 fragmentos literales o parciales, 10 búsquedas por título o intérprete y 5 paráfrasis. Las primeras dos categorías se construyeron a partir de las letras o los metadatos del corpus. Siguiendo la evaluación de listas ordenadas \cite{manning2008ir}, se calcularon Hit@$k$ (proporción de consultas con un acierto entre las primeras $k$ posiciones), MRR (media del inverso de la posición del primer acierto, con cero si falta en el corte) y NDCG (ganancia descontada según la posición, normalizada por el orden ideal).
+Las 35 consultas se repartieron entre 20 fragmentos literales o parciales, 10 búsquedas por título o intérprete y 5 consultas de paráfrasis o en otro idioma. Las primeras dos categorías se construyeron a partir de las letras o los metadatos del conjunto de verificación. En cada consulta se comprobó si la canción esperada aparecía en el primer puesto y dentro de las diez primeras posiciones (Tabla~\ref{tab:tfidf_eval}).
 
-El motor situó la pista esperada en primera posición en los 30 casos con coincidencias de letra o de metadatos. Este resultado verifica que el índice y el ordenamiento recuperan los casos construidos para dicha comprobación. En las cinco paráfrasis, una llegó al primer puesto y las otras quedaron fuera de los diez primeros resultados (MRR@10 de 0,20). Este patrón motivó estudiar las consultas semánticas. El verificador tampoco encontró solapamiento con los resultados principales al revisar las recomendaciones de 135 pares de consulta y resultado.
+El motor situó la pista esperada en primera posición en los 30 casos con coincidencias literales de letra o de metadatos (100\,\%). Este resultado verifica que el índice invertido y el ordenamiento coseno recuperan correctamente los casos construidos para dicha comprobación. En las cinco consultas de paráfrasis o en otro idioma, solo una llegó al primer puesto (porque comparte el término literal \emph{costa} con la letra), mientras que las otras cuatro ---formuladas en español hacia canciones en inglés o portugués--- quedaron fuera de los diez primeros resultados. Esta limitación esperada de un modelo léxico puro motiva el uso complementario de \emph{embeddings} semánticos. Asimismo, la entrega de recomendaciones sin repetir resultados principales está garantizada por el filtrado explícito de \texttt{course\_search.py} y comprobada mediante las pruebas unitarias del servicio y la verificación en vivo.
 
 \begin{table}[t]
 \caption{Verificación de TF--IDF sobre 40 fragmentos y 35 consultas.}
 \label{tab:tfidf_eval}
 \centering\small
-\begin{tabular}{@{}lrrrr@{}}
+\begin{tabular}{@{}lrrr@{}}
 \toprule
-Categoría ($n$) & Hit@1 & Hit@10 & MRR@10 & NDCG@10 \\
+Categoría ($n$) & Aciertos puesto 1 & Aciertos top 10 & \% puesto 1 \\
 \midrule
-Literal o parcial (20) & 1,00 & 1,00 & 1,00 & 1,00 \\
-Título o intérprete (10) & 1,00 & 1,00 & 1,00 & 1,00 \\
-Paráfrasis (5) & 0,20 & 0,20 & 0,20 & 0,12 \\
+Literal o parcial (20) & 20/20 & 20/20 & 100\,\% \\
+Título o intérprete (10) & 10/10 & 10/10 & 100\,\% \\
+Paráfrasis u otro idioma (5) & 1/5 & 1/5 & 20\,\% \\
 \midrule
-Global (35) & 0,89 & 0,89 & 0,89 & 0,87 \\
+Global (35) & 31/35 & 31/35 & 88,6\,\% \\
 \bottomrule
 \end{tabular}
 \end{table}
 
 \subsection{Rendimiento de la indexación}
 
-En la prueba de codificación en frío, una RTX 2050 procesó 1\,259 letras en 213,4 segundos (5,90 letras/s), con un pico de 1,67\,GiB de memoria de GPU. El recorrido completo de ingesta y publicación procesó 4\,943 pistas en 361,6 minutos, repartidas en 27 lotes (0,23 pistas/s; Fig.~\ref{fig:resultados}a). La diferencia orienta la siguiente medición hacia las etapas de obtención de letras y publicación. Para identificar el cuello de botella se requieren tiempos por etapa.
+En los registros locales de noviembre de 2026, durante la prueba de codificación en frío, una RTX 2050 procesó 1\,259 letras en 213,4 segundos (5,90 letras/s), con un pico de 1,67\,GiB de memoria de GPU. En el recorrido sostenido de ingesta y publicación se publicaron 4\,943 canciones en 361,6 minutos, repartidas en 27 lotes (tasa global de 0,23 canciones/s; Fig.~\ref{fig:resultados}a). La diferencia orienta la siguiente medición hacia las etapas de obtención de letras y publicación; para aislar el cuello de botella exacto se requieren tiempos instrumentados por etapa.
 
-\subsection{Evaluación semántica con Qwen3}\label{sec:qwen_eval}
+\subsection{Ajuste de instrucciones en Qwen3 y prueba en el despliegue}\label{sec:qwen_eval}
 
-El equipo seleccionó siete consultas de ejemplo y asignó una canción objetivo a cada una. La Tabla~\ref{tab:prompts} conserva los rangos observados en las pruebas de noviembre de 2026 sobre el catálogo de producción. Q2 se formuló en inglés sobre una pista bilingüe (español e inglés).
+Para explorar el efecto de las instrucciones de consulta en Qwen3, el equipo seleccionó siete consultas de ejemplo (versos y títulos) con una canción objetivo por cada una. La Tabla~\ref{tab:prompts} conserva las posiciones observadas en las pruebas de noviembre de 2026 sobre el catálogo de producción; Q2 se formuló en inglés sobre una pista bilingüe (español e inglés). Dado que estas siete consultas sirvieron como muestra exploratoria para elegir las instrucciones del modelo, constituyen una guía de diseño y no una evaluación independiente frente a TF--IDF.
 
-Frente a la variante sin instrucciones, la fusión elevó el MRR de 0,29 a 0,79. La instrucción de orden situó las siete pistas objetivo entre las diez primeras, mientras que la fusión situó seis. En Q7, por ejemplo, la pista pasó del puesto 4 con la instrucción de orden al 16 con la fusión. Una comparación directa entre ambos motores requiere evaluar TF--IDF sobre la misma instantánea del catálogo. De manera complementaria, se verificó en la interfaz desplegada la consulta de extremo a extremo \emph{Vivo por amarte}, comprobando la entrega de diez resultados con tres recomendaciones disjuntas por pista, la conmutación entre TF--IDF y Qwen3, el dictado por voz y la carga de clips de audio.
+Frente a la variante sin instrucciones, la fusión de dos instrucciones elevó los aciertos en primera posición de 1/7 a 5/7 y redujo el rango medio de 11,71 a 3,29. La instrucción de orden ubicó las siete pistas objetivo dentro de las diez primeras posiciones (7/7, rango medio 2,00), mientras que la fusión ubicó seis (6/7), pasando Q7 del puesto 4 al 16.
+
+De manera complementaria, el 9 de diciembre de 2026 se verificó en el despliegue público (\url{https://upspotify-grupo935.joscart.win}, 7\,659 canciones, revisión 55) la consulta de extremo a extremo \emph{Vivo por amarte}. Tanto en modo TF--IDF (encabezado por \emph{Amarte Duele}, \emph{Las 30 Pegaditas} y \emph{Amándote}) como en modo Qwen3 (encabezado por \emph{Milagros}, \emph{Adoro} y \emph{Me Gusta Vivir De Noche}), el sistema devolvió diez resultados con su fragmento de letra y exactamente tres recomendaciones por pista sin ningún solapamiento con la lista principal. Las funciones de dictado en navegador (Web Speech API) y carga de audio (Whisper en Cloudflare Workers AI) están integradas en la interfaz y verificadas mediante pruebas automatizadas con entradas simuladas, quedando pendiente su evaluación cuantitativa sobre grabaciones cantadas reales.
 
 \begin{figure}[tb]
 \centering
 \includegraphics[width=\textwidth]{fig04-experimentos-resultados.pdf}
-\caption{(a) Tasa de publicación para un subconjunto de lotes. (b) Rangos de Qwen3 para las siete consultas de la evaluación semántica.}
+\caption{(a) Tasa de publicación para una muestra de 8 lotes. (b) Posiciones de Qwen3 para las siete consultas exploratorias de ajuste de instrucciones.}
 \label{fig:resultados}
 \end{figure}
 
 \begin{table}[t]
-\caption{Posición de la pista objetivo en las siete consultas sobre el catálogo de producción (Qwen3).}
+\caption{Posición de la pista esperada en siete consultas exploratorias de ajuste de instrucciones (Qwen3).}
 \label{tab:prompts}
 \centering
 \scriptsize
@@ -322,23 +331,22 @@ Q6: La ingrata $\rightarrow$ \emph{La ingrata} & 1 & 1 & 1 & 1 \\
 Q7: No me digas que me quieres $\rightarrow$ \emph{La ingrata} & 22 & 46 & 4 & 16 \\
 \midrule
 Rango medio & 11,71 & 7,57 & 2,00 & 3,29 \\
-Hit@1 & 0,14 & 0,71 & 0,57 & 0,71 \\
-Hit@10 & 0,71 & 0,86 & 1,00 & 0,86 \\
-MRR & 0,29 & 0,79 & 0,70 & 0,79 \\
+En puesto 1 (de 7) & 1/7 & 5/7 & 4/7 & 5/7 \\
+En top 10 (de 7) & 5/7 & 6/7 & 7/7 & 6/7 \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
 \section{Conclusiones y Prospectivas}\label{sec:conclusiones}
 
-UPSpotify demuestra la viabilidad de integrar en una misma aplicación web desplegada un catálogo propio de 7\,651 canciones, recuperación léxica mediante TF--IDF con similitud coseno, búsqueda semántica con Qwen3-Embedding-0.6B, recomendaciones disjuntas y entrada por voz o audio. En el conjunto reproducible, TF--IDF recuperó en primera posición los 30 casos con coincidencias literales o de metadatos, pero solo una de las cinco paráfrasis ($\mathrm{MRR@10}=0{,}20$). En el catálogo de producción, la combinación de dos instrucciones de consulta en Qwen3 elevó el MRR de 0,29 a 0,79 respecto de la consulta sin instrucciones, mientras que la instrucción de orden alcanzó el mayor Hit@10 (1,00 frente a 0,86).
+UPSpotify demuestra la viabilidad de integrar en una misma aplicación web desplegada un catálogo propio multilingüe (7\,651 canciones en noviembre de 2026 y 7\,659 en el despliegue actual), recuperación léxica mediante TF--IDF con similitud coseno, búsqueda semántica con Qwen3-Embedding-0.6B, recomendaciones disjuntas y entrada por voz o audio. En el conjunto reproducible de verificación, TF--IDF recuperó en primera posición los 30 casos con coincidencias literales o de metadatos, pero solo uno de los cinco de paráfrasis o en otro idioma. En el catálogo de producción, la combinación de dos instrucciones de consulta en Qwen3 elevó los aciertos en primera posición de 1/7 a 5/7 respecto de la consulta sin instrucciones, mientras que la instrucción de orden alcanzó 7/7 en las diez primeras posiciones.
 
-Durante el desarrollo surgieron tres decisiones determinantes. Separar la indexación local con GPU del servicio de consulta resolvió los límites de memoria en la nube; la caché SQLite y la publicación en lotes de hasta 200 pistas permitieron retomar procesos largos sin repetir cómputo; y las pruebas con Qwen3 evidenciaron que la redacción de la instrucción altera de forma directa el orden de recuperación. Asimismo, la brecha entre la velocidad de codificación en GPU (5,90 letras/s) y la tasa global de publicación (0,23 pistas/s) señala la necesidad de instrumentar por separado cada etapa de la ingesta.
+Durante el desarrollo surgieron tres decisiones determinantes. Separar la indexación local con GPU del servicio de consulta resolvió los límites de memoria en la nube; la caché SQLite y la publicación incremental en lotes de hasta 200 pistas permitieron retomar procesos largos sin repetir cómputo; y las pruebas con Qwen3 evidenciaron que la redacción de la instrucción altera de forma directa el orden de recuperación. Asimismo, la brecha entre la velocidad de codificación en GPU (5,90 letras/s) y la tasa global de publicación (0,23 canciones/s) señala la necesidad de instrumentar por separado cada etapa de la ingesta.
 
-Dado que la evaluación actual empleó muestras acotadas (40 fragmentos para TF--IDF y siete consultas en el catálogo vivo para Qwen3) y dejó pendiente la medición cuantitativa de transcripción de voz, como trabajo futuro se plantean tres líneas: construir un conjunto de prueba anotado de forma independiente sobre el catálogo completo para comparar ambos motores bajo un mismo protocolo; medir la tasa de error de palabra (WER) y la recuperación en clips cantados reales procesados con Whisper; y extender el motor léxico con tolerancia a errores ortográficos.
+Dado que la evaluación actual empleó muestras acotadas (40 fragmentos para TF--IDF y siete consultas exploratorias en el catálogo vivo para Qwen3) y dejó pendiente la medición cuantitativa de transcripción de voz, como trabajo futuro se plantean tres líneas: construir un conjunto de prueba anotado de forma independiente sobre el catálogo completo para comparar ambos motores bajo un mismo protocolo; evaluar la precisión de transcripción y recuperación en clips cantados reales procesados con Whisper; y extender el motor léxico con tolerancia a errores ortográficos.
 
 \paragraph{Disponibilidad.}
-El código, las fuentes de las figuras (generadas con TikZ y PGFPlots) y el guion de evaluación están disponibles en \url{https://github.com/Joscart/Lirify}. La verificación reproducible de TF--IDF se ejecutó sobre la revisión \texttt{ed152ab}.
+El código, las fuentes de las figuras (generadas con TikZ y PGFPlots) y el guion de evaluación están disponibles en \url{https://github.com/Joscart/Lirify}.
 
 \bibliographystyle{splncs04}
 \bibliography{referencias}
