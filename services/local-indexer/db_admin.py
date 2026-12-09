@@ -203,45 +203,12 @@ class DbAdmin:
             return {}
         return respuesta.json()
 
-    # ------------------------------------------------------------------
     # Overview
-    # ------------------------------------------------------------------
     def overview(self) -> dict[str, Any]:
-        cliente, base = self._mongo()
-        try:
-            mongo_total = int(base["songs"].count_documents({}))
-            stats = base["index_stats"].find_one({"_id": "global"}) or {}
-        finally:
-            cliente.close()
-
-        coleccion = self._qdrant("GET", "")
-        qdrant: dict[str, Any] = {
-            "url": _qdrant_url(),
-            "collection": _collection(),
-            "reachable": bool(_qdrant_url()),
-            "exists": coleccion is not None,
-            "points": 0,
-            "dim": 0,
-            "distance": "",
-        }
-        if coleccion:
-            resultado = coleccion.get("result") or {}
-            qdrant["points"] = int(resultado.get("points_count") or 0)
-            vectores = (resultado.get("config") or {}).get("params", {}).get(
-                "vectors"
-            ) or {}
-            qdrant["dim"] = int(vectores.get("size") or 0)
-            qdrant["distance"] = str(vectores.get("distance") or "")
-
         indice = self.pipeline.indexer
         return {
-            "mongo": {
-                "database": _db_name(),
-                "songs": mongo_total,
-                "revision": int(stats.get("revision") or 0),
-                "updated_at": stats.get("updatedAt"),
-            },
-            "qdrant": qdrant,
+            "mongo": self._mongo_overview(),
+            "qdrant": self._qdrant_overview(),
             "embedding": {
                 "model": indice.modelo_id,
                 "dim": indice.dimension_embeddings,
@@ -261,6 +228,39 @@ class DbAdmin:
                 else int(indice.matriz_embeddings_llm.shape[0]),
             },
         }
+
+    def _mongo_overview(self) -> dict[str, Any]:
+        cliente, base = self._mongo()
+        try:
+            mongo_total = int(base["songs"].count_documents({}))
+            stats = base["index_stats"].find_one({"_id": "global"}) or {}
+        finally:
+            cliente.close()
+        return {
+            "database": _db_name(),
+            "songs": mongo_total,
+            "revision": int(stats.get("revision") or 0),
+            "updated_at": stats.get("updatedAt"),
+        }
+
+    def _qdrant_overview(self) -> dict[str, Any]:
+        coleccion = self._qdrant("GET", "")
+        qdrant: dict[str, Any] = {
+            "url": _qdrant_url(),
+            "collection": _collection(),
+            "reachable": bool(_qdrant_url()),
+            "exists": coleccion is not None,
+            "points": 0,
+            "dim": 0,
+            "distance": "",
+        }
+        if coleccion:
+            resultado = coleccion.get("result") or {}
+            qdrant["points"] = int(resultado.get("points_count") or 0)
+            vectores = (resultado.get("config") or {}).get("params", {}).get("vectors") or {}
+            qdrant["dim"] = int(vectores.get("size") or 0)
+            qdrant["distance"] = str(vectores.get("distance") or "")
+        return qdrant
 
     # ------------------------------------------------------------------
     # MongoDB CRUD

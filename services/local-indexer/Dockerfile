@@ -26,6 +26,9 @@ RUN uv pip install --system --no-cache --no-deps --index-url https://download.py
     && python -c "from nltk import download; assert download('stopwords', quiet=True, raise_on_error=True)"
 
 COPY services/api/app/lirifypb/ /app/lirifypb/
+COPY services/local-indexer/nlp.py /app/nlp.py
+COPY services/local-indexer/embedding_cache.py /app/embedding_cache.py
+COPY services/local-indexer/publisher.py /app/publisher.py
 COPY services/local-indexer/core.py /app/core.py
 COPY services/local-indexer/ingest.py /app/ingest.py
 COPY services/local-indexer/lyrics_sources.py /app/lyrics_sources.py

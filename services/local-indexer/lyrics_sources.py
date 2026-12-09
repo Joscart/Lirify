@@ -46,13 +46,55 @@ def _ttml_seconds(value: str) -> Optional[float]:
     return (int(h or 0) * 3600) + (int(mnt) * 60) + float(sec)
 
 
+def _extract_json_items(data: Any) -> Any:
+    if isinstance(data, list):
+        return data
+    if not isinstance(data, dict):
+        return None
+    items = data.get("lyrics") or data.get("lines") or data.get("element")
+    if not items and isinstance(data.get("data"), dict):
+        inner = data["data"]
+        items = inner.get("lyrics") or inner.get("lines") or inner.get("element")
+    return items
+
+
+def _json_items_to_lrc(items: list[Any]) -> str:
+    out = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        line = str(item.get("text") or item.get("words") or item.get("line") or "").strip()
+        if not line:
+            continue
+        stamp = next(
+            (item[k] for k in ("time_ms", "timeMs", "time", "startTime", "start") if item.get(k) is not None),
+            None,
+        )
+        prefix = _lrc_time(float(stamp)) if isinstance(stamp, (int, float)) else ""
+        out.append(prefix + line)
+    return "\n".join(out)
+
+
+def _ttml_to_lrc(raw_text: str) -> str:
+    out = []
+    for attrs, inner in re.findall(r"<p\b([^>]*)>(.*?)</p>", raw_text, flags=re.S | re.I):
+        line = html.unescape(re.sub(r"<[^>]+>", "", inner)).strip()
+        if not line:
+            continue
+        begin = re.search(r'begin\s*=\s*"([^"]+)"', attrs)
+        stamp = _ttml_seconds(begin.group(1)) if begin else None
+        out.append((_lrc_time(stamp * 1000) if stamp is not None else "") + line)
+    if out:
+        return "\n".join(out)
+    return html.unescape(re.sub(r"<[^>]+>", " ", raw_text)).strip()
+
+
 def lyrics_to_text(raw: Any) -> str:
     """Turn provider output (LRC, TTML/AAML, KPOE JSON) into readable lyrics."""
     if raw is None:
         return ""
     if isinstance(raw, (list, dict)):
-        data = raw
-        text = ""
+        data, text = raw, ""
     else:
         text = str(raw).strip()
         if not text:
@@ -61,62 +103,21 @@ def lyrics_to_text(raw: Any) -> str:
         if text[:1] in "[{":
             try:
                 data = json.loads(text)
-            except Exception:
+            except ValueError:
                 data = None
 
     if data is not None:
-        if isinstance(data, list):
-            items = data
-        elif isinstance(data, dict):
-            items = data.get("lyrics") or data.get("lines") or data.get("element")
-            if not items:
-                inner = data.get("data")
-                if isinstance(inner, dict):
-                    items = inner.get("lyrics") or inner.get("lines") or inner.get("element")
-        else:
-            items = None
+        items = _extract_json_items(data)
         if isinstance(items, list):
-            out = []
-            for item in items:
-                if not isinstance(item, dict):
-                    continue
-                line = str(item.get("text") or item.get("words") or item.get("line") or "").strip()
-                if not line:
-                    continue
-                stamp = item.get("time_ms")
-                if stamp is None:
-                    stamp = item.get("timeMs")
-                if stamp is None:
-                    stamp = item.get("time")
-                if stamp is None:
-                    stamp = item.get("startTime")
-                if stamp is None:
-                    stamp = item.get("start")
-                if isinstance(stamp, (int, float)):
-                    out.append(_lrc_time(float(stamp)) + line)
-                else:
-                    out.append(line)
-            if out:
-                return "\n".join(out)
+            formatted = _json_items_to_lrc(items)
+            if formatted:
+                return formatted
         if isinstance(data, str):
             text = data
 
     raw_text = text or (json.dumps(data, ensure_ascii=False) if data is not None else "")
-    stripped = raw_text.lstrip()
-    if stripped.startswith("<"):
-        out = []
-        for attrs, inner in re.findall(r"<p\b([^>]*)>(.*?)</p>", raw_text, flags=re.S | re.I):
-            line = re.sub(r"<[^>]+>", "", inner)
-            line = html.unescape(line).strip()
-            if not line:
-                continue
-            begin = re.search(r'begin\s*=\s*"([^"]+)"', attrs)
-            stamp = _ttml_seconds(begin.group(1)) if begin else None
-            out.append((_lrc_time(stamp * 1000) if stamp is not None else "") + line)
-        if out:
-            return "\n".join(out)
-        return html.unescape(re.sub(r"<[^>]+>", " ", raw_text)).strip()
-
+    if raw_text.lstrip().startswith("<"):
+        return _ttml_to_lrc(raw_text)
     return raw_text.strip()
 
 
@@ -250,7 +251,7 @@ def _youtube(
             return None
         result = yt.get_lyrics(browse_id)
         return result.get("lyrics")
-    except Exception:
+    except (ImportError, OSError, ValueError, KeyError, TypeError, RuntimeError):
         return None
 
 
@@ -341,7 +342,7 @@ def _qq(
         decoded = base64.b64decode(raw).decode("utf-8")
         if decoded.strip():
             raw = decoded
-    except Exception:
+    except (ValueError, UnicodeDecodeError):
         pass
     return raw or None
 
@@ -390,7 +391,7 @@ def _kugou(
     content = dl.get("content") or ""
     try:
         return base64.b64decode(content).decode("utf-8")
-    except Exception:
+    except (ValueError, UnicodeDecodeError):
         return None
 
 
@@ -454,7 +455,7 @@ def probe_instrumental(
             lyric.raise_for_status()
             lrc = (lyric.json().get("lrc") or {}).get("lyric") or ""
             return not lrc.strip()
-    except Exception:
+    except (requests.RequestException, ValueError, KeyError, TypeError):
         pass
 
     try:
@@ -468,7 +469,7 @@ def probe_instrumental(
         for item in r.json():
             if item.get("instrumental") and _norm(item.get("trackName", "")) == want_title:
                 return True
-    except Exception:
+    except (requests.RequestException, ValueError, KeyError, TypeError):
         pass
     return False
 
@@ -490,7 +491,7 @@ def fetch_lyrics(
                 album=album,
                 duration=duration,
             )
-        except Exception:
+        except (requests.RequestException, ValueError, KeyError, TypeError, OSError):
             continue
         text = lyrics_to_text(raw)
         if text and text.strip():

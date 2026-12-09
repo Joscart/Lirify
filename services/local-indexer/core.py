@@ -1,79 +1,62 @@
-"""Lirify core engine.
+"""Lirify core engine facade.
 
-`Indexer` owns the whole index lifecycle in one place:
-
-* text pipeline (normalise -> tokenise -> stopwords -> stemming),
-* inverted index, vocabulary and TF-IDF/cosine matrices (local only),
-* LLM embeddings (Qwen3-Embedding-0.6B through sentence-transformers),
-* search and recommendation over the LLM embeddings,
-* publication of songs + embeddings to MongoDB Atlas and Qdrant Cloud.
-
-The cloud serving API never builds matrices: Atlas keeps the songs and Qdrant
-keeps the pre-computed LLM embeddings, and that is all the web UI reads.
+`Indexer` coordinates the local index lifecycle:
+* multilingual NLP (`nlp.py`),
+* inverted index and local TF-IDF/cosine matrices,
+* cached Qwen3-Embedding-0.6B encoding (`embedding_cache.py`),
+* search and recommendation over pre-computed embeddings,
+* incremental publication to MongoDB Atlas and Qdrant Cloud (`publisher.py`).
 """
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
-import re
-import sqlite3
-import threading
-import time
-import uuid
 from collections.abc import Iterable, Sequence
 from typing import Any
 
-import nltk
 import numpy as np
-from lingua import LanguageDetectorBuilder
-from nltk.corpus import stopwords
-from sentence_transformers import SentenceTransformer
+
+from embedding_cache import (
+    EMBEDDING_CACHE_DIR,
+    EMBEDDING_MAX_CHARS,
+    EmbeddingCache,
+    encode_in_chunks,
+    load_sentence_transformer,
+    select_device,
+)
+from nlp import (
+    CONFIANZA_MINIMA,
+    DEFAULT_LANGUAGES,
+    PALABRAS_RE,
+    TextProcessor,
+    limpiar_letra,
+    load_stemmers,
+    load_stopwords,
+)
+from publisher import (
+    PublishTarget,
+    build_mongo_document,
+    id_punto,
+    upsert_mongo_songs,
+    upsert_qdrant_points,
+)
 
 JSON_LISTAS = ("ids", "titulos", "artistas", "idiomas", "backends", "letras")
-
-_PALABRAS_RE = re.compile(r"[^\W\d_]+", re.UNICODE)
-_ETIQUETA_LRC_RE = re.compile(r"^\[[A-Za-z]+:.*?\]$", re.MULTILINE)
-_MARCA_TIEMPO_RE = re.compile(r"\[\d{1,2}:\d{2}(?::\d{2})?(?:\.\d{1,3})?\]")
-_ETIQUETA_RE = re.compile(r"<[^>]+>")
-
-CONFIANZA_MINIMA = float(os.environ.get("LANGUAGE_MIN_CONFIDENCE", "0.65"))
-EMBEDDING_DEVICE = (os.environ.get("EMBEDDING_DEVICE") or "auto").strip().lower()
-EMBEDDING_DTYPE = (os.environ.get("EMBEDDING_DTYPE") or "float16").strip().lower()
-EMBEDDING_BATCH = int(os.environ.get("EMBEDDING_BATCH_SIZE", "4"))
-EMBEDDING_MAX_CHARS = int(os.environ.get("EMBEDDING_MAX_CHARS", "6000"))
-# Hard token cap for the encoder. Characters are not tokens: CJK lyrics hit one
-# token per character, so a 6000-char text can be ~6000 tokens and blow the 4 GB
-# card at batch > 4. 1024 tokens (~750 English words) already covers a full song.
-EMBEDDING_MAX_TOKENS = int(os.environ.get("EMBEDDING_MAX_TOKENS", "1024"))
-# Encode in chunks and release the CUDA cache between them: a single encode()
-# over thousands of songs fragments VRAM until it raises CUDA OOM.
-EMBEDDING_CHUNK = int(os.environ.get("EMBEDDING_CHUNK", "256"))
-EMBEDDING_CACHE_DIR = (os.environ.get("EMBEDDING_CACHE_DIR") or "").strip()
-_CACHE_LOCK = threading.Lock()
-
-_NAMESPACE_PUNTOS = uuid.UUID("6f0a1f4e-7c2b-5c6d-9f10-1b2c3d4e5f60")
-
-
-def limpiar_letra(texto: str) -> str:
-    texto = _MARCA_TIEMPO_RE.sub(" ", texto or "")
-    texto = _ETIQUETA_LRC_RE.sub(" ", texto)
-    return _ETIQUETA_RE.sub(" ", texto).strip()
-
-
-def id_punto(video_id: str) -> str:
-    return str(uuid.uuid5(_NAMESPACE_PUNTOS, video_id))
+_META_FIELDS = ("ids", "titulos", "artistas", "idiomas", "idiomas_detectados", "backends", "letras")
+__all__ = ["CONFIANZA_MINIMA", "Indexer", "JSON_LISTAS", "id_punto", "limpiar_letra"]
 
 
 class Indexer:
+    """Facade owning the in-memory inverted index, embeddings matrix, and cloud publication."""
+
     def __init__(
         self,
         modelo_embeddings: Any = None,
         modelo_id: str | None = None,
         dimension_embeddings: int | None = None,
         cache_dir: str | None = None,
-    ):
+    ) -> None:
         self.STATES = {
             0: "En espera de documentos",
             1: "Inicializando",
@@ -81,28 +64,25 @@ class Indexer:
             3: "Indexando documentos",
         }
         self.state = 0
-        self.languages = [
-            "english",
-            "spanish",
-            "french",
-            "german",
-            "italian",
-            "portuguese",
-            "dutch",
-            "swedish",
-            "norwegian",
-            "danish",
-            "finnish",
-        ]
-        self.stop_words: dict[str, set] = {}
-        self.stemmer: dict[str, Any] = {}
-        self.inicializar_stopwords()
-        self.inicializar_stemmer()
+        self._nlp = TextProcessor(DEFAULT_LANGUAGES)
+        self.languages = self._nlp.languages
+        self.stop_words = self._nlp.stop_words
+        self.stemmer = self._nlp.stemmer
+        self.language_detector = self._nlp.language_detector
 
+        self._reset_index_storage()
+        self.modelo_id = (modelo_id or os.environ.get("EMBEDDING_MODEL") or "Qwen/Qwen3-Embedding-0.6B").strip()
+        self.modelo_embeddings = modelo_embeddings
+        self.cache_dir = (cache_dir if cache_dir is not None else EMBEDDING_CACHE_DIR).strip()
+        self._cache = EmbeddingCache(self.cache_dir, self.modelo_id)
+        self.embedding_device = "unknown"
+        self.matriz_embeddings_llm: np.ndarray | None = None
+        self.dimension_embeddings = int(dimension_embeddings or os.environ.get("EMBEDDING_DIM", "1024") or 1024)
+
+    def _reset_index_storage(self) -> None:
         self.inverted_index: dict[str, dict[int, list[int]]] = {}
-        self.vocabulary: set = set()
-        self.docs_id: set = set()
-
+        self.vocabulary: set[str] = set()
+        self.docs_id: set[int] = set()
         self.ids: list[str] = []
         self.titulos: list[str] = []
         self.artistas: list[str] = []
@@ -110,122 +90,37 @@ class Indexer:
         self.idiomas_detectados: list[list[str]] = []
         self.backends: list[str] = []
         self.letras: list[str] = []
+        self.invalidar_matrices()
 
-        self.matriz_incidencia = None
-        self.matriz_bolsa_palabras = None
-        self.matriz_tf = None
-        self.vector_idf = None
-        self.matriz_tfidf = None
+    @property
+    def cache_hits(self) -> int:
+        return self._cache.hits
 
-        self.modelo_id = (
-            modelo_id
-            or os.environ.get("EMBEDDING_MODEL")
-            or "Qwen/Qwen3-Embedding-0.6B"
-        ).strip()
-        self.modelo_embeddings = modelo_embeddings
-        self.cache_dir = (
-            cache_dir if cache_dir is not None else EMBEDDING_CACHE_DIR
-        ).strip()
-        self.cache_hits = 0
-        self.cache_misses = 0
-        self.embedding_device = "unknown"
-        self.matriz_embeddings_llm: np.ndarray | None = None
-        self.dimension_embeddings = int(
-            dimension_embeddings or os.environ.get("EMBEDDING_DIM", "1024") or 1024
-        )
+    @cache_hits.setter
+    def cache_hits(self, value: int) -> None:
+        self._cache.hits = value
 
-        self.language_detector = LanguageDetectorBuilder.from_all_languages().build()
+    @property
+    def cache_misses(self) -> int:
+        return self._cache.misses
 
-    # ------------------------------------------------------------------
-    # Inicialización
-    # ------------------------------------------------------------------
+    @cache_misses.setter
+    def cache_misses(self, value: int) -> None:
+        self._cache.misses = value
+
     def dispositivo_embeddings(self) -> str:
-        pedido = EMBEDDING_DEVICE
-        if pedido in {"cpu", "cuda"}:
-            if pedido == "cuda":
-                try:
-                    import torch
-
-                    if not torch.cuda.is_available():
-                        print(
-                            "[lirify] EMBEDDING_DEVICE=cuda but CUDA is unavailable; "
-                            "falling back to CPU",
-                            flush=True,
-                        )
-                        return "cpu"
-                except ImportError:
-                    print(
-                        "[lirify] torch is missing; falling back to CPU embeddings",
-                        flush=True,
-                    )
-                    return "cpu"
-            return pedido
-        try:
-            import torch
-
-            return "cuda" if torch.cuda.is_available() else "cpu"
-        except ImportError:
-            return "cpu"
+        return select_device()
 
     def inicializar_modelo_embeddings(self) -> Any:
         if self.modelo_embeddings is None:
-            dispositivo = self.dispositivo_embeddings()
-            opciones: dict[str, Any] = {"device": dispositivo}
-            if dispositivo == "cuda" and EMBEDDING_DTYPE in {"float16", "half"}:
-                try:
-                    import torch
-
-                    opciones["model_kwargs"] = {"torch_dtype": torch.float16}
-                except ImportError:
-                    pass
-            self.modelo_embeddings = SentenceTransformer(self.modelo_id, **opciones)
-            try:
-                self.modelo_embeddings.max_seq_length = max(
-                    1, EMBEDDING_MAX_TOKENS
-                )
-            except (AttributeError, ValueError):
-                pass
-            self.embedding_device = dispositivo
-            if dispositivo == "cpu":
-                try:
-                    import torch
-
-                    torch.set_num_threads(max(1, os.cpu_count() or 1))
-                except ImportError:
-                    pass
-            print(
-                f"[lirify] embeddings on {dispositivo} "
-                f"(batch={EMBEDDING_BATCH}, dtype={EMBEDDING_DTYPE if dispositivo == 'cuda' else 'float32'}, "
-                f"max_tokens={EMBEDDING_MAX_TOKENS})",
-                flush=True,
-            )
+            self.modelo_embeddings, self.embedding_device = load_sentence_transformer(self.modelo_id)
         return self.modelo_embeddings
 
     def inicializar_stopwords(self) -> None:
-        descargado = False
-        for language in self.languages:
-            try:
-                self.stop_words[language] = set(stopwords.words(language))
-            except (LookupError, OSError, ValueError):
-                if not descargado:
-                    try:
-                        nltk.download("stopwords", quiet=True)
-                    except (OSError, RuntimeError):
-                        pass
-                    descargado = True
-                try:
-                    self.stop_words[language] = set(stopwords.words(language))
-                except (LookupError, OSError, ValueError):
-                    self.stop_words[language] = set()
+        self.stop_words = load_stopwords(self.languages)
 
     def inicializar_stemmer(self) -> None:
-        from nltk.stem.snowball import SnowballStemmer
-
-        for language in self.languages:
-            try:
-                self.stemmer[language] = SnowballStemmer(language)
-            except (LookupError, OSError, ValueError):
-                self.stemmer[language] = None
+        self.stemmer = load_stemmers(self.languages)
 
     def invalidar_matrices(self) -> None:
         self.matriz_incidencia = None
@@ -244,204 +139,98 @@ class Indexer:
             self.backends.append("")
             self.letras.append("")
 
-    # Persistencia local (JSON) para inspección y arranques en frío
     def a_diccionario(self, incluir_embeddings: bool = False) -> dict[str, Any]:
         payload: dict[str, Any] = {
             "modelo_id": self.modelo_id,
             "dimension": self.dimension_embeddings,
-            "documentos": [
-                {
-                    "video_id": self.ids[i] if i < len(self.ids) else "",
-                    "titulo": self.titulos[i] if i < len(self.titulos) else "",
-                    "artista": self.artistas[i] if i < len(self.artistas) else "",
-                    "idioma": self.idiomas[i] if i < len(self.idiomas) else "",
-                    "idiomas_detectados": list(
-                        self.idiomas_detectados[i]
-                        if i < len(self.idiomas_detectados)
-                        else []
-                    ),
-                    "backend": self.backends[i] if i < len(self.backends) else "",
-                    "letra": self.letras[i] if i < len(self.letras) else "",
-                }
-                for i in sorted(self.docs_id)
-            ],
-            "estadisticas": self.estadisticas(),
+            "documentos": [self._doc_snapshot(i) for i in sorted(self.docs_id)],
+            "inverted_index": {
+                palabra: {str(doc): list(pos) for doc, pos in docs.items()}
+                for palabra, docs in self.inverted_index.items()
+            },
         }
         if incluir_embeddings and self.matriz_embeddings_llm is not None:
-            payload["embeddings"] = self.matriz_embeddings_llm.tolist()
+            payload["embeddings"] = self.matriz_embeddings_llm.astype(float).tolist()
         return payload
 
+    def _doc_snapshot(self, i: int) -> dict[str, Any]:
+        return {
+            "video_id": self.ids[i] if i < len(self.ids) else "",
+            "titulo": self.titulos[i] if i < len(self.titulos) else "",
+            "artista": self.artistas[i] if i < len(self.artistas) else "",
+            "idioma": self.idiomas[i] if i < len(self.idiomas) else "",
+            "idiomas_detectados": list(self.idiomas_detectados[i] if i < len(self.idiomas_detectados) else []),
+            "backend": self.backends[i] if i < len(self.backends) else "",
+            "letra": self.letras[i] if i < len(self.letras) else "",
+        }
+
     def desde_diccionario(self, payload: dict[str, Any]) -> None:
-        self.modelo_id = str(payload.get("modelo_id") or self.modelo_id)
+        self.limpiar()
+        if payload.get("modelo_id"):
+            self.modelo_id = str(payload["modelo_id"])
+            self._cache.modelo_id = self.modelo_id
         dimension = int(payload.get("dimension") or self.dimension_embeddings)
         self.dimension_embeddings = dimension
 
         documentos = payload.get("documentos") or []
-        self.inverted_index = {}
-        self.vocabulary = set()
-        self.docs_id = set()
-        self.ids = []
-        self.titulos = []
-        self.artistas = []
-        self.idiomas = []
-        self.idiomas_detectados = []
-        self.backends = []
-        self.letras = []
+        for idx, doc in enumerate(documentos):
+            self.docs_id.add(idx)
+            self._asegurar_metadatos(idx)
+            self.ids[idx] = str(doc.get("video_id") or "")
+            self.titulos[idx] = str(doc.get("titulo") or "")
+            self.artistas[idx] = str(doc.get("artista") or "")
+            self.idiomas[idx] = str(doc.get("idioma") or "")
+            self.idiomas_detectados[idx] = list(doc.get("idiomas_detectados") or [])
+            self.backends[idx] = str(doc.get("backend") or "")
+            self.letras[idx] = str(doc.get("letra") or "")
 
-        for documento in documentos:
-            self.agregar_documento(
-                documento.get("letra") or documento.get("lyrics") or "",
-                video_id=documento.get("video_id", ""),
-                titulo=documento.get("titulo") or documento.get("title") or "",
-                artista=documento.get("artista") or documento.get("artist") or "",
-                idioma=documento.get("idioma") or documento.get("language") or "",
-                languages=documento.get("idiomas_detectados")
-                or documento.get("languages"),
-                backend=documento.get("backend") or "",
-            )
+        self.inverted_index = {
+            palabra: {int(doc): list(pos) for doc, pos in docs.items()}
+            for palabra, docs in (payload.get("inverted_index") or {}).items()
+        }
+        self.vocabulary = set(self.inverted_index.keys())
+        self._restore_embeddings(payload.get("embeddings"), dimension)
+        self.invalidar_matrices()
 
-        embeddings = payload.get("embeddings")
-        if embeddings:
-            matriz = np.asarray(embeddings, dtype=np.float32)
-            if matriz.shape[0] == len(self.docs_id) and matriz.shape[1] == dimension:
-                self.matriz_embeddings_llm = matriz
+    def _restore_embeddings(self, embeddings: Any, dimension: int) -> None:
+        if not embeddings:
+            return
+        matriz = np.asarray(embeddings, dtype=np.float32)
+        if matriz.ndim == 2 and matriz.shape == (len(self.docs_id), dimension):
+            self.matriz_embeddings_llm = matriz
 
     def guardar(self, path: str, incluir_embeddings: bool = True) -> None:
+        carpeta = os.path.dirname(path)
+        if carpeta:
+            os.makedirs(carpeta, exist_ok=True)
         with open(path, "w", encoding="utf-8") as file:
-            json.dump(
-                self.a_diccionario(incluir_embeddings=incluir_embeddings),
-                file,
-                ensure_ascii=False,
-            )
+            json.dump(self.a_diccionario(incluir_embeddings=incluir_embeddings), file, ensure_ascii=False)
 
     def cargar(self, path: str) -> None:
         with open(path, "r", encoding="utf-8") as file:
             self.desde_diccionario(json.load(file))
 
-    # ------------------------------------------------------------------
-    # Lenguaje y texto
-    # ------------------------------------------------------------------
     def detectar_idioma(self, texto: str) -> str | None:
-        if not (texto or "").strip():
-            return None
-        idioma_detectado = self.language_detector.detect_language_of(texto)
-        return idioma_detectado.name.lower() if idioma_detectado else None
+        return self._nlp.detectar_idioma(texto)
 
     def detectar_idiomas(self, texto: str, minimo: int = 8) -> list[str]:
-        """Every language detected line by line, in first-appearance order.
-
-        Short or metadata-only lines are skipped (timestamps, ``[ar:...]`` tags),
-        and the primary language of the song is usually the first entry.
-        """
-        detectados: list[str] = []
-        for linea in (texto or "").splitlines():
-            limpia = _MARCA_TIEMPO_RE.sub(" ", linea)
-            limpia = _ETIQUETA_LRC_RE.sub(" ", limpia).strip()
-            if len(limpia) < minimo or len(_PALABRAS_RE.findall(limpia)) < 3:
-                continue
-
-            try:
-                valores = self.language_detector.compute_language_confidence_values(
-                    limpia
-                )
-            except AttributeError:
-                valores = []
-            if valores:
-                mejor = valores[0]
-                if float(getattr(mejor, "value", 0.0)) < CONFIANZA_MINIMA:
-                    continue
-                deteccion = getattr(mejor, "language", None)
-            else:
-                deteccion = self.language_detector.detect_language_of(limpia)
-            if deteccion is None:
-                continue
-
-            try:
-                codigo = deteccion.iso_code_639_1.name.lower()
-            except (AttributeError, ValueError):
-                codigo = deteccion.name.lower()
-            if codigo and codigo not in detectados:
-                detectados.append(codigo)
-        return detectados
+        return self._nlp.detectar_idiomas(texto, minimo=minimo)
 
     def normalizar_texto(self, texto: str, idioma: str | None) -> str | None:
-        if not texto:
-            return None
-        if idioma == "english":
-            return re.sub(r"[^a-zA-Z0-9]", " ", texto).lower()
-        if idioma == "spanish":
-            return re.sub(r"[^a-zA-Z0-9áéíóúüñÁÉÍÓÚÜÑ]", " ", texto).lower()
-        if idioma == "french":
-            return re.sub(r"[^a-zA-Z0-9àâçéèêëîïôûùüÿñæœ]", " ", texto).lower()
-        if idioma == "german":
-            return re.sub(r"[^a-zA-Z0-9äöüßÄÖÜ]", " ", texto).lower()
-        if idioma == "italian":
-            return re.sub(r"[^a-zA-Z0-9àèéìíîòóùú]", " ", texto).lower()
-        if idioma == "portuguese":
-            return re.sub(r"[^a-zA-Z0-9áàâãçéêíóôõúü]", " ", texto).lower()
-        if idioma == "dutch":
-            return re.sub(r"[^a-zA-Z0-9áéíóúüñÁÉÍÓÚÜÑ]", " ", texto).lower()
-        if idioma == "swedish":
-            return re.sub(r"[^a-zA-Z0-9åäöÅÄÖ]", " ", texto).lower()
-        if idioma in {"norwegian", "danish"}:
-            return re.sub(r"[^a-zA-Z0-9æøåÆØÅ]", " ", texto).lower()
-        if idioma == "finnish":
-            return re.sub(r"[^a-zA-Z0-9äöÄÖ]", " ", texto).lower()
-        return re.sub(r"[^\w\s]", " ", texto).lower()
+        return self._nlp.normalizar_texto(texto, idioma)
 
-    def eliminar_stopwords(
-        self, tokens: Sequence[str], idioma: str | None
-    ) -> list[str] | None:
-        if not tokens:
-            return None
-        stop = self.stop_words.get(idioma or "") or set()
-        filtradas = [palabra for palabra in tokens if palabra not in stop]
-        return filtradas or None
+    def eliminar_stopwords(self, tokens: Sequence[str], idioma: str | None) -> list[str] | None:
+        return self._nlp.eliminar_stopwords(tokens, idioma)
 
-    def aplicar_stemming(
-        self, tokens: Sequence[str], idioma: str | None
-    ) -> list[str] | None:
-        if not tokens:
-            return None
-        stemmer = self.stemmer.get(idioma or "")
-        if stemmer is None:
-            return list(tokens)
-        return [stemmer.stem(palabra) for palabra in tokens]
+    def aplicar_stemming(self, tokens: Sequence[str], idioma: str | None) -> list[str] | None:
+        return self._nlp.aplicar_stemming(tokens, idioma)
 
-    def tokenizar_texto(
-        self, texto: str, idioma: str | None = None
-    ) -> list[str] | None:
-        if not texto:
-            return None
-        return _PALABRAS_RE.findall(texto)
+    def tokenizar_texto(self, texto: str, idioma: str | None = None) -> list[str] | None:
+        return self._nlp.tokenizar_texto(texto, idioma)
 
     def procesar_texto(self, texto: str) -> list[str] | None:
-        """Return one flat list of terms for the whole (multi-line) text."""
-        if not texto:
-            return None
-        procesed_text: list[str] = []
-        for line in texto.splitlines():
-            idioma = self.detectar_idioma(line)
-            if not idioma:
-                continue
-            line = self.normalizar_texto(line, idioma)
-            if not line:
-                continue
-            line = self.tokenizar_texto(line, idioma)
-            if not line:
-                continue
-            line = self.eliminar_stopwords(line, idioma)
-            if not line:
-                continue
-            line = self.aplicar_stemming(line, idioma)
-            if not line:
-                continue
-            procesed_text.extend(line)
-        return procesed_text or None
+        return self._nlp.procesar_texto(texto)
 
-    # ------------------------------------------------------------------
-    # Indexación
-    # ------------------------------------------------------------------
     def agregar_documento(
         self,
         texto: str,
@@ -454,7 +243,6 @@ class Indexer:
     ) -> int | None:
         if not texto:
             return None
-
         palabras_procesadas = self.procesar_texto(texto)
         if not palabras_procesadas:
             return None
@@ -473,12 +261,7 @@ class Indexer:
         self.backends[id_documento] = backend
         self.letras[id_documento] = texto
 
-        for posicion, palabra in enumerate(palabras_procesadas):
-            if palabra not in self.vocabulary:
-                self.vocabulary.add(palabra)
-                self.inverted_index[palabra] = {}
-            self.inverted_index[palabra].setdefault(id_documento, []).append(posicion)
-
+        self._aplicar_terminos(id_documento, palabras_procesadas)
         self.invalidar_matrices()
         return id_documento
 
@@ -488,12 +271,7 @@ class Indexer:
         id_documento = self.agregar_documento(
             letra,
             video_id=video_id,
-            titulo=str(
-                cancion.get("track")
-                or cancion.get("title")
-                or cancion.get("titulo")
-                or ""
-            ),
+            titulo=str(cancion.get("track") or cancion.get("title") or cancion.get("titulo") or ""),
             artista=str(cancion.get("artist") or cancion.get("artista") or ""),
             idioma=str(cancion.get("language") or cancion.get("idioma") or ""),
             backend=str(cancion.get("backend") or ""),
@@ -542,9 +320,7 @@ class Indexer:
     def _aplicar_terminos(self, id_documento: int, terminos: Sequence[str]) -> None:
         for posicion, palabra in enumerate(terminos):
             self.vocabulary.add(palabra)
-            self.inverted_index.setdefault(palabra, {}).setdefault(
-                id_documento, []
-            ).append(posicion)
+            self.inverted_index.setdefault(palabra, {}).setdefault(id_documento, []).append(posicion)
 
     def actualizar_cancion(self, cancion: dict[str, Any]) -> bool:
         """Update one indexed song in place; returns False when it is unknown."""
@@ -559,10 +335,20 @@ class Indexer:
         if terminos:
             self._aplicar_terminos(id_documento, terminos)
 
+        self._update_song_metadata(id_documento, video_id, cancion, letra)
+        self.invalidar_matrices()
+        if self.matriz_embeddings_llm is not None:
+            if terminos:
+                self.agregar_documento_con_embeddings(id_documento)
+            else:
+                self.matriz_embeddings_llm[id_documento] = 0.0
+        return True
+
+    def _update_song_metadata(
+        self, id_documento: int, video_id: str, cancion: dict[str, Any], letra: str
+    ) -> None:
         self.ids[id_documento] = video_id
-        self.titulos[id_documento] = str(
-            cancion.get("track") or cancion.get("title") or ""
-        )
+        self.titulos[id_documento] = str(cancion.get("track") or cancion.get("title") or "")
         self.artistas[id_documento] = str(cancion.get("artist") or "")
         idioma = str(cancion.get("language") or "")
         self.idiomas[id_documento] = idioma
@@ -575,14 +361,6 @@ class Indexer:
         self.backends[id_documento] = str(cancion.get("backend") or "")
         self.letras[id_documento] = letra
 
-        self.invalidar_matrices()
-        if self.matriz_embeddings_llm is not None:
-            if terminos:
-                self.agregar_documento_con_embeddings(id_documento)
-            else:
-                self.matriz_embeddings_llm[id_documento] = 0.0
-        return True
-
     def eliminar_cancion(self, video_id: str) -> bool:
         """Remove one song, compacting the last document into its slot."""
         id_documento = self.id_de(video_id)
@@ -592,59 +370,36 @@ class Indexer:
         self._quitar_terminos(id_documento)
         ultimo = max(self.docs_id)
         if id_documento != ultimo:
-            for documentos in self.inverted_index.values():
-                if ultimo in documentos:
-                    documentos[id_documento] = documentos.pop(ultimo)
-            for campo in (
-                self.ids,
-                self.titulos,
-                self.artistas,
-                self.idiomas,
-                self.idiomas_detectados,
-                self.backends,
-                self.letras,
-            ):
-                if ultimo < len(campo):
-                    campo[id_documento] = campo[ultimo]
-
-        self.docs_id.discard(ultimo)
-        for campo in (
-            self.ids,
-            self.titulos,
-            self.artistas,
-            self.idiomas,
-            self.idiomas_detectados,
-            self.backends,
-            self.letras,
-        ):
-            while len(campo) > ultimo:
-                campo.pop()
-
-        if self.matriz_embeddings_llm is not None:
-            if id_documento != ultimo:
-                self.matriz_embeddings_llm[id_documento] = self.matriz_embeddings_llm[
-                    ultimo
-                ]
-            self.matriz_embeddings_llm = self.matriz_embeddings_llm[:ultimo]
-
+            self._swap_last_slot(id_documento, ultimo)
+        self._shrink_storage(ultimo)
         self.invalidar_matrices()
         return True
 
+    def _swap_last_slot(self, id_documento: int, ultimo: int) -> None:
+        for documentos in self.inverted_index.values():
+            if ultimo in documentos:
+                documentos[id_documento] = documentos.pop(ultimo)
+        for campo_name in _META_FIELDS:
+            campo = getattr(self, campo_name)
+            if ultimo < len(campo):
+                campo[id_documento] = campo[ultimo]
+        if self.matriz_embeddings_llm is not None:
+            self.matriz_embeddings_llm[id_documento] = self.matriz_embeddings_llm[ultimo]
+
+    def _shrink_storage(self, ultimo: int) -> None:
+        self.docs_id.discard(ultimo)
+        for campo_name in _META_FIELDS:
+            campo = getattr(self, campo_name)
+            while len(campo) > ultimo:
+                campo.pop()
+        if self.matriz_embeddings_llm is not None:
+            self.matriz_embeddings_llm = self.matriz_embeddings_llm[:ultimo]
+
     def limpiar(self) -> None:
-        self.inverted_index = {}
-        self.vocabulary = set()
-        self.docs_id = set()
-        self.ids = []
-        self.titulos = []
-        self.artistas = []
-        self.idiomas = []
-        self.idiomas_detectados = []
-        self.backends = []
-        self.letras = []
+        self._reset_index_storage()
         self.matriz_embeddings_llm = None
         self.cache_hits = 0
         self.cache_misses = 0
-        self.invalidar_matrices()
 
     def construir_matriz_incidencia_binaria(self) -> np.ndarray:
         vocab = sorted(self.vocabulary)
@@ -699,8 +454,7 @@ class Indexer:
     def construir_matriz_similaridad_coseno(self) -> np.ndarray:
         if self.matriz_tfidf is None:
             self.matriz_tfidf = self.construir_matriz_tfidf()
-        similitud = self.matriz_tfidf.T @ self.matriz_tfidf
-        return np.clip(similitud, 0.0, 1.0)
+        return np.clip(self.matriz_tfidf.T @ self.matriz_tfidf, 0.0, 1.0)
 
     def construir_recorte_coseno(self, ids: Sequence[int]) -> np.ndarray:
         documentos = len(self.docs_id)
@@ -720,161 +474,35 @@ class Indexer:
     def reconstruir_documento(self, id_documento: int) -> list[str]:
         if id_documento not in self.docs_id:
             return []
-        return [
-            palabra
-            for palabra in self.vocabulary
-            if id_documento in self.inverted_index[palabra]
-        ]
+        return [palabra for palabra in self.vocabulary if id_documento in self.inverted_index[palabra]]
 
-    # ------------------------------------------------------------------
-    # Embeddings LLM
-    # ------------------------------------------------------------------
     def _texto_embedding(self, id_documento: int) -> str:
         letra = self.letras[id_documento] if id_documento < len(self.letras) else ""
-        return limpiar_letra(letra) or " ".join(
-            self.reconstruir_documento(id_documento)
-        )
+        return limpiar_letra(letra) or " ".join(self.reconstruir_documento(id_documento))
 
     def _recortar(self, texto: str) -> str:
         return (texto or "")[:EMBEDDING_MAX_CHARS]
 
     def _cache_path(self) -> str:
-        return os.path.join(self.cache_dir, "embeddings.sqlite3")
+        return self._cache.path()
 
     def _cache_key(self, texto: str) -> str:
-        return hashlib.sha256(
-            f"{self.modelo_id}\x00{EMBEDDING_MAX_TOKENS}\x00{texto}".encode(
-                "utf-8", "replace"
-            )
-        ).hexdigest()
+        return self._cache.key_for(texto)
 
     def _cache_leer(self, claves: Sequence[str]) -> dict[str, list[float]]:
-        if not self.cache_dir:
-            return {}
-        os.makedirs(self.cache_dir, exist_ok=True)
-        encontrados: dict[str, list[float]] = {}
-        with _CACHE_LOCK:
-            conexion = sqlite3.connect(self._cache_path(), timeout=30)
-            try:
-                conexion.execute(
-                    "CREATE TABLE IF NOT EXISTS embeddings "
-                    "(key TEXT PRIMARY KEY, dim INTEGER, vector BLOB)"
-                )
-                for clave in claves:
-                    fila = conexion.execute(
-                        "SELECT dim, vector FROM embeddings WHERE key = ?", (clave,)
-                    ).fetchone()
-                    if not fila:
-                        continue
-                    dim, blob = fila
-                    vector = np.frombuffer(blob, dtype=np.float32)
-                    if len(vector) == dim:
-                        encontrados[clave] = vector.tolist()
-            finally:
-                conexion.close()
-        return encontrados
+        return self._cache.read(claves)
 
     def _cache_guardar(self, filas: Sequence[tuple[str, np.ndarray]]) -> None:
-        if not self.cache_dir or not filas:
-            return
-        os.makedirs(self.cache_dir, exist_ok=True)
-        with _CACHE_LOCK:
-            conexion = sqlite3.connect(self._cache_path(), timeout=30)
-            try:
-                conexion.execute("PRAGMA journal_mode=WAL")
-                conexion.execute(
-                    "CREATE TABLE IF NOT EXISTS embeddings "
-                    "(key TEXT PRIMARY KEY, dim INTEGER, vector BLOB)"
-                )
-                conexion.executemany(
-                    "INSERT OR REPLACE INTO embeddings (key, dim, vector) VALUES (?, ?, ?)",
-                    [
-                        (
-                            clave,
-                            len(vector),
-                            np.asarray(vector, dtype=np.float32).tobytes(),
-                        )
-                        for clave, vector in filas
-                    ],
-                )
-                conexion.commit()
-            finally:
-                conexion.close()
+        self._cache.write(filas)
 
     def _codificar(self, textos: Sequence[str]) -> np.ndarray:
-        recortados = [self._recortar(texto) for texto in textos]
-        claves = [self._cache_key(texto) for texto in recortados]
-        cacheados = self._cache_leer(claves) if self.cache_dir else {}
-
-        faltantes = [
-            indice for indice, clave in enumerate(claves) if clave not in cacheados
-        ]
-        self.cache_hits += len(recortados) - len(faltantes)
-        self.cache_misses += len(faltantes)
-
-        if faltantes:
-            modelo = self.inicializar_modelo_embeddings()
-            vectores = self._codificar_textos(
-                modelo, [recortados[indice] for indice in faltantes]
-            )
-            matriz = np.asarray(vectores, dtype=np.float32).reshape(len(faltantes), -1)
-            for posicion, indice in enumerate(faltantes):
-                cacheados[claves[indice]] = matriz[posicion].tolist()
-            self._cache_guardar(
-                [
-                    (claves[indice], matriz[posicion])
-                    for posicion, indice in enumerate(faltantes)
-                ]
-            )
-
-        return np.asarray([cacheados[clave] for clave in claves], dtype=np.float32)
-
-    def _liberar_cuda(self) -> None:
-        """Drop the caching allocator's free blocks after a chunk.
-
-        Without this, a single ``encode()`` over a whole library keeps growing
-        the reserved arena until the 4 GB card raises CUDA OOM.
-        """
-        if self.embedding_device != "cuda":
-            return
-        try:
-            import torch
-        except ImportError:
-            return
-        if torch.cuda.is_available():
-            torch.cuda.empty_cache()
-
-    def _codificar_textos(self, modelo: Any, textos: Sequence[str]) -> np.ndarray:
-        """Encode in chunks, shrinking the batch if CUDA runs out of memory."""
-        tamano = max(1, EMBEDDING_BATCH)
-        bloque = max(tamano, EMBEDDING_CHUNK)
-        salidas = []
-        for inicio in range(0, len(textos), bloque):
-            trozo = textos[inicio : inicio + bloque]
-            while True:
-                try:
-                    salidas.append(
-                        modelo.encode(
-                            trozo,
-                            batch_size=tamano,
-                            convert_to_numpy=True,
-                            show_progress_bar=False,
-                        )
-                    )
-                    break
-                except RuntimeError as exc:
-                    if "out of memory" not in str(exc).lower() or tamano <= 1:
-                        raise
-                    tamano = max(1, tamano // 2)
-                    print(
-                        f"[lirify] CUDA OOM while embedding; retrying with "
-                        f"batch={tamano}",
-                        flush=True,
-                    )
-                    self._liberar_cuda()
-            self._liberar_cuda()
-        return np.concatenate(
-            [np.asarray(salida) for salida in salidas], axis=0
+        self._cache.cache_dir = self.cache_dir
+        self._cache.modelo_id = self.modelo_id
+        return self._cache.encode_with_cache(
+            textos,
+            lambda faltantes: encode_in_chunks(
+                self.inicializar_modelo_embeddings(), faltantes, self.embedding_device
+            ),
         )
 
     def embedding_de_texto(self, texto: str) -> list[float]:
@@ -885,9 +513,7 @@ class Indexer:
     def construir_matriz_embeddings_llm(self) -> np.ndarray:
         ids = sorted(self.docs_id)
         if not ids:
-            self.matriz_embeddings_llm = np.zeros(
-                (0, self.dimension_embeddings), dtype=np.float32
-            )
+            self.matriz_embeddings_llm = np.zeros((0, self.dimension_embeddings), dtype=np.float32)
             return self.matriz_embeddings_llm
         matriz = self._codificar([self._texto_embedding(i) for i in ids])
         self.dimension_embeddings = int(matriz.shape[1])
@@ -902,9 +528,7 @@ class Indexer:
         if id_documento < len(self.matriz_embeddings_llm):
             self.matriz_embeddings_llm[id_documento] = vector
         else:
-            self.matriz_embeddings_llm = np.vstack(
-                [self.matriz_embeddings_llm, vector.reshape(1, -1)]
-            )
+            self.matriz_embeddings_llm = np.vstack([self.matriz_embeddings_llm, vector.reshape(1, -1)])
 
     def _matriz_embeddings_normalizada(self) -> np.ndarray | None:
         if self.matriz_embeddings_llm is None:
@@ -918,63 +542,44 @@ class Indexer:
         normas[normas == 0] = 1.0
         return matriz / normas
 
-    # ------------------------------------------------------------------
-    # Consultas (búsqueda y recomendación sobre embeddings)
-    # ------------------------------------------------------------------
-    def _tokens_meta(self, texto: str) -> set:
-        return set(_PALABRAS_RE.findall((texto or "").lower()))
+    def _tokens_meta(self, texto: str) -> set[str]:
+        return set(PALABRAS_RE.findall((texto or "").lower()))
 
     def _bonificacion_meta(self, consulta: str, id_documento: int) -> float:
         tokens = self._tokens_meta(consulta)
         if not tokens:
             return 0.0
-        titulo = self._tokens_meta(
-            self.titulos[id_documento] if id_documento < len(self.titulos) else ""
-        )
-        artista = self._tokens_meta(
-            self.artistas[id_documento] if id_documento < len(self.artistas) else ""
-        )
-        nombre = len(tokens & titulo) / max(len(tokens), 1)
-        autor = len(tokens & artista) / max(len(tokens), 1)
-        return 0.5 * nombre + 0.3 * autor
+        titulo = self._tokens_meta(self.titulos[id_documento] if id_documento < len(self.titulos) else "")
+        artista = self._tokens_meta(self.artistas[id_documento] if id_documento < len(self.artistas) else "")
+        return 0.5 * (len(tokens & titulo) / len(tokens)) + 0.3 * (len(tokens & artista) / len(tokens))
 
     def _resumen(self, id_documento: int, puntaje: float) -> dict[str, Any]:
         return {
             "video_id": self.ids[id_documento] if id_documento < len(self.ids) else "",
-            "title": self.titulos[id_documento]
-            if id_documento < len(self.titulos)
-            else "",
-            "artist": self.artistas[id_documento]
-            if id_documento < len(self.artistas)
-            else "",
-            "language": self.idiomas[id_documento]
-            if id_documento < len(self.idiomas)
-            else "",
+            "title": self.titulos[id_documento] if id_documento < len(self.titulos) else "",
+            "artist": self.artistas[id_documento] if id_documento < len(self.artistas) else "",
+            "language": self.idiomas[id_documento] if id_documento < len(self.idiomas) else "",
             "score": round(float(puntaje), 6),
         }
 
     def buscar(self, consulta: str, limite: int = 20) -> dict[str, Any]:
-        """Rank indexed songs against a free-text query using LLM embeddings."""
         limite = max(1, min(int(limite or 20), 100))
-        if not (consulta or "").strip() or not self.docs_id:
-            return {"query": consulta, "results": [], "engine": "embeddings"}
-
+        if not (consulta or "").strip():
+            return {"query": consulta, "results": []}
         matriz = self._matriz_embeddings_normalizada()
         if matriz is None:
             return {"query": consulta, "results": [], "engine": "none"}
 
-        vector = self._codificar([consulta])[0]
+        vector = np.asarray(self.embedding_de_texto(consulta), dtype=np.float32)
         norma = float(np.linalg.norm(vector))
-        if norma == 0:
-            return {"query": consulta, "results": [], "engine": "embeddings"}
-        similitudes = matriz @ (vector / norma)
+        if norma > 0:
+            vector = vector / norma
+        similitudes = matriz @ vector
 
-        orden = np.argsort(-similitudes)
         resultados = []
-        for posicion in orden:
-            id_documento = int(posicion)
-            puntaje = float(similitudes[id_documento])
-            puntaje += self._bonificacion_meta(consulta, id_documento)
+        for id_documento in np.argsort(-similitudes)[: limite * 2]:
+            id_documento = int(id_documento)
+            puntaje = float(similitudes[id_documento]) + self._bonificacion_meta(consulta, id_documento)
             if puntaje <= 0:
                 continue
             resultados.append(self._resumen(id_documento, puntaje))
@@ -986,51 +591,21 @@ class Indexer:
     def recomendar(self, video_ids: Sequence[str], limite: int = 10) -> dict[str, Any]:
         """Recommend songs similar to the given seeds (browser-owned history)."""
         limite = max(1, min(int(limite or 10), 50))
-        seeds = [
-            video_id
-            for video_id in dict.fromkeys(video_ids or [])
-            if video_id in self.ids
-        ]
+        seeds = [vid for vid in dict.fromkeys(video_ids or []) if vid in self.ids]
         if not seeds:
-            return {
-                "seed_video_id": "",
-                "recommendations": [],
-                "engine": "none",
-            }
+            return {"seed_video_id": "", "recommendations": [], "engine": "none"}
 
         matriz = self._matriz_embeddings_normalizada()
         if matriz is None:
-            return {
-                "seed_video_id": seeds[0],
-                "recommendations": [],
-                "engine": "none",
-            }
+            return {"seed_video_id": seeds[0], "recommendations": [], "engine": "none"}
 
-        indice_por_id = {video_id: i for i, video_id in enumerate(self.ids)}
-        totales: dict[int, float] = {}
-        for posicion, video_id in enumerate(seeds[:5]):
-            peso = 1.0 / (1 + posicion)
-            fila = indice_por_id[video_id]
-            similitudes = matriz @ matriz[fila]
-            for id_documento in np.argsort(-similitudes)[: limite * 3 + len(seeds)]:
-                id_documento = int(id_documento)
-                if self.ids[id_documento] in seeds:
-                    continue
-                totales[id_documento] = totales.get(id_documento, 0.0) + peso * float(
-                    similitudes[id_documento]
-                )
-
+        indice_por_id = {vid: i for i, vid in enumerate(self.ids)}
+        totales = self._aggregate_seed_similarities(matriz, indice_por_id, seeds, limite)
         semilla = indice_por_id[seeds[0]]
-        ranked = sorted(totales.items(), key=lambda fila: -fila[1])[:limite]
-        recomendaciones = []
-        for id_documento, similitud in ranked:
-            puntaje = (
-                0.85 * similitud
-                + 0.10 * self._jaccard_meta(semilla, id_documento, self.titulos)
-                + 0.05 * self._jaccard_meta(semilla, id_documento, self.artistas)
-            )
-            recomendaciones.append(self._resumen(id_documento, puntaje))
-
+        recomendaciones = [
+            self._resumen(doc_id, self._blend_rec_score(semilla, doc_id, sim))
+            for doc_id, sim in sorted(totales.items(), key=lambda fila: -fila[1])[:limite]
+        ]
         return {
             "seed_video_id": seeds[0],
             "seed_video_ids": seeds,
@@ -1038,6 +613,31 @@ class Indexer:
             "engine": "embeddings",
             "weights": {"name": 0.10, "artist": 0.05, "lyrics": 0.85},
         }
+
+    def _aggregate_seed_similarities(
+        self,
+        matriz: np.ndarray,
+        indice_por_id: dict[str, int],
+        seeds: Sequence[str],
+        limite: int,
+    ) -> dict[int, float]:
+        totales: dict[int, float] = {}
+        seed_set = set(seeds)
+        for posicion, video_id in enumerate(seeds[:5]):
+            peso = 1.0 / (1 + posicion)
+            similitudes = matriz @ matriz[indice_por_id[video_id]]
+            for doc_id in np.argsort(-similitudes)[: limite * 3 + len(seeds)]:
+                doc_idx = int(doc_id)
+                if self.ids[doc_idx] not in seed_set:
+                    totales[doc_idx] = totales.get(doc_idx, 0.0) + peso * float(similitudes[doc_idx])
+        return totales
+
+    def _blend_rec_score(self, semilla: int, doc_id: int, similitud: float) -> float:
+        return (
+            0.85 * similitud
+            + 0.10 * self._jaccard_meta(semilla, doc_id, self.titulos)
+            + 0.05 * self._jaccard_meta(semilla, doc_id, self.artistas)
+        )
 
     def _jaccard_meta(self, izquierda: int, derecha: int, campo: list[str]) -> float:
         if izquierda >= len(campo) or derecha >= len(campo):
@@ -1078,126 +678,76 @@ class Indexer:
             "backends": backends,
             "embedding_model": self.modelo_id,
             "embedding_dim": self.dimension_embeddings,
-            "embedding_provider": "sentence-transformers",
-            "embedding_device": self.embedding_device,
-            "embedding_batch_size": EMBEDDING_BATCH,
+            "embedding_batch_size": int(os.environ.get("EMBEDDING_BATCH_SIZE", "4")),
             "embedding_cache": {
                 "enabled": bool(self.cache_dir),
                 "hits": self.cache_hits,
                 "misses": self.cache_misses,
             },
-            "state": self.STATES.get(self.state, ""),
         }
 
-    async def get_state(self) -> int:
-        return self.state
-
-    # ------------------------------------------------------------------
-    # Publicación a la nube (solo canciones + embeddings LLM)
-    # ------------------------------------------------------------------
     def _documento_de_cancion(
         self, cancion: dict[str, Any], ahora: float | None = None
     ) -> dict[str, Any] | None:
-        video_id = str(cancion.get("video_id") or cancion.get("videoId") or "")
-        if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id or ""):
-            return None
-        letra = str(cancion.get("lyrics") or "")
-        if not letra.strip():
-            return None
-        return {
-            "videoId": video_id,
-            "title": str(cancion.get("track") or cancion.get("title") or ""),
-            "youtubeTitle": str(cancion.get("title") or cancion.get("track") or ""),
-            "artist": str(cancion.get("artist") or ""),
-            "language": str(cancion.get("language") or ""),
-            "languages": list(
-                cancion.get("languages")
-                or cancion.get("idiomas_detectados")
-                or ([cancion.get("language")] if cancion.get("language") else [])
-            ),
-            "lyrics": letra,
-            "backend": str(cancion.get("backend") or ""),
-            "schemaVersion": 1,
-            "updatedAt": ahora or time.time(),
-        }
+        return build_mongo_document(cancion, ahora=ahora)
 
     def _documentos_mongo(self) -> list[dict[str, Any]]:
         documentos = []
         vistos: set[str] = set()
         for i in sorted(self.docs_id):
-            documento = self._documento_de_cancion(
+            doc = build_mongo_document(
                 {
                     "video_id": self.ids[i] if i < len(self.ids) else "",
                     "track": self.titulos[i] if i < len(self.titulos) else "",
                     "artist": self.artistas[i] if i < len(self.artistas) else "",
                     "language": self.idiomas[i] if i < len(self.idiomas) else "",
-                    "languages": list(
-                        self.idiomas_detectados[i]
-                        if i < len(self.idiomas_detectados)
-                        else []
-                    ),
+                    "languages": list(self.idiomas_detectados[i] if i < len(self.idiomas_detectados) else []),
                     "lyrics": self.letras[i] if i < len(self.letras) else "",
                     "backend": self.backends[i] if i < len(self.backends) else "",
                 }
             )
-            if documento is None or documento["videoId"] in vistos:
-                continue
-            vistos.add(documento["videoId"])
-            documentos.append(documento)
+            if doc is not None and doc["videoId"] not in vistos:
+                vistos.add(doc["videoId"])
+                documentos.append(doc)
         return documentos
 
-    def _puntos_de_canciones(
-        self, canciones: list[dict[str, Any]]
-    ) -> list[dict[str, Any]]:
-        validas = []
-        for cancion in canciones:
-            documento = self._documento_de_cancion(cancion)
-            if documento is not None:
-                validas.append((documento, cancion))
+    def _puntos_de_canciones(self, canciones: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        validas = [(doc, cancion) for cancion in canciones if (doc := build_mongo_document(cancion)) is not None]
         if not validas:
             return []
-        vectores = self._codificar(
-            [
-                limpiar_letra(documento["lyrics"]) or documento["lyrics"]
-                for documento, _ in validas
-            ]
-        )
+        vectores = self._codificar([limpiar_letra(doc["lyrics"]) or doc["lyrics"] for doc, _ in validas])
         self.dimension_embeddings = int(vectores.shape[1])
         return [
             {
-                "id": id_punto(documento["videoId"]),
-                "vector": vector.astype(float).tolist(),
+                "id": id_punto(doc["videoId"]),
+                "vector": vec.astype(float).tolist(),
                 "payload": {
-                    "video_id": documento["videoId"],
-                    "title": documento["title"],
-                    "artist": documento["artist"],
-                    "language": documento["language"],
+                    "video_id": doc["videoId"],
+                    "title": doc["title"],
+                    "artist": doc["artist"],
+                    "language": doc["language"],
                 },
             }
-            for (documento, _), vector in zip(validas, vectores)
+            for (doc, _), vec in zip(validas, vectores)
         ]
 
     def _puntos_qdrant(self) -> list[dict[str, Any]]:
         if self.matriz_embeddings_llm is None:
             return []
-        puntos = []
-        for i in sorted(self.docs_id):
-            video_id = self.ids[i] if i < len(self.ids) else ""
-            if not video_id:
-                continue
-            puntos.append(
-                {
-                    "id": id_punto(video_id),
-                    "vector": self.matriz_embeddings_llm[i].astype(float).tolist(),
-                    "payload": {
-                        "video_id": video_id,
-                        "title": self.titulos[i] or "",
-                        "artist": self.artistas[i] or "",
-                        "language": self.idiomas[i] or "",
-                    },
-                }
-            )
-        return puntos
+        return [
+            {
+                "id": id_punto(self.ids[i]),
+                "vector": self.matriz_embeddings_llm[i].astype(float).tolist(),
+                "payload": {
+                    "video_id": self.ids[i],
+                    "title": self.titulos[i] or "",
+                    "artist": self.artistas[i] or "",
+                    "language": self.idiomas[i] or "",
+                },
+            }
+            for i in sorted(self.docs_id)
+            if i < len(self.ids) and self.ids[i]
+        ]
 
     def publicar(
         self,
@@ -1209,109 +759,38 @@ class Indexer:
         lote: int = 64,
         solo: Iterable[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
-        """Write songs to Atlas and LLM embeddings to Qdrant. Nothing else.
-
-        ``solo`` limits the write to a freshly indexed batch: only those songs are
-        embedded and upserted, instead of re-encoding the whole library.
-        """
-        from pymongo import MongoClient, UpdateOne
-
-        uri = (
-            mongo_uri
-            or os.environ.get("MONGODB_URI")
-            or os.environ.get("MONGO_URI")
-            or ""
-        ).strip()
-        db_name = db_name or os.environ.get("MONGODB_DB") or "lirify"
-        qdrant_url = (qdrant_url or os.environ.get("QDRANT_URL") or "").strip()
-        qdrant_api_key = (
-            qdrant_api_key or os.environ.get("QDRANT_API_KEY") or ""
-        ).strip()
-        coleccion = (
-            coleccion or os.environ.get("QDRANT_COLLECTION") or "lirify_lyrics_qwen3"
-        ).strip()
-
-        if not uri:
-            raise RuntimeError("MONGODB_URI is required to publish")
-
-        puntos = None
-        if solo is None:
-            canciones = self._documentos_mongo()
-        else:
-            lote_canciones = list(solo)
-            documentos = [
-                documento
-                for documento in (
-                    self._documento_de_cancion(cancion) for cancion in lote_canciones
-                )
-                if documento is not None
-            ]
-            canciones = documentos
-            puntos = self._puntos_de_canciones(lote_canciones)
-        if not canciones:
-            raise RuntimeError(
-                "Nothing indexed yet: index a playlist before publishing"
-            )
-        if solo is None and self.matriz_embeddings_llm is None:
-            self.construir_matriz_embeddings_llm()
-
-        vectores = 0
-        if qdrant_url:
-            vectores = self._publicar_qdrant(
-                qdrant_url, qdrant_api_key, coleccion, lote, puntos
-            )
-
-        cliente = MongoClient(uri, serverSelectionTimeoutMS=15000)
-        try:
-            base = cliente[db_name]
-            try:
-                base["songs"].create_index("videoId", unique=True)
-                base["songs"].create_index("language")
-            except Exception as exc:  # noqa: BLE001 - an existing cluster keeps serving
-                print(f"[lirify] song indexes not created: {exc}", flush=True)
-            operaciones = [
-                UpdateOne(
-                    {"videoId": cancion["videoId"]},
-                    {
-                        "$set": cancion,
-                        "$setOnInsert": {"createdAt": cancion["updatedAt"]},
-                    },
-                    upsert=True,
-                )
-                for cancion in canciones
-            ]
-            resultado = base["songs"].bulk_write(operaciones, ordered=False)
-            escritos = int(resultado.upserted_count + resultado.modified_count)
-
-            estadisticas = self.estadisticas()
-            base["index_stats"].update_one(
-                {"_id": "global"},
-                {
-                    "$set": {
-                        "build": estadisticas,
-                        "updatedAt": time.time(),
-                        "schemaVersion": 1,
-                    },
-                    "$inc": {"revision": 1},
-                },
-                upsert=True,
-            )
-            documento = base["index_stats"].find_one({"_id": "global"}) or {}
-            revision = int(documento.get("revision") or 0)
-        finally:
-            cliente.close()
-
+        """Write songs to Atlas and LLM embeddings to Qdrant. Nothing else."""
+        target = PublishTarget.from_args(mongo_uri, db_name, qdrant_url, qdrant_api_key, coleccion, lote)
+        canciones, puntos = self._prepare_publish_payload(solo)
+        vectores = upsert_qdrant_points(target, puntos if puntos is not None else self._puntos_qdrant(), self.dimension_embeddings)
+        escritos, revision = upsert_mongo_songs(target, canciones, self.estadisticas())
         return {
             "published": True,
             "songs": len(canciones),
             "written": escritos,
             "vectors": vectores,
             "revision": revision,
-            "database": db_name,
-            "collection": coleccion if qdrant_url else "",
+            "database": target.db_name,
+            "collection": target.collection if target.qdrant_url else "",
             "embedding_model": self.modelo_id,
             "embedding_dim": self.dimension_embeddings,
         }
+
+    def _prepare_publish_payload(
+        self, solo: Iterable[dict[str, Any]] | None
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]] | None]:
+        if solo is None:
+            canciones = self._documentos_mongo()
+            puntos = None
+            if canciones and self.matriz_embeddings_llm is None:
+                self.construir_matriz_embeddings_llm()
+        else:
+            lote_canciones = list(solo)
+            canciones = [doc for c in lote_canciones if (doc := build_mongo_document(c)) is not None]
+            puntos = self._puntos_de_canciones(lote_canciones)
+        if not canciones:
+            raise RuntimeError("Nothing indexed yet: index a playlist before publishing")
+        return canciones, puntos
 
     def _publicar_qdrant(
         self,
@@ -1321,53 +800,13 @@ class Indexer:
         lote: int,
         puntos: list[dict[str, Any]] | None = None,
     ) -> int:
-        import requests
-
-        if puntos is None:
-            puntos = self._puntos_qdrant()
-        if not puntos:
-            return 0
-        base = url.rstrip("/")
-        cabeceras = {"Content-Type": "application/json"}
-        if api_key:
-            cabeceras["api-key"] = api_key
-        recurso = f"{base}/collections/{coleccion}"
-
-        respuesta = requests.get(recurso, headers=cabeceras, timeout=15)
-        if respuesta.status_code == 404:
-            creada = requests.put(
-                recurso,
-                headers=cabeceras,
-                json={
-                    "vectors": {
-                        "size": self.dimension_embeddings,
-                        "distance": "Cosine",
-                    }
-                },
-                timeout=30,
-            )
-            if creada.status_code >= 400:
-                raise RuntimeError(
-                    f"qdrant create {coleccion} -> {creada.status_code}: "
-                    f"{creada.text[:300]}"
-                )
-
-        elif respuesta.status_code >= 400:
-            raise RuntimeError(f"Qdrant collection lookup failed ({respuesta.status_code})")
-
-        escritos = 0
-        for inicio in range(0, len(puntos), max(1, lote)):
-            chunk = puntos[inicio : inicio + max(1, lote)]
-            subida = requests.put(
-                f"{recurso}/points?wait=true",
-                headers=cabeceras,
-                json={"points": chunk},
-                timeout=60,
-            )
-            if subida.status_code >= 400 or (subida.json().get("result") or {}).get("status") != "completed":
-                raise RuntimeError(
-                    f"qdrant upsert -> {subida.status_code}: {subida.text[:300]}"
-                )
-            escritos += len(chunk)
-        return escritos
-
+        target = PublishTarget(
+            mongo_uri="unused",
+            db_name="unused",
+            qdrant_url=url,
+            qdrant_api_key=api_key,
+            collection=coleccion,
+            batch_size=max(1, lote),
+        )
+        resolved = puntos if puntos is not None else self._puntos_qdrant()
+        return upsert_qdrant_points(target, resolved, self.dimension_embeddings)

@@ -117,71 +117,9 @@ class Pipeline:
             self._actualizar(job, status="indexing", stage="scrape")
             try:
                 if self.auto_publicar and self.publish_batch > 0:
-                    agregados_total = 0
-
-                    def publicar_lote(lote_canciones: list[dict[str, Any]]) -> None:
-                        nonlocal agregados_total
-                        agregados = self._publicar_lote_nuevo(lote_canciones)
-                        if not agregados:
-                            return
-                        agregados_total += agregados
-                        self._actualizar(
-                            job, added=agregados_total, stage="published"
-                        )
-
-                    total = await asyncio.to_thread(
-                        ingest.cargar_playlist_por_lotes,
-                        url,
-                        limite,
-                        self.publish_batch,
-                        publicar_lote,
-                        lambda etapa, **campos: self._progreso(job, etapa, campos),
-                    )
-                    if total == 0:
-                        self._actualizar(
-                            job,
-                            status="skipped",
-                            stage="scrape",
-                            error="No song with lyrics was found",
-                        )
-                    else:
-                        self._actualizar(
-                            job,
-                            status="committed",
-                            stage="published",
-                            added=agregados_total,
-                            error=(
-                                ""
-                                if agregados_total
-                                else "No new song with lyrics was found"
-                            ),
-                        )
+                    await self._procesar_en_lotes(job, url, limite)
                 else:
-                    canciones = await asyncio.to_thread(
-                        ingest.cargar_playlist,
-                        url,
-                        limite,
-                        lambda etapa, **campos: self._progreso(job, etapa, campos),
-                    )
-                    if not canciones:
-                        self._actualizar(
-                            job,
-                            status="skipped",
-                            stage="scrape",
-                            error="No song with lyrics was found",
-                        )
-                        self._finalizar_job(job)
-                        return
-
-                    self._actualizar(job, status="indexing", stage="index")
-                    if self.auto_publicar:
-                        self._actualizar(job, stage="publish")
-                        nuevos = await asyncio.to_thread(self._publicar_lote_nuevo, canciones)
-                        etapa = "published" if nuevos else "index"
-                    else:
-                        nuevos = len(await asyncio.to_thread(self._indexar_lote, canciones))
-                        etapa = "index"
-                    self._actualizar(job, status="committed", stage=etapa, added=nuevos)
+                    await self._procesar_completo(job, url, limite)
             except Exception as exc:  # noqa: BLE001 - job boundary
                 self.ultimo_error = f"{type(exc).__name__}: {exc}"
                 self._actualizar(
@@ -192,6 +130,60 @@ class Pipeline:
                     error_code=self._codigo_error(str(exc)),
                 )
         self._finalizar_job(job)
+
+    async def _procesar_en_lotes(
+        self, job: dict[str, Any], url: str, limite: int | None
+    ) -> None:
+        agregados_total = 0
+
+        def publicar_lote(lote_canciones: list[dict[str, Any]]) -> None:
+            nonlocal agregados_total
+            agregados = self._publicar_lote_nuevo(lote_canciones)
+            if not agregados:
+                return
+            agregados_total += agregados
+            self._actualizar(job, added=agregados_total, stage="published")
+
+        total = await asyncio.to_thread(
+            ingest.cargar_playlist_por_lotes,
+            url,
+            limite,
+            self.publish_batch,
+            publicar_lote,
+            lambda etapa, **campos: self._progreso(job, etapa, campos),
+        )
+        if total == 0:
+            self._actualizar(job, status="skipped", stage="scrape", error="No song with lyrics was found")
+            return
+        self._actualizar(
+            job,
+            status="committed",
+            stage="published",
+            added=agregados_total,
+            error="" if agregados_total else "No new song with lyrics was found",
+        )
+
+    async def _procesar_completo(
+        self, job: dict[str, Any], url: str, limite: int | None
+    ) -> None:
+        canciones = await asyncio.to_thread(
+            ingest.cargar_playlist,
+            url,
+            limite,
+            lambda etapa, **campos: self._progreso(job, etapa, campos),
+        )
+        if not canciones:
+            self._actualizar(job, status="skipped", stage="scrape", error="No song with lyrics was found")
+            return
+        self._actualizar(job, status="indexing", stage="index")
+        if self.auto_publicar:
+            self._actualizar(job, stage="publish")
+            nuevos = await asyncio.to_thread(self._publicar_lote_nuevo, canciones)
+            etapa = "published" if nuevos else "index"
+        else:
+            nuevos = len(await asyncio.to_thread(self._indexar_lote, canciones))
+            etapa = "index"
+        self._actualizar(job, status="committed", stage=etapa, added=nuevos)
 
     def _indexar_lote(self, canciones: list[dict[str, Any]]) -> list[int]:
         with self._lock:
@@ -284,59 +276,51 @@ class Pipeline:
 
     def cargar_desde_atlas(self, limite: int | None = None) -> int:
         """Hydrate the in-memory index from Atlas (songs are the source of truth)."""
-        import re
-
-        from pymongo import MongoClient
-
-        uri = (
-            os.environ.get("MONGODB_URI") or os.environ.get("MONGO_URI") or ""
-        ).strip()
-        if not uri:
+        canciones = self._fetch_atlas_songs(limite)
+        if not canciones:
             return 0
-        base = MongoClient(uri, serverSelectionTimeoutMS=15000)[
-            os.environ.get("MONGODB_DB") or "lirify"
-        ]
-        consulta = base["songs"].find(
-            {},
-            {
-                "_id": 0,
-                "videoId": 1,
-                "title": 1,
-                "artist": 1,
-                "language": 1,
-                "lyrics": 1,
-                "backend": 1,
-            },
-        )
-        if limite:
-            consulta = consulta.limit(limite)
-
-        canciones = []
-        for documento in consulta:
-            video_id = str(documento.get("videoId") or "")
-            if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
-                continue
-            letra = str(documento.get("lyrics") or "")
-            if not letra.strip():
-                continue
-            canciones.append(
-                {
-                    "video_id": video_id,
-                    "track": documento.get("title") or "",
-                    "title": documento.get("title") or "",
-                    "artist": documento.get("artist") or "",
-                    "language": documento.get("language") or "",
-                    "languages": list(documento.get("languages") or []),
-                    "lyrics": letra,
-                    "backend": documento.get("backend") or "",
-                }
-            )
-        base.client.close()
-
         with self._lock:
             self.indexer.indexar_canciones(canciones, calcular_embeddings=False)
         print(f"[lirify] loaded {len(canciones)} songs from Atlas", flush=True)
         return len(canciones)
+
+    def _fetch_atlas_songs(self, limite: int | None) -> list[dict[str, Any]]:
+        import re
+
+        from pymongo import MongoClient
+
+        uri = (os.environ.get("MONGODB_URI") or os.environ.get("MONGO_URI") or "").strip()
+        if not uri:
+            return []
+        base = MongoClient(uri, serverSelectionTimeoutMS=15000)[os.environ.get("MONGODB_DB") or "lirify"]
+        try:
+            consulta = base["songs"].find(
+                {},
+                {"_id": 0, "videoId": 1, "title": 1, "artist": 1, "language": 1, "lyrics": 1, "backend": 1},
+            )
+            if limite:
+                consulta = consulta.limit(limite)
+            canciones = []
+            for doc in consulta:
+                video_id = str(doc.get("videoId") or "")
+                letra = str(doc.get("lyrics") or "")
+                if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id) or not letra.strip():
+                    continue
+                canciones.append(
+                    {
+                        "video_id": video_id,
+                        "track": doc.get("title") or "",
+                        "title": doc.get("title") or "",
+                        "artist": doc.get("artist") or "",
+                        "language": doc.get("language") or "",
+                        "languages": list(doc.get("languages") or []),
+                        "lyrics": letra,
+                        "backend": doc.get("backend") or "",
+                    }
+                )
+            return canciones
+        finally:
+            base.client.close()
 
     def reiniciar_indice(self) -> int:
         """Drop the in-memory index and rehydrate terms from Atlas."""
