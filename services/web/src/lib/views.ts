@@ -120,11 +120,7 @@ function artistHref(artistId: string): string {
 function playlistHref(id: string): string {
   return `#/playlist/${encodeURIComponent(id)}`;
 }
-
-// ---------------------------------------------------------------------------
 // Cards
-// ---------------------------------------------------------------------------
-
 export function trackCard(track: Track, sourceKey: string, options: RenderOptions = {}): HTMLElement {
   const card = cloneTemplate(options.video ? "tpl-video-card" : "tpl-track-card");
   card.dataset.trackId = track.id;
@@ -309,11 +305,7 @@ export function trackRow(
   }
   return row;
 }
-
-// ---------------------------------------------------------------------------
 // Shared blocks
-// ---------------------------------------------------------------------------
-
 function trackTable(tracks: Track[], sourceKey: string, queueTracks: Track[] = tracks): HTMLElement {
   registerSource(sourceKey, queueTracks);
   const wrap = document.createElement("div");
@@ -426,11 +418,7 @@ function skeletonView(target: HTMLElement) {
       .map(() => `<div class="skeleton-card"><div class="art skeleton"></div><div class="line skeleton"></div><div class="line short skeleton"></div></div>`)
       .join("")}</div></div>`;
 }
-
-// ---------------------------------------------------------------------------
 // Home
-// ---------------------------------------------------------------------------
-
 function showCourseLanding(root: HTMLElement): void {
   root.replaceChildren(
     courseLanding(
@@ -633,11 +621,7 @@ async function renderHome(root: HTMLElement, token: number): Promise<void> {
     player.playTrack(queue[0], queue);
   });
 }
-
-// ---------------------------------------------------------------------------
 // Search
-// ---------------------------------------------------------------------------
-
 async function renderSearch(root: HTMLElement, token: number, query: string): Promise<void> {
   if (!query.trim()) {
     showCourseLanding(root);
@@ -697,11 +681,7 @@ async function renderSearch(root: HTMLElement, token: number, query: string): Pr
     status.append(" ", retry);
   }
 }
-
-// ---------------------------------------------------------------------------
 // Library
-// ---------------------------------------------------------------------------
-
 function renderImport(root: HTMLElement, token: number): void {
   const section = document.createElement("section");
   section.className = "import-view";
@@ -1078,11 +1058,7 @@ async function renderLibrary(root: HTMLElement, token: number, tab: LibraryTab):
     body.replaceChildren(errorState(String((error as Error).message || error)));
   }
 }
-
-// ---------------------------------------------------------------------------
 // Artist
-// ---------------------------------------------------------------------------
-
 async function renderArtist(root: HTMLElement, token: number, artistId: string): Promise<void> {
   skeletonView(root);
   let data;
@@ -1157,11 +1133,7 @@ async function renderArtist(root: HTMLElement, token: number, artistId: string):
   }
   root.replaceChildren(wrap);
 }
-
-// ---------------------------------------------------------------------------
 // Playlist
-// ---------------------------------------------------------------------------
-
 async function renderPlaylist(root: HTMLElement, token: number, playlistId: string): Promise<void> {
   skeletonView(root);
   let data;
@@ -1285,18 +1257,11 @@ async function renderPlaylist(root: HTMLElement, token: number, playlistId: stri
   wrap.appendChild(section);
   root.replaceChildren(wrap);
 }
-
-// ---------------------------------------------------------------------------
 // Videos (unified with Library -> Videos tab)
-// ---------------------------------------------------------------------------
-
 async function renderVideos(root: HTMLElement, token: number): Promise<void> {
   await renderLibrary(root, token, "videos");
 }
-// ---------------------------------------------------------------------------
 // Router
-// ---------------------------------------------------------------------------
-
 let lastRoute: Route = { name: "search" };
 
 export function currentRoute(): Route {
@@ -1368,11 +1333,7 @@ export function sourceTracks(key: string | undefined, fallback: Track): Track[] 
   const list = sources.get(key);
   return list?.length ? list : [fallback];
 }
-
-// ---------------------------------------------------------------------------
 // Delegated view events
-// ---------------------------------------------------------------------------
-
 export function bindViewEvents(): void {
   const root = document.getElementById("view");
   if (!root) return;

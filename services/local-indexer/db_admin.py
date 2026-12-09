@@ -155,10 +155,7 @@ class DbAdmin:
             and cancion["language"] not in cancion["languages"]
         ):
             cancion["languages"].insert(0, cancion["language"])
-
-    # ------------------------------------------------------------------
     # Backends
-    # ------------------------------------------------------------------
     def _requerir_mongo(self) -> None:
         if not _mongo_uri():
             raise DbError("MONGODB_URI is not configured", 503)
@@ -203,45 +200,12 @@ class DbAdmin:
             return {}
         return respuesta.json()
 
-    # ------------------------------------------------------------------
     # Overview
-    # ------------------------------------------------------------------
     def overview(self) -> dict[str, Any]:
-        cliente, base = self._mongo()
-        try:
-            mongo_total = int(base["songs"].count_documents({}))
-            stats = base["index_stats"].find_one({"_id": "global"}) or {}
-        finally:
-            cliente.close()
-
-        coleccion = self._qdrant("GET", "")
-        qdrant: dict[str, Any] = {
-            "url": _qdrant_url(),
-            "collection": _collection(),
-            "reachable": bool(_qdrant_url()),
-            "exists": coleccion is not None,
-            "points": 0,
-            "dim": 0,
-            "distance": "",
-        }
-        if coleccion:
-            resultado = coleccion.get("result") or {}
-            qdrant["points"] = int(resultado.get("points_count") or 0)
-            vectores = (resultado.get("config") or {}).get("params", {}).get(
-                "vectors"
-            ) or {}
-            qdrant["dim"] = int(vectores.get("size") or 0)
-            qdrant["distance"] = str(vectores.get("distance") or "")
-
         indice = self.pipeline.indexer
         return {
-            "mongo": {
-                "database": _db_name(),
-                "songs": mongo_total,
-                "revision": int(stats.get("revision") or 0),
-                "updated_at": stats.get("updatedAt"),
-            },
-            "qdrant": qdrant,
+            "mongo": self._mongo_overview(),
+            "qdrant": self._qdrant_overview(),
             "embedding": {
                 "model": indice.modelo_id,
                 "dim": indice.dimension_embeddings,
@@ -262,9 +226,39 @@ class DbAdmin:
             },
         }
 
-    # ------------------------------------------------------------------
+    def _mongo_overview(self) -> dict[str, Any]:
+        cliente, base = self._mongo()
+        try:
+            mongo_total = int(base["songs"].count_documents({}))
+            stats = base["index_stats"].find_one({"_id": "global"}) or {}
+        finally:
+            cliente.close()
+        return {
+            "database": _db_name(),
+            "songs": mongo_total,
+            "revision": int(stats.get("revision") or 0),
+            "updated_at": stats.get("updatedAt"),
+        }
+
+    def _qdrant_overview(self) -> dict[str, Any]:
+        coleccion = self._qdrant("GET", "")
+        qdrant: dict[str, Any] = {
+            "url": _qdrant_url(),
+            "collection": _collection(),
+            "reachable": bool(_qdrant_url()),
+            "exists": coleccion is not None,
+            "points": 0,
+            "dim": 0,
+            "distance": "",
+        }
+        if coleccion:
+            resultado = coleccion.get("result") or {}
+            qdrant["points"] = int(resultado.get("points_count") or 0)
+            vectores = (resultado.get("config") or {}).get("params", {}).get("vectors") or {}
+            qdrant["dim"] = int(vectores.get("size") or 0)
+            qdrant["distance"] = str(vectores.get("distance") or "")
+        return qdrant
     # MongoDB CRUD
-    # ------------------------------------------------------------------
     def listar_canciones(
         self, offset: int = 0, limit: int = 50, consulta: str = ""
     ) -> dict[str, Any]:
@@ -369,10 +363,7 @@ class DbAdmin:
             self.pipeline.indexer.eliminar_cancion(video_id)
         self._eliminar_punto(video_id)
         return {"deleted": True, "video_id": video_id}
-
-    # ------------------------------------------------------------------
     # Qdrant CRUD
-    # ------------------------------------------------------------------
     def listar_vectores(
         self, limit: int = 50, cursor: str | None = None
     ) -> dict[str, Any]:
@@ -414,10 +405,7 @@ class DbAdmin:
     def eliminar_vector(self, video_id: str) -> dict[str, Any]:
         self._eliminar_punto(video_id)
         return {"deleted": True, "video_id": video_id}
-
-    # ------------------------------------------------------------------
     # Query embeddings (same model as indexing)
-    # ------------------------------------------------------------------
     def embeber_textos(self, textos: list[str]) -> dict[str, Any]:
         limpios = [str(texto or "") for texto in textos][:16]
         if not limpios:
@@ -471,10 +459,7 @@ class DbAdmin:
             "engine": "embeddings",
             "model": self.pipeline.indexer.modelo_id,
         }
-
-    # ------------------------------------------------------------------
     # Maintenance
-    # ------------------------------------------------------------------
     def reconstruir_vectores(self) -> dict[str, Any]:
         """Verify a staging collection before switching the configured alias."""
         self._requerir_mongo()

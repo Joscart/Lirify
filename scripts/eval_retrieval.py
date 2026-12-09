@@ -27,7 +27,7 @@ import statistics
 import time
 from typing import Callable, Iterable
 
-from course_search import RECOMMENDATION_LIMIT, RESULT_LIMIT
+from course_search import CANDIDATE_LIMIT, RECOMMENDATION_LIMIT, build_payload
 from tfidf_engine import TfidfEngine, tokenize
 
 
@@ -232,21 +232,27 @@ def corpus_stats(songs: list[dict[str, object]], engine: TfidfEngine) -> dict[st
 
 
 def check_disjoint_recommendations(engine: TfidfEngine, queries: list[dict]) -> dict[str, object]:
+    """Verify disjointness through the production ``course_search.build_payload`` assembler."""
+    by_id = {song["video_id"]: song for song in engine.songs if song.get("video_id")}
     checked = 0
     all_disjoint = True
     all_three = True
     for item in queries:
-        res = engine.search(str(item["query"]), 20)["results"]
-        top10 = res[:RESULT_LIMIT]
-        top_ids = {r["video_id"] for r in top10}
-        for row in top10:
-            recs = [
-                r["video_id"]
-                for r in engine.recommend(row["video_id"], 20)["recommendations"]
-                if r["video_id"] not in top_ids
-            ][:RECOMMENDATION_LIMIT]
+        query = str(item["query"])
+        payload = build_payload(
+            query,
+            len(engine.songs),
+            engine.search(query, CANDIDATE_LIMIT),
+            lookup=by_id.get,
+            similar=lambda vid, lim: engine.recommend(vid, lim)["recommendations"],
+            snippet=lambda _song, _q: "",
+        )
+        results = payload["results"]
+        top_ids = {r["video_id"] for r in results}
+        for row in results:
+            recs = row.get("recommendations") or []
             checked += 1
-            if set(recs) & top_ids:
+            if {r["video_id"] for r in recs} & top_ids:
                 all_disjoint = False
             if len(recs) != RECOMMENDATION_LIMIT:
                 all_three = False

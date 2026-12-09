@@ -165,11 +165,7 @@ async def _observability_and_rate_limit(request: Request, call_next):
             flush=True,
         )
     return response
-
-
-# ---------------------------------------------------------------------------
 # State
-# ---------------------------------------------------------------------------
 def _stats_counts(songs: list[dict[str, Any]]) -> dict[str, int]:
     languages: dict[str, int] = {}
     backends: dict[str, int] = {}
@@ -315,11 +311,7 @@ def ensure_fresh_index() -> None:
 def catalog_state() -> dict[str, Any]:
     ensure_fresh_index()
     return CATALOG.state
-
-
-# ---------------------------------------------------------------------------
 # Ranking over pre-computed LLM embeddings
-# ---------------------------------------------------------------------------
 def _tokens(texto: str) -> set[str]:
     return set(re.findall(r"[^\W\d_]+", (texto or "").lower()))
 
@@ -678,11 +670,7 @@ def recommend(video_id: str, limit: int = 10, seeds: str = "", mode: str = "auto
     if not payload["recommendations"] and song_meta(video_id) is None:
         raise HTTPException(404, "Unknown video id")
     return {"video_id": video_id, **payload}
-
-
-# ---------------------------------------------------------------------------
 # Stats and health
-# ---------------------------------------------------------------------------
 def stats_payload() -> dict[str, Any]:
     ensure_fresh_index()
     catalog = CATALOG
@@ -844,11 +832,7 @@ async def bot_surface(path: str):
     if path == "health":
         return {"status": "ok", "mode": SERVING_MODE, "serve_only": True}
     _require_indexer(f"/api/v1/bot/{path}")
-
-
-# ---------------------------------------------------------------------------
 # Lifecycle
-# ---------------------------------------------------------------------------
 async def load_initial_catalog() -> None:
     while not CATALOG.loaded:
         await asyncio.to_thread(load_state)

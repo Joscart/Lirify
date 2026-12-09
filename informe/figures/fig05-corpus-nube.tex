@@ -38,7 +38,7 @@
 \node[font=\sffamily\small\bfseries, text=upsslate] at (-0.85, -1.75) {beso};
 \node[font=\sffamily\small\bfseries, text=upsgold] at (0.95, -1.8) {calor};
 
-% Panel (b): TF-IDF MRR@10 y NDCG@10 por categoria (35 consultas)
+% Panel (b): Aciertos de TF-IDF en puesto 1 y top 10 (35 consultas)
 \begin{axis}[
   name=ax2,
   at={(cloud.south east)},
@@ -46,25 +46,25 @@
   xshift=1.4cm,
   width=6.8cm,
   height=4.7cm,
-  title={\textbf{(b) TF--IDF por categoría (35 consultas)}},
+  title={\textbf{(b) Aciertos TF--IDF en puesto 1 (35 consultas)}},
   title style={font=\sffamily\footnotesize},
   ybar=2pt,
-  bar width=9pt,
+  bar width=14pt,
   xlabel={Tipo de consulta},
-  ylabel={Métrica $[0,1]$},
+  ylabel={Porcentaje de aciertos (\%)},
   xlabel style={font=\sffamily\scriptsize},
   ylabel style={font=\sffamily\scriptsize},
   tick label style={font=\sffamily\scriptsize},
-  ymin=0, ymax=1.18,
+  ymin=0, ymax=115,
   ymajorgrids=true,
   grid style={gray!20},
-  symbolic x coords={Literal,Título/Art.,Paráfrasis,Global},
+  symbolic x coords={Literal,Tít./Art.,Paráf./Otro,Global},
   xtick=data,
-  legend style={at={(0.98,0.97)},anchor=north east,font=\sffamily\tiny,draw=gray!40}
+  nodes near coords,
+  nodes near coords style={font=\sffamily\tiny},
+  nodes near coords align={vertical}
 ]
-\addplot[fill=upsblue!78, draw=upsnavy] coordinates {(Literal,1.00) (Título/Art.,1.00) (Paráfrasis,0.20) (Global,0.8857)};
-\addplot[fill=upsemerald!78, draw=upsemerald] coordinates {(Literal,1.00) (Título/Art.,1.00) (Paráfrasis,0.1226) (Global,0.8747)};
-\legend{MRR@10, NDCG@10}
+\addplot[fill=upsblue!78, draw=upsnavy] coordinates {(Literal,100) (Tít./Art.,100) (Paráf./Otro,20) (Global,88.6)};
 \end{axis}
 \end{tikzpicture}
 \end{document}
