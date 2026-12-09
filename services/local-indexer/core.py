@@ -244,35 +244,7 @@ class Indexer:
             self.backends.append("")
             self.letras.append("")
 
-    # ------------------------------------------------------------------
     # Persistencia local (JSON) para inspección y arranques en frío
-    # ------------------------------------------------------------------
-    def importar_inverted_index(self, path: str) -> None:
-        try:
-            with open(path, "r", encoding="utf-8") as file:
-                data = json.load(file)
-        except FileNotFoundError:
-            data = {}
-
-        self.inverted_index = {
-            palabra: {
-                int(id_documento): list(posiciones)
-                for id_documento, posiciones in documentos.items()
-            }
-            for palabra, documentos in data.items()
-        }
-        self.vocabulary = set(self.inverted_index.keys())
-        self.docs_id = {
-            id_documento
-            for documentos in self.inverted_index.values()
-            for id_documento in documentos
-        }
-        self.invalidar_matrices()
-
-    def exportar_inverted_index(self, path: str) -> None:
-        with open(path, "w", encoding="utf-8") as file:
-            json.dump(self.inverted_index, file, ensure_ascii=False, indent=4)
-
     def a_diccionario(self, incluir_embeddings: bool = False) -> dict[str, Any]:
         payload: dict[str, Any] = {
             "modelo_id": self.modelo_id,
@@ -744,9 +716,6 @@ class Indexer:
         normas[normas == 0] = 1.0
         pesos /= normas
         return np.clip(pesos.T @ pesos, 0.0, 1.0)
-
-    def construir_matriz_distancia_coseno(self) -> np.ndarray:
-        return 1 - self.construir_matriz_similaridad_coseno()
 
     def reconstruir_documento(self, id_documento: int) -> list[str]:
         if id_documento not in self.docs_id:
@@ -1402,45 +1371,3 @@ class Indexer:
             escritos += len(chunk)
         return escritos
 
-
-if __name__ == "__main__":
-    print("=== 1. INICIALIZANDO INDEXER ===")
-    indexer = Indexer()
-    print(f"Estado actual: {indexer.STATES[indexer.state]}")
-    print(f"Idiomas cargados ({len(indexer.languages)}): {indexer.languages}\n")
-
-    print("=== 2. PIPELINE INDIVIDUAL ===")
-    prueba_es = "Los programadores estaban desarrollando algoritmos rápidos en Python."
-    idioma = indexer.detectar_idioma(prueba_es)
-    norm = indexer.normalizar_texto(prueba_es, idioma)
-    tokens = indexer.tokenizar_texto(norm, idioma)
-    sin_sw = indexer.eliminar_stopwords(tokens, idioma)
-    stems = indexer.aplicar_stemming(sin_sw, idioma)
-    print(f"Idioma:      {idioma}")
-    print(f"Normalizado: {norm}")
-    print(f"Tokens:      {tokens}")
-    print(f"Sin SW:      {sin_sw}")
-    print(f"Stemming:    {stems}\n")
-
-    print("=== 3. AGREGADO DE DOCUMENTOS ===")
-    doc_0 = """
-    La inteligencia artificial transforma la recuperación de información.
-    Information retrieval systems index multilingual documents efficiently.
-    """
-    doc_1 = """
-    L'apprentissage automatique permet d'analyser des textes complexes.
-    Los algoritmos de búsqueda utilizan matrices dispersas y embeddings.
-    """
-    doc_2 = "Die schnelle braune Fuchs springt über den faulen Hund."
-
-    id0 = indexer.agregar_documento(doc_0, video_id="aaaaaaaaaaa", titulo="Uno")
-    id1 = indexer.agregar_documento(doc_1, video_id="bbbbbbbbbbb", titulo="Dos")
-    id2 = indexer.agregar_documento(doc_2, video_id="ccccccccccc", titulo="Drei")
-    print(f"IDs: {id0}, {id1}, {id2}")
-    print(f"Vocabulario: {len(indexer.vocabulary)} palabras")
-    print(f"Estadísticas: {indexer.estadisticas()}\n")
-
-    print("=== 4. EXPORTACIÓN E IMPORTACIÓN JSON ===")
-    ruta_json = "test_inverted_index.json"
-    indexer.exportar_inverted_index(ruta_json)
-    print(f"Índice exportado a '{ruta_json}'.")
