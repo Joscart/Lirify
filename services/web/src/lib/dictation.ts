@@ -89,7 +89,7 @@ export function createDictation(options: DictationOptions): DictationController 
             ? text("No se detectó voz. Inténtalo de nuevo.", "No speech detected. Try again.")
             : code === "audio-capture"
               ? text("No se encontró un micrófono.", "No microphone found.")
-              : text("La dictación falló. Inténtalo de nuevo.", "Dictation failed. Try again.");
+              : text("El dictado falló. Inténtalo de nuevo.", "Dictation failed. Try again.");
       options.onError?.(message);
     };
     instance.onresult = (event: any) => {

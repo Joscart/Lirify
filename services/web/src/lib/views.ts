@@ -136,7 +136,7 @@ export function trackCard(track: Track, sourceKey: string, options: RenderOption
   if (title) title.textContent = track.title;
   const artist = card.querySelector<HTMLElement>('[data-el="artist"]');
   if (artist) {
-    artist.textContent = track.artist;
+    artist.textContent = localizeArtistName(track.artist);
     artist.dataset.action = "artist";
     artist.dataset.artistId = track.artist_id;
   }
@@ -160,6 +160,64 @@ export function trackCard(track: Track, sourceKey: string, options: RenderOption
 }
 
 let currentSearchMode: SearchMode = "auto";
+
+const LANGUAGE_LOCALE: Record<string, [string, string]> = {
+  unknown: ["Desconocido", "Unknown"],
+  en: ["Inglés", "English"],
+  es: ["Español", "Spanish"],
+  ja: ["Japonés", "Japanese"],
+  ko: ["Coreano", "Korean"],
+  pt: ["Portugués", "Portuguese"],
+  fr: ["Francés", "French"],
+  de: ["Alemán", "German"],
+  it: ["Italiano", "Italian"],
+  ru: ["Ruso", "Russian"],
+  zh: ["Chino", "Chinese"],
+};
+
+export function localizeLanguage(code?: string, fallback?: string): string {
+  const key = (code || "").toLowerCase();
+  const entry = LANGUAGE_LOCALE[key];
+  if (entry) return text(entry[0], entry[1]);
+  return fallback || (code ? code.toUpperCase() : "—");
+}
+
+export function localizeArtistName(name?: string): string {
+  if (!name || name === "Unknown artist") return text("Artista desconocido", "Unknown artist");
+  return name;
+}
+
+function localizeShelf(shelf: Shelf): { title: string; subtitle: string } {
+  switch (shelf.id) {
+    case "fresh":
+      return {
+        title: text("Recién añadidas", "Fresh in the index"),
+        subtitle: text("Agregadas recientemente a tu biblioteca", "Just committed to your library"),
+      };
+    case "for-you":
+      return {
+        title: text("Hecho para ti", "Made for you"),
+        subtitle: text("Las canciones más representativas de tu catálogo", "Songs closest to the heart of your index"),
+      };
+    case "artists":
+      return {
+        title: text("Artistas en tu biblioteca", "Artists in your library"),
+        subtitle: text("Las voces detrás de las letras indexadas", "The voices behind the lyrics you indexed"),
+      };
+    case "playlists":
+      return {
+        title: text("Listas para ti", "Playlists for you"),
+        subtitle: text("Generadas con el modelo de similitud de letras", "Built from the lyrics similarity model"),
+      };
+    case "videos":
+      return {
+        title: text("Videos musicales", "Music videos"),
+        subtitle: text("Cada canción indexada también se reproduce en video", "Every indexed track streams as video too"),
+      };
+    default:
+      return { title: shelf.title, subtitle: shelf.subtitle };
+  }
+}
 
 export function localizePlaylist(playlist: Playlist): { title: string; subtitle: string; tag: string } {
   const key = playlist.i18n_key || playlist.id;
@@ -185,16 +243,17 @@ export function localizePlaylist(playlist: Playlist): { title: string; subtitle:
     };
   }
   if (key === "lang" || playlist.id.startsWith("lang-")) {
-    const langName = playlist.lang_name || playlist.tag || "";
+    const langCode = playlist.lang_code || playlist.id.slice("lang-".length);
+    const langName = localizeLanguage(langCode, playlist.lang_name || playlist.tag);
     return {
       title: text(`Esenciales en ${langName}`, `${langName} essentials`),
       subtitle: `${playlist.count} ${playlist.count === 1 ? text("canción indexada", "indexed song") : text("canciones indexadas", "indexed songs")}`,
-      tag: langName || playlist.tag,
+      tag: langName,
     };
   }
   if (key === "artist" || playlist.id.startsWith("artist-")) {
     return {
-      title: playlist.artist_name || playlist.title,
+      title: localizeArtistName(playlist.artist_name || playlist.title),
       subtitle: `${text("Radio de artista", "Artist radio")} · ${playlist.count} ${playlist.count === 1 ? text("canción", "track") : text("canciones", "tracks")}`,
       tag: text("Artista", "Artist"),
     };
@@ -211,9 +270,9 @@ export function artistCard(artist: Artist): HTMLElement {
   const play = card.querySelector<HTMLElement>('[data-action="artist"]');
   if (play) play.dataset.action = "playartist";
   const art = card.querySelector<HTMLImageElement>('[data-el="art"]');
-  setArt(art, card.querySelector('[data-el="fallback"]'), artist.cover, artist.name);
+  setArt(art, card.querySelector('[data-el="fallback"]'), artist.cover, localizeArtistName(artist.name));
   const title = card.querySelector<HTMLElement>('[data-el="title"]');
-  if (title) title.textContent = artist.name;
+  if (title) title.textContent = localizeArtistName(artist.name);
   const meta = card.querySelector<HTMLElement>('[data-el="meta"]');
   if (meta) meta.textContent = `${text("Artista", "Artist")} · ${artist.count} ${artist.count === 1 ? text("canción", "track") : text("canciones", "tracks")}`;
   return card;
@@ -286,7 +345,7 @@ export function trackRow(
   if (title) title.textContent = track.title;
   const artist = row.querySelector<HTMLElement>('[data-el="artist"]');
   if (artist) {
-    artist.textContent = track.artist;
+    artist.textContent = localizeArtistName(track.artist);
     artist.dataset.artistId = track.artist_id;
     (artist as HTMLAnchorElement).href = artistHref(track.artist_id);
   }
@@ -375,7 +434,8 @@ function renderShelf(shelf: Shelf): HTMLElement {
         : shelf.kind === "playlists"
           ? { label: seeAllLabel, href: "#/library/playlists" }
           : { label: seeAllLabel, href: "#/library/videos" };
-  section.appendChild(sectionHead(shelf.title, shelf.subtitle, seeAll));
+  const { title, subtitle } = localizeShelf(shelf);
+  section.appendChild(sectionHead(title, subtitle, seeAll));
 
   let items: HTMLElement[] = [];
   if (shelf.kind === "tracks" || shelf.kind === "videos") {
@@ -383,7 +443,7 @@ function renderShelf(shelf: Shelf): HTMLElement {
     const sourceKey = `shelf:${shelf.id}`;
     registerSource(sourceKey, tracks);
     items = tracks.map((track) =>
-      trackCard(track, sourceKey, { video: shelf.kind === "videos", tag: shelf.kind === "videos" ? "MV" : undefined }),
+      trackCard(track, sourceKey, { video: shelf.kind === "videos", tag: shelf.kind === "videos" ? text("Video", "MV") : undefined }),
     );
   } else if (shelf.kind === "artists") {
     items = (shelf.items as Artist[]).map((artist) => artistCard(artist));
@@ -512,13 +572,12 @@ async function renderHome(root: HTMLElement, token: number): Promise<void> {
       <div class="hero-body">
 
         <h2 class="hero-title">${escapeHtml(data.hero.title)}</h2>
-        <a class="hero-artist" href="${artistHref(data.hero.artist_id)}">${escapeHtml(data.hero.artist)}</a>
+        <a class="hero-artist" href="${artistHref(data.hero.artist_id)}">${escapeHtml(localizeArtistName(data.hero.artist))}</a>
         <div class="hero-blurb">
-          <span>${escapeHtml(data.hero.language_name || text("Desconocido", "Unknown"))}</span>
+          <span>${escapeHtml(localizeLanguage(data.hero.language, data.hero.language_name))}</span>
           <span class="sep"></span>
           <span>${data.hero.synced_lyrics ? text("Letra sincronizada", "Synced lyrics") : text("Letra indexada", "Lyrics indexed")}</span>
-          <span class="sep"></span>
-          <span>${escapeHtml(data.hero.blurb || "")}</span>
+          ${(data.library.terms || data.library.tokens) ? `<span class="sep"></span><span>${fmtCount(data.library.terms)} ${text("términos indexados", "index terms")} · ${fmtCount(data.library.tokens)} ${text("tokens de letra", "lyric tokens")}</span>` : ""}
         </div>
         <div class="hero-actions">
           <button class="btn btn-primary" data-hero-play>${iconMarkup("play", "", 17)} ${text("Reproducir", "Play")}</button>
@@ -573,7 +632,7 @@ async function renderHome(root: HTMLElement, token: number): Promise<void> {
         const chip = document.createElement("a");
         chip.className = "chip";
         chip.href = playlistHref(`lang-${language.code}`);
-        chip.innerHTML = `${escapeHtml(language.name)} <span class="count">${language.count}</span>`;
+        chip.innerHTML = `${escapeHtml(localizeLanguage(language.code, language.name))} <span class="count">${language.count}</span>`;
         chips.appendChild(chip);
       });
     const videos = document.createElement("a");
@@ -1079,13 +1138,13 @@ async function renderArtist(root: HTMLElement, token: number, artistId: string):
     <div class="collection-hero">
       <div class="collection-backdrop"></div>
       <div class="collection-art is-round">
-        <img data-el="art" alt="${escapeHtml(artist.name)}" />
+        <img data-el="art" alt="${escapeHtml(localizeArtistName(artist.name))}" />
       </div>
       <div class="collection-body">
         <div class="collection-kicker">${text("Artista", "Artist")}</div>
-        <h1 class="collection-title is-round">${escapeHtml(artist.name)}</h1>
+        <h1 class="collection-title is-round">${escapeHtml(localizeArtistName(artist.name))}</h1>
         <div class="collection-desc">${artist.count} ${artist.count === 1 ? text("canción indexada", "indexed track") : text("canciones indexadas", "indexed tracks")} · ${escapeHtml(
-          artist.language_name || "",
+          localizeLanguage(artist.language, artist.language_name),
         )}</div>
         <div class="collection-meta">
           <b>${fmtCount(artist.count)}</b> ${text("canciones", "songs")}
@@ -1394,7 +1453,7 @@ export function bindViewEvents(): void {
       const liked = player.toggleLike(trackId);
       actionEl.classList.toggle("is-liked", liked);
       actionEl.setAttribute("aria-pressed", String(liked));
-      emit("toast", liked ? "Added to your liked songs" : "Removed from liked songs");
+      emit("toast", liked ? text("Canción añadida a tus favoritos", "Added to your liked songs") : text("Canción quitada de tus favoritos", "Removed from liked songs"));
       syncLikeButtons(trackId, liked);
       return;
     }

@@ -4,11 +4,11 @@ const text = translator(resolveLanguage(Astro.url, Astro.cookies.get(LANGUAGE_CO
 import Icon from "./Icon.astro";
 ---
 
-<div class="home-skeleton" aria-busy="true" aria-label="Loading your library">
+<div class="home-skeleton" aria-busy="true" aria-label={text("Cargando tu biblioteca", "Loading your library")}>
   <div class="page-head">
     <div>
-      <h1>Your library</h1>
-      <p>Reading the index and warming up the shelves…</p>
+      <h1>{text("Tu biblioteca", "Your library")}</h1>
+      <p>{text("Cargando el catálogo y preparando las secciones…", "Reading the index and warming up the shelves…")}</p>
     </div>
   </div>
 
@@ -21,13 +21,13 @@ import Icon from "./Icon.astro";
       <div class="skeleton" style="width:320px;height:11px"></div>
       <div class="hero-actions">
         <span class="btn btn-primary" style="opacity:.55"><Icon name="play" size={16} /> {text("Reproducir", "Play")}</span>
-        <span class="btn btn-outline" style="opacity:.55"><Icon name="radio" size={16} /> Start radio</span>
+        <span class="btn btn-outline" style="opacity:.55"><Icon name="radio" size={16} /> {text("Iniciar radio", "Start radio")}</span>
       </div>
     </div>
   </div>
 
   <div class="chips">
-    {["All", "English", "日本語", "Español"].map((name) => (
+    {[text("Todo", "All"), text("Inglés", "English"), "日本語", "Español"].map((name) => (
       <span class="chip skeleton" style="width:84px;height:30px;border:0">{name}</span>
     ))}
   </div>
@@ -35,7 +35,7 @@ import Icon from "./Icon.astro";
   <section class="shelf">
     <div class="shelf-head">
       <div class="shelf-title">
-        <h2>Fresh in the index</h2>
+        <h2>{text("Recién añadidas", "Fresh in the index")}</h2>
       </div>
     </div>
     <div class="shelf-row">
@@ -52,7 +52,7 @@ import Icon from "./Icon.astro";
   <section class="shelf">
     <div class="shelf-head">
       <div class="shelf-title">
-        <h2>Made for you</h2>
+        <h2>{text("Hecho para ti", "Made for you")}</h2>
       </div>
     </div>
     <div class="shelf-row">

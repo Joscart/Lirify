@@ -64,7 +64,7 @@ const apiBase = (import.meta.env.PUBLIC_API_BASE as string | undefined) || "";
     </script>
   </head>
   <body>
-    <a class="skip-link" href="#view">{text("Ir al contenido", "Skip to content")}</a>
+    <a class="skip-link" href="#view" data-i18n-es="Ir al contenido" data-i18n-en="Skip to content">{text("Ir al contenido", "Skip to content")}</a>
     <slot />
 
     <audio id="audio" preload="auto" playsinline class="sr-only"></audio>

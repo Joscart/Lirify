@@ -286,22 +286,11 @@ class LyricsController {
       .map((line) => line.t as number);
     this.active = -1;
 
-    const source = payload.source === "lrclib" ? "LRCLIB" : text("catálogo", "catalogue");
-    const label = payload.synced
-      ? text(`Sincronizada · ${source}`, `Synced · ${source}`)
-      : text(`Letra sin sincronización · ${source}`, `Unsynced lyrics · ${source}`);
-    for (const id of ["lyrics-sync", "theater-lyrics-sync"]) {
-      const el = document.getElementById(id);
-      if (el) el.textContent = label;
-    }
+    this.updateSyncLabels(payload);
     this.setTimingControls(payload.synced);
 
     if (!payload.lines?.length) {
-      this.renderEmpty(
-        payload.source === "instrumental"
-          ? text("Esta canción es instrumental.", "This track is instrumental.")
-          : text("Esta canción no tiene letra disponible.", "No lyrics are available for this track."),
-      );
+      this.renderEmpty(this.emptyMessageFor(payload));
       return;
     }
     this.emptyEls.forEach((el) => (el.hidden = true));
@@ -485,6 +474,53 @@ class LyricsController {
 
   isLoading(): boolean {
     return this.loading;
+  }
+
+  private emptyMessageFor(payload: LyricsPayload): string {
+    return payload.source === "instrumental"
+      ? text("Esta canción es instrumental.", "This track is instrumental.")
+      : text("Esta canción no tiene letra disponible.", "No lyrics are available for this track.");
+  }
+
+  private updateSyncLabels(payload: LyricsPayload): void {
+    const source = payload.source === "lrclib" ? "LRCLIB" : text("catálogo", "catalogue");
+    const label = payload.synced
+      ? text(`Sincronizada · ${source}`, `Synced · ${source}`)
+      : text(`Letra sin sincronización · ${source}`, `Unsynced lyrics · ${source}`);
+    for (const id of ["lyrics-sync", "theater-lyrics-sync"]) {
+      const el = document.getElementById(id);
+      if (el) el.textContent = label;
+    }
+  }
+
+  refreshLocale(): void {
+    if (this.data) {
+      if (!this.data.lines?.length) {
+        this.renderEmpty(this.emptyMessageFor(this.data));
+      } else {
+        this.updateSyncLabels(this.data);
+      }
+      return;
+    }
+    if (this.loading) {
+      for (const id of ["lyrics-sync", "theater-lyrics-sync"]) {
+        const el = document.getElementById(id);
+        if (el) el.textContent = text("Cargando letra…", "Loading lyrics…");
+      }
+      return;
+    }
+    if (!this.currentTrack) {
+      const panelEmpty = document.querySelector("#lyrics-empty [data-empty-text]");
+      if (panelEmpty) {
+        panelEmpty.textContent = text("Reproduce una canción para cargar su letra.", "Play a track to load its lyrics.");
+      }
+      const theaterEmpty = document.querySelector("#theater-lyrics-empty [data-empty-text]");
+      if (theaterEmpty) {
+        theaterEmpty.textContent = text("Reproduce una canción para ver su letra.", "Play a song to see its lyrics.");
+      }
+      const theaterSync = document.getElementById("theater-lyrics-sync");
+      if (theaterSync) theaterSync.textContent = text("Reproduce una canción", "Play a song");
+    }
   }
 
   currentTrackId(): Track | null {
