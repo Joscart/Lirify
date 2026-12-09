@@ -4,37 +4,37 @@ const text = translator(resolveLanguage(Astro.url, Astro.cookies.get(LANGUAGE_CO
 import Icon from "./Icon.astro";
 ---
 
-<aside class="queue-drawer" id="queue-drawer" aria-label={text("Cola", "Queue")} aria-hidden="true">
+<aside class="queue-drawer" id="queue-drawer" aria-label={text("Cola", "Queue")} data-i18n-aria-es="Cola" data-i18n-aria-en="Queue" aria-hidden="true">
   <div class="queue-head">
-    <h2>{text("Cola de reproducción", "Playback queue")}</h2>
+    <h2 data-i18n-es="Cola de reproducción" data-i18n-en="Playback queue">{text("Cola de reproducción", "Playback queue")}</h2>
     <span class="spacer"></span>
-    <button class="icon-btn tiny" id="queue-clear" aria-label={text("Vaciar cola", "Clear upcoming tracks")} data-tip={text("Vaciar", "Clear")} data-i18n-tip-es="Vaciar" data-i18n-tip-en="Clear">
+    <button class="icon-btn tiny" id="queue-clear" aria-label={text("Vaciar cola", "Clear upcoming tracks")} data-i18n-aria-es="Vaciar cola" data-i18n-aria-en="Clear upcoming tracks" data-tip={text("Vaciar", "Clear")} data-i18n-tip-es="Vaciar" data-i18n-tip-en="Clear">
       <Icon name="trash" size={15} />
     </button>
-    <button class="icon-btn tiny" id="queue-close" aria-label={text("Cerrar cola", "Close queue")}>
+    <button class="icon-btn tiny" id="queue-close" aria-label={text("Cerrar cola", "Close queue")} data-i18n-aria-es="Cerrar cola" data-i18n-aria-en="Close queue">
       <Icon name="close" size={15} />
     </button>
   </div>
 
   <div class="queue-tabs" role="tablist">
-    <button class="queue-tab is-active" data-queue-tab="queue" role="tab" aria-selected="true">{text("Cola", "Queue")}</button>
-    <button class="queue-tab" data-queue-tab="related" role="tab" aria-selected="false">{text("Similares", "Related")}</button>
+    <button class="queue-tab is-active" data-queue-tab="queue" role="tab" aria-selected="true" data-i18n-es="Cola" data-i18n-en="Queue">{text("Cola", "Queue")}</button>
+    <button class="queue-tab" data-queue-tab="related" role="tab" aria-selected="false" data-i18n-es="Similares" data-i18n-en="Related">{text("Similares", "Related")}</button>
   </div>
 
   <div class="queue-body" id="queue-body">
     <section data-panel="queue">
-      <div class="queue-label"><span>{text("En reproducción", "Now playing")}</span></div>
+      <div class="queue-label"><span data-i18n-es="En reproducción" data-i18n-en="Now playing">{text("En reproducción", "Now playing")}</span></div>
       <div id="queue-now"></div>
       <div class="queue-label">
-        <span>{text("A continuación", "Next up")}</span>
+        <span data-i18n-es="A continuación" data-i18n-en="Next up">{text("A continuación", "Next up")}</span>
         <span id="queue-count"></span>
       </div>
       <div id="queue-next"></div>
-      <div class="queue-label" data-queue-history-label hidden><span>{text("Reproducidas antes", "Played before")}</span></div>
+      <div class="queue-label" data-queue-history-label hidden><span data-i18n-es="Reproducidas antes" data-i18n-en="Played before">{text("Reproducidas antes", "Played before")}</span></div>
       <div id="queue-history"></div>
     </section>
     <section data-panel="related" hidden>
-      <div class="queue-label"><span>{text("Similares a la canción actual", "Because you're listening to this")}</span></div>
+      <div class="queue-label"><span data-i18n-es="Similares a la canción actual" data-i18n-en="Because you're listening to this">{text("Similares a la canción actual", "Because you're listening to this")}</span></div>
       <div id="queue-related"></div>
     </section>
   </div>
@@ -43,7 +43,7 @@ import Icon from "./Icon.astro";
     <button class="switch is-on" id="queue-automix" role="switch" aria-checked="true" aria-label="Automix"></button>
     <div class="switch-label">
       <b>Automix</b>
-      <span>{text("Añade canciones similares al terminar la cola", "Keep the queue going with similar tracks")}</span>
+      <span data-i18n-es="Añade canciones similares al terminar la cola" data-i18n-en="Keep the queue going with similar tracks">{text("Añade canciones similares al terminar la cola", "Keep the queue going with similar tracks")}</span>
     </div>
   </div>
 </aside>

@@ -4,7 +4,7 @@ const text = translator(resolveLanguage(Astro.url, Astro.cookies.get(LANGUAGE_CO
 import Icon from "./Icon.astro";
 ---
 
-<aside class="mini-player" id="mini-player" aria-label={text("Minirreproductor", "Mini player")}>
+<aside class="mini-player" id="mini-player" aria-label={text("Minirreproductor", "Mini player")} data-i18n-aria-es="Minirreproductor" data-i18n-aria-en="Mini player">
   <div class="mini-main">
     <div class="mini-art">
       <img id="mini-art" alt="" hidden />
@@ -17,10 +17,10 @@ import Icon from "./Icon.astro";
       <span id="mini-artist">—</span>
     </div>
     <div class="mini-actions">
-      <button class="icon-btn tiny" id="mini-play" aria-label={text("Reproducir", "Play")}>
+      <button class="icon-btn tiny" id="mini-play" aria-label={text("Reproducir", "Play")} data-i18n-aria-es="Reproducir" data-i18n-aria-en="Play">
         <Icon name="play" size={16} />
       </button>
-      <button class="icon-btn tiny" id="mini-next" aria-label={text("Siguiente canción", "Next track")}>
+      <button class="icon-btn tiny" id="mini-next" aria-label={text("Siguiente canción", "Next track")} data-i18n-aria-es="Siguiente canción" data-i18n-aria-en="Next track">
         <Icon name="skip-forward" size={16} />
       </button>
       <button class="icon-btn tiny" id="mini-expand" aria-label={text("Restaurar reproductor", "Restore player")} data-i18n-aria-es="Restaurar reproductor" data-i18n-aria-en="Restore player">

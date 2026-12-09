@@ -1,3 +1,4 @@
+import { text } from "./locale";
 import type {
   ArtistPayload,
   Bootstrap,
@@ -45,7 +46,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       headers: { Accept: "application/json", ...(init?.headers || {}) },
     });
   } catch (error) {
-    throw new ApiError("The UPSpotify API is unreachable.", 0);
+    throw new ApiError(text("No se pudo conectar con la API de UPSpotify.", "The UPSpotify API is unreachable."), 0);
   }
   if (!response.ok) {
     let detailText = response.statusText;

@@ -514,7 +514,7 @@
 }
 
 .player-art::after {
-  content: "Open player";
+  content: "Abrir";
   position: absolute;
   inset: 0;
   display: grid;
@@ -526,6 +526,10 @@
   background: rgb(0 0 0 / 55%);
   opacity: 0;
   transition: opacity 0.2s;
+}
+
+:lang(en) .player-art::after {
+  content: "Open player";
 }
 
 .player-art:hover::after {

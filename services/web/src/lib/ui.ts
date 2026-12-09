@@ -1,6 +1,6 @@
 import { api } from "./api";
 import { createDictation, dictationLanguage, dictationSupported } from "./dictation";
-import { getLanguage, setLanguage, text } from "./locale";
+import { getLanguage, setLanguage, text, type Language } from "./locale";
 import { emit, on } from "./bus";
 import { clamp, debounce, escapeHtml, fmtTime, seededBars } from "./format";
 import { iconMarkup } from "./icons";
@@ -14,6 +14,7 @@ import {
   currentRoute,
   findTrack,
   getBootstrap,
+  localizeArtistName,
   localizePlaylist,
   navigate,
   parseRoute,
@@ -100,10 +101,18 @@ function renderPlayerMeta(): void {
   const miniArt = $<HTMLImageElement>("mini-art");
   const miniFallback = $("mini-art-fallback");
 
+  const artistLabel = track ? localizeArtistName(track.artist) : "";
   if (title) title.textContent = track?.title || text("Nada en reproducción", "Nothing playing");
-  if (artist) artist.textContent = track?.artist || text("Elige una canción para empezar", "Pick a track to start");
+  if (artist) artist.textContent = artistLabel || text("Elige una canción para empezar", "Pick a track to start");
   if (miniTitle) miniTitle.textContent = track?.title || text("Nada en reproducción", "Nothing playing");
-  if (miniArtist) miniArtist.textContent = track?.artist || "—";
+  if (miniArtist) miniArtist.textContent = artistLabel || "—";
+
+  if (!track) {
+    const lyricsTitle = $("lyrics-title");
+    const lyricsArtist = $("lyrics-artist");
+    if (lyricsTitle) lyricsTitle.textContent = text("Nada en reproducción", "Nothing playing");
+    if (lyricsArtist) lyricsArtist.textContent = text("Elige una canción para ver la letra", "Choose a track to follow along");
+  }
 
   if (track) {
     setImage(art, fallback, track.thumb, track.art);
@@ -130,10 +139,10 @@ function renderPlayerMeta(): void {
   const theaterTrackArtist = $("theater-track-artist");
   const theaterArt = $<HTMLImageElement>("theater-art");
   const theaterCover = $<HTMLImageElement>("theater-cover");
-  if (theaterTitle) theaterTitle.textContent = track?.title || text("Video", "Theater");
-  if (theaterArtist) theaterArtist.textContent = track?.artist || text("Nada en reproducción", "Nothing playing");
+  if (theaterTitle) theaterTitle.textContent = track?.title || text("Modo cine", "Theater");
+  if (theaterArtist) theaterArtist.textContent = (track ? localizeArtistName(track.artist) : "") || text("Nada en reproducción", "Nothing playing");
   if (theaterTrack) theaterTrack.textContent = track?.title || text("Nada en reproducción", "Nothing playing");
-  if (theaterTrackArtist) theaterTrackArtist.textContent = track?.artist || "";
+  if (theaterTrackArtist) theaterTrackArtist.textContent = track ? localizeArtistName(track.artist) : "";
   if (track) {
     if (theaterArt) setImage(theaterArt, null, track.thumb, track.art);
     if (theaterCover) {
@@ -245,9 +254,10 @@ function renderProgress(): void {
   const mobile = $("mobile-progress-fill");
   if (mobile) mobile.style.width = `${pct}%`;
   const mobileSeek = $("mobile-seek");
+  const valueText = text(`${label} de ${total}`, `${label} of ${total}`);
   if (mobileSeek) {
     mobileSeek.setAttribute("aria-valuenow", String(Math.round(pct)));
-    mobileSeek.setAttribute("aria-valuetext", `${label} of ${total}`);
+    mobileSeek.setAttribute("aria-valuetext", valueText);
   }
   const mini = $("mini-progress-fill");
   if (mini) mini.style.width = `${pct}%`;
@@ -255,12 +265,12 @@ function renderProgress(): void {
   const seek = $("seek");
   if (seek) {
     seek.setAttribute("aria-valuenow", String(Math.round(pct)));
-    seek.setAttribute("aria-valuetext", `${label} of ${total}`);
+    seek.setAttribute("aria-valuetext", valueText);
   }
   const tSeek = $("t-seek");
   if (tSeek) {
     tSeek.setAttribute("aria-valuenow", String(Math.round(pct)));
-    tSeek.setAttribute("aria-valuetext", `${label} of ${total}`);
+    tSeek.setAttribute("aria-valuetext", valueText);
   }
 }
 
@@ -404,19 +414,19 @@ async function showSuggestions(query: string): Promise<void> {
       return;
     }
     host.innerHTML = `
-      <div class="suggest-label">Songs & lyrics</div>
+      <div class="suggest-label">${text("Canciones y letras", "Songs & lyrics")}</div>
       ${payload.tracks
         .slice(0, 5)
         .map(
           (track) => `<button type="button" class="suggest-item" data-suggest-id="${track.id}">
             <img src="${track.thumb}" alt="" loading="lazy" />
-            <span class="meta"><b>${escapeHtml(track.title)}</b><span>${escapeHtml(track.artist)}</span></span>
+            <span class="meta"><b>${escapeHtml(track.title)}</b><span>${escapeHtml(localizeArtistName(track.artist))}</span></span>
             <span class="go">${iconMarkup("play", "", 13)}</span>
           </button>`,
         )
         .join("")}
       <button type="button" class="suggest-all" data-suggest-all="${escapeHtml(query)}">
-        See all results for “${escapeHtml(query)}”
+        ${text(`Ver todos los resultados para “${escapeHtml(query)}”`, `See all results for “${escapeHtml(query)}”`)}
       </button>`;
     host.hidden = false;
     host.querySelectorAll<HTMLButtonElement>("[data-suggest-id]").forEach((button) => {
@@ -693,17 +703,17 @@ function renderQueue(): void {
   const historyLabel = document.querySelector<HTMLElement>("[data-queue-history-label]");
   if (!now || !next || !history) return;
   const current = player.state.current;
-  now.innerHTML = current ? queueRow(current, { current: true }) : `<div class="queue-label">Nothing playing yet</div>`;
+  now.innerHTML = current ? queueRow(current, { current: true }) : `<div class="queue-label">${text("Nada en reproducción todavía", "Nothing playing yet")}</div>`;
   const upcoming = player.upcoming(40);
   next.innerHTML = upcoming.length
     ? upcoming
         .map(({ track, orderPosition }) => queueRow(track, { orderPosition }))
         .join("")
-    : `<div class="queue-label" style="letter-spacing:0;text-transform:none;color:var(--text-4)">The queue is empty. Automix will refill it when this track ends.</div>`;
+    : `<div class="queue-label" style="letter-spacing:0;text-transform:none;color:var(--text-4)">${text("La cola está vacía. Automix añadirá canciones similares al terminar esta pista.", "The queue is empty. Automix will refill it when this track ends.")}</div>`;
   const played = player.history(8);
   history.innerHTML = played.map((track) => queueRow(track)).join("");
   if (historyLabel) historyLabel.hidden = !played.length;
-  if (count) count.textContent = `${upcoming.length} ${upcoming.length === 1 ? "track" : "tracks"}`;
+  if (count) count.textContent = `${upcoming.length} ${upcoming.length === 1 ? text("canción", "track") : text("canciones", "tracks")}`;
   $("queue-automix")?.classList.toggle("is-on", player.state.automix);
   $("queue-automix")?.setAttribute("aria-checked", String(player.state.automix));
   if (!current) relatedFor = "";
@@ -714,21 +724,21 @@ async function loadRelated(force = false): Promise<void> {
   if (!host) return;
   const current = player.state.current;
   if (!current) {
-    host.innerHTML = `<div class="queue-label" style="letter-spacing:0;text-transform:none">Play a track to see related songs.</div>`;
+    host.innerHTML = `<div class="queue-label" style="letter-spacing:0;text-transform:none">${text("Reproduce una canción para ver temas similares.", "Play a track to see related songs.")}</div>`;
     return;
   }
   if (!force && relatedFor === current.id && relatedCache.has(current.id)) {
     renderRelated(host, relatedCache.get(current.id)!);
     return;
   }
-  host.innerHTML = `<div class="queue-label">Reading the similarity matrix…</div>`;
+  host.innerHTML = `<div class="queue-label">${text("Buscando canciones similares…", "Reading the similarity matrix…")}</div>`;
   try {
     const data = await api.radio(current.id, 14);
     relatedCache.set(current.id, data.recommendations);
     relatedFor = current.id;
     renderRelated(host, data.recommendations);
   } catch {
-    host.innerHTML = `<div class="queue-label" style="letter-spacing:0;text-transform:none">Related songs are unavailable right now.</div>`;
+    host.innerHTML = `<div class="queue-label" style="letter-spacing:0;text-transform:none">${text("Las canciones similares no están disponibles ahora.", "Related songs are unavailable right now.")}</div>`;
   }
 }
 
@@ -827,36 +837,38 @@ function openContext(payload: any): void {
   let items: ContextItem[] = [];
   if (payload.type === "track") {
     const track: Track = payload.track;
-    heading = `<b>${escapeHtml(track.title)}</b><span>${escapeHtml(track.artist)}</span>`;
+    heading = `<b>${escapeHtml(track.title)}</b><span>${escapeHtml(localizeArtistName(track.artist))}</span>`;
     items = [
-      { label: "Play now", icon: "play", action: "play" },
-      { label: "Play next", icon: "list", action: "next" },
+      { label: text("Reproducir ahora", "Play now"), icon: "play", action: "play" },
+      { label: text("Reproducir a continuación", "Play next"), icon: "list", action: "next" },
       { label: text("Agregar a la cola", "Add to queue"), icon: "plus", action: "queue" },
-      { label: "Start radio", icon: "radio", action: "radio" },
+      { label: text("Iniciar radio", "Start radio"), icon: "radio", action: "radio" },
       { separator: true, label: "", icon: "", action: "" },
-      { label: "Watch music video", icon: "video", action: "video" },
-      { label: "Go to artist", icon: "headphones", action: "artist" },
-      { label: "Open lyrics", icon: "mic", action: "lyrics" },
+      { label: text("Ver video musical", "Watch music video"), icon: "video", action: "video" },
+      { label: text("Ir al artista", "Go to artist"), icon: "headphones", action: "artist" },
+      { label: text("Abrir letra", "Open lyrics"), icon: "mic", action: "lyrics" },
       { separator: true, label: "", icon: "", action: "" },
       {
-        label: player.isLiked(track.id) ? "Remove from liked" : "Add to liked",
+        label: player.isLiked(track.id) ? text("Quitar de favoritos", "Remove from liked") : text("Añadir a favoritos", "Add to liked"),
         icon: "heart",
         action: "like",
       },
-      { label: "Copy link", icon: "link", action: "copy" },
-      { label: "Open on YouTube", icon: "external", action: "youtube" },
+      { label: text("Copiar enlace", "Copy link"), icon: "link", action: "copy" },
+      { label: text("Abrir en YouTube", "Open on YouTube"), icon: "external", action: "youtube" },
     ];
   } else if (payload.type === "playlist") {
     const playlist: Playlist = payload.playlist;
-    heading = `<b>${escapeHtml(playlist.title)}</b><span>${playlist.count} tracks · ${escapeHtml(
-      playlist.tag || "playlist",
+    const localized = localizePlaylist(playlist);
+    const countWord = playlist.count === 1 ? text("canción", "track") : text("canciones", "tracks");
+    heading = `<b>${escapeHtml(localized.title)}</b><span>${playlist.count} ${countWord} · ${escapeHtml(
+      localized.tag || text("lista", "playlist"),
     )}</span>`;
     items = [
       { label: text("Reproducir", "Play"), icon: "play", action: "playlist-play" },
-      { label: "Shuffle", icon: "shuffle", action: "playlist-shuffle" },
-      { label: "Open playlist", icon: "list", action: "playlist-open" },
+      { label: text("Aleatorio", "Shuffle"), icon: "shuffle", action: "playlist-shuffle" },
+      { label: text("Abrir lista", "Open playlist"), icon: "list", action: "playlist-open" },
       { separator: true, label: "", icon: "", action: "" },
-      { label: "Copy link", icon: "link", action: "playlist-copy" },
+      { label: text("Copiar enlace", "Copy link"), icon: "link", action: "playlist-copy" },
     ];
   }
   menu.innerHTML = `
@@ -1490,23 +1502,39 @@ function bindTheme(): void {
   });
 }
 
+function applyLocaleToRoot(root: ParentNode, lang: Language): void {
+  const suffix = lang === "en" ? "en" : "es";
+  for (const el of root.querySelectorAll<HTMLElement>("[data-i18n-es]")) {
+    const val = el.getAttribute(`data-i18n-${suffix}`);
+    if (val !== null) el.textContent = val;
+  }
+  for (const el of root.querySelectorAll<HTMLElement>("[data-i18n-aria-es]")) {
+    const val = el.getAttribute(`data-i18n-aria-${suffix}`);
+    if (val !== null) el.setAttribute("aria-label", val);
+  }
+  for (const el of root.querySelectorAll<HTMLElement>("[data-i18n-tip-es]")) {
+    const val = el.getAttribute(`data-i18n-tip-${suffix}`);
+    if (val !== null) el.setAttribute("data-tip", val);
+  }
+  for (const el of root.querySelectorAll<HTMLElement>("[data-i18n-placeholder-es]")) {
+    const val = el.getAttribute(`data-i18n-placeholder-${suffix}`);
+    if (val !== null) el.setAttribute("placeholder", val);
+  }
+  for (const el of root.querySelectorAll<HTMLElement>("[data-i18n-title-es]")) {
+    const val = el.getAttribute(`data-i18n-title-${suffix}`);
+    if (val !== null) el.setAttribute("title", val);
+  }
+}
+
 function applyChromeLocale(): void {
   const lang = getLanguage();
   document.title = text(
     "UPSpotify · Busca canciones por su letra",
     "UPSpotify · Find songs by lyrics",
   );
-  for (const el of document.querySelectorAll<HTMLElement>("[data-i18n-es]")) {
-    const val = el.getAttribute(lang === "en" ? "data-i18n-en" : "data-i18n-es");
-    if (val !== null) el.textContent = val;
-  }
-  for (const el of document.querySelectorAll<HTMLElement>("[data-i18n-aria-es]")) {
-    const val = el.getAttribute(lang === "en" ? "data-i18n-aria-en" : "data-i18n-aria-es");
-    if (val !== null) el.setAttribute("aria-label", val);
-  }
-  for (const el of document.querySelectorAll<HTMLElement>("[data-i18n-tip-es]")) {
-    const val = el.getAttribute(lang === "en" ? "data-i18n-tip-en" : "data-i18n-tip-es");
-    if (val !== null) el.setAttribute("data-tip", val);
+  applyLocaleToRoot(document, lang);
+  for (const tpl of document.querySelectorAll<HTMLTemplateElement>("template")) {
+    applyLocaleToRoot(tpl.content, lang);
   }
   const toggle = $("language-toggle");
   const code = $("language-code");
@@ -1521,6 +1549,10 @@ function applyChromeLocale(): void {
       "data-tip",
       text("Idioma: Español", "Language: English"),
     );
+  }
+  lyrics.refreshLocale();
+  if (document.querySelector('[data-queue-tab="related"].is-active')) {
+    void loadRelated(false);
   }
   renderAllChrome();
 }

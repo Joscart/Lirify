@@ -16,7 +16,7 @@ export function fmtDuration(seconds: number | null | undefined): string {
   if (minutes < 60) return `${minutes} min`;
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
-  return `${hours} hr ${rest} min`;
+  return `${hours} ${text("h", "hr")} ${rest} min`;
 }
 
 export function fmtCount(value: number): string {

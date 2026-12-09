@@ -5,32 +5,32 @@ import Icon from "./Icon.astro";
 import QueueDrawer from "./QueueDrawer.astro";
 ---
 
-<aside class="lyrics-panel" id="lyrics-panel" aria-label={text("Letra y cola", "Lyrics and queue")} aria-hidden="true">
+<aside class="lyrics-panel" id="lyrics-panel" aria-label={text("Letra y cola", "Lyrics and queue")} data-i18n-aria-es="Letra y cola" data-i18n-aria-en="Lyrics and queue" aria-hidden="true">
   <div class="lyrics-head">
     <img id="lyrics-cover" class="lyrics-cover" width="64" height="64" alt="" hidden />
     <div class="lyrics-track">
-      <span class="eyebrow">{text("Ahora suena", "Now playing")}</span>
+      <span class="eyebrow" data-i18n-es="Ahora suena" data-i18n-en="Now playing">{text("Ahora suena", "Now playing")}</span>
       <b id="lyrics-title">{text("Nada en reproducción", "Nothing playing")}</b>
       <span id="lyrics-artist">{text("Elige una canción para ver la letra", "Choose a track to follow along")}</span>
     </div>
     <div class="lyrics-tools">
-      <button class="icon-btn tiny" id="lyrics-expand" aria-label={text("Expandir letra", "Expand lyrics")} data-tip={text("Expandir", "Expand")} data-i18n-tip-es="Expandir" data-i18n-tip-en="Expand">
+      <button class="icon-btn tiny" id="lyrics-expand" aria-label={text("Expandir letra", "Expand lyrics")} data-i18n-aria-es="Expandir letra" data-i18n-aria-en="Expand lyrics" data-tip={text("Expandir", "Expand")} data-i18n-tip-es="Expandir" data-i18n-tip-en="Expand">
         <Icon name="expand" size={15} />
       </button>
-      <button class="icon-btn tiny" id="lyrics-close" aria-label={text("Cerrar panel", "Close panel")}>
+      <button class="icon-btn tiny" id="lyrics-close" aria-label={text("Cerrar panel", "Close panel")} data-i18n-aria-es="Cerrar panel" data-i18n-aria-en="Close panel">
         <Icon name="close" size={15} />
       </button>
     </div>
   </div>
 
-  <div class="side-tabs" role="tablist" aria-label={text("Panel lateral", "Side panel")}>
+  <div class="side-tabs" role="tablist" aria-label={text("Panel lateral", "Side panel")} data-i18n-aria-es="Panel lateral" data-i18n-aria-en="Side panel">
     <button class="side-tab" id="side-tab-queue" type="button" role="tab" data-side-tab="queue"
       aria-selected="false" aria-controls="side-panel-queue">
-      <Icon name="queue" size={14} /> {text("Cola de reproducción", "Playback queue")}
+      <Icon name="queue" size={14} /> <span data-i18n-es="Cola de reproducción" data-i18n-en="Playback queue">{text("Cola de reproducción", "Playback queue")}</span>
     </button>
     <button class="side-tab is-active" id="side-tab-lyrics" type="button" role="tab" data-side-tab="lyrics"
       aria-selected="true" aria-controls="side-panel-lyrics">
-      <Icon name="mic" size={14} /> {text("Letra", "Lyrics")}
+      <Icon name="mic" size={14} /> <span data-i18n-es="Letra" data-i18n-en="Lyrics">{text("Letra", "Lyrics")}</span>
     </button>
   </div>
 
@@ -38,8 +38,8 @@ import QueueDrawer from "./QueueDrawer.astro";
     <div class="lyrics-meta">
       <span id="lyrics-sync" role="status"></span>
       <span class="spacer"></span>
-      <div class="lyrics-offset" aria-label={text("Ajustar sincronización", "Adjust timing")}>
-        <button id="lyrics-offset-minus" disabled aria-label={text("Atrasar letra", "Show lyrics later")}>−</button>
+      <div class="lyrics-offset" aria-label={text("Ajustar sincronización", "Adjust timing")} data-i18n-aria-es="Ajustar sincronización" data-i18n-aria-en="Adjust timing">
+        <button id="lyrics-offset-minus" disabled aria-label={text("Atrasar letra", "Show lyrics later")} data-i18n-aria-es="Atrasar letra" data-i18n-aria-en="Show lyrics later">−</button>
         <input
           id="lyrics-offset"
           type="text"
@@ -49,9 +49,13 @@ import QueueDrawer from "./QueueDrawer.astro";
           autocomplete="off"
           spellcheck="false"
           aria-label={text("Desfase de sincronización en segundos", "Lyrics sync offset in seconds")}
+          data-i18n-aria-es="Desfase de sincronización en segundos"
+          data-i18n-aria-en="Lyrics sync offset in seconds"
           title={text("Escribe segundos (ej. -2.5 o +1.5) y pulsa Enter", "Type seconds (e.g. -2.5 or +1.5) and press Enter")}
+          data-i18n-title-es="Escribe segundos (ej. -2.5 o +1.5) y pulsa Enter"
+          data-i18n-title-en="Type seconds (e.g. -2.5 or +1.5) and press Enter"
         />
-        <button id="lyrics-offset-plus" disabled aria-label={text("Adelantar letra", "Show lyrics earlier")}>+</button>
+        <button id="lyrics-offset-plus" disabled aria-label={text("Adelantar letra", "Show lyrics earlier")} data-i18n-aria-es="Adelantar letra" data-i18n-aria-en="Show lyrics earlier">+</button>
       </div>
     </div>
 
@@ -59,12 +63,12 @@ import QueueDrawer from "./QueueDrawer.astro";
       <div class="lyrics-lines" id="lyrics-list"></div>
       <div class="lyrics-empty" id="lyrics-empty" role="status">
         <Icon name="mic" size={34} />
-        <p data-empty-text>{text("Reproduce una canción para cargar su letra.", "Play a track to load its lyrics.")}</p>
+        <p data-empty-text data-i18n-es="Reproduce una canción para cargar su letra." data-i18n-en="Play a track to load its lyrics.">{text("Reproduce una canción para cargar su letra.", "Play a track to load its lyrics.")}</p>
       </div>
     </div>
     <button class="btn btn-primary lyrics-follow" id="lyrics-follow" type="button" hidden>
         <Icon name="wave" size={14} />
-        {text("Seguir la letra", "Follow lyrics")}
+        <span data-i18n-es="Seguir la letra" data-i18n-en="Follow lyrics">{text("Seguir la letra", "Follow lyrics")}</span>
     </button>
   </div>
 

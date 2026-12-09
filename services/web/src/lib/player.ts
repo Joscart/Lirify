@@ -1,6 +1,7 @@
 import { api } from "./api";
 import { emit } from "./bus";
 import { clamp } from "./format";
+import { text } from "./locale";
 import type { Track } from "./types";
 
 type Mode = "audio" | "video";
@@ -51,7 +52,7 @@ function loadYouTubeApi(): Promise<any> {
     };
     script.src = "https://www.youtube.com/iframe_api";
     script.async = true;
-    script.onerror = () => reject(new Error("The YouTube IFrame API could not be loaded."));
+    script.onerror = () => reject(new Error(text("No se pudo cargar el reproductor de YouTube.", "The YouTube IFrame API could not be loaded.")));
     document.head.appendChild(script);
     window.setTimeout(() => {
       if (window.YT?.Player) resolve(window.YT);
@@ -172,10 +173,10 @@ class YouTubeBridge {
             const code = Number(event?.data);
             const message =
               code === 2 || code === 100
-                ? "This video is private or unavailable on YouTube."
+                ? text("Este video es privado o no está disponible en YouTube.", "This video is private or unavailable on YouTube.")
                 : code === 101 || code === 150
-                  ? "The owner does not allow this video to be embedded. Open it on YouTube."
-                  : "YouTube refused to play this video.";
+                  ? text("El propietario no permite reproducir este video aquí. Ábrelo en YouTube.", "The owner does not allow this video to be embedded. Open it on YouTube.")
+                  : text("YouTube no permitió reproducir este video.", "YouTube refused to play this video.");
             this.onError?.(message);
           },
         },
@@ -474,7 +475,7 @@ export class PlayerEngine {
       this.startBridgeTimer();
       emit("playback", this.state);
     } catch (error) {
-      this.failVideo(error instanceof Error ? error.message : "Video playback failed.");
+      this.failVideo(error instanceof Error ? error.message : text("Falló la reproducción del video.", "Video playback failed."));
     }
   }
 
@@ -596,7 +597,7 @@ export class PlayerEngine {
       this.state.buffering = false;
       this.state.usingIframe = false;
       this.state.error =
-        error instanceof Error ? error.message : "YouTube could not start playback.";
+        error instanceof Error ? error.message : text("YouTube no pudo iniciar la reproducción.", "YouTube could not start playback.");
       this.bridge?.destroy();
       this.bridge = null;
       emit("playback", this.state);
@@ -640,7 +641,7 @@ export class PlayerEngine {
     try {
       await this.audio.play();
     } catch {
-      emit("error", "Playback was blocked by the browser.");
+      emit("error", text("El navegador bloqueó la reproducción automática.", "Playback was blocked by the browser."));
     }
   }
 
@@ -802,7 +803,7 @@ export class PlayerEngine {
     if (currentIndex >= 0) this.state.orderIndex = currentIndex;
     this.persist();
     emit("queue", this.state);
-    emit("toast", `Playing next: ${track.title}`);
+    emit("toast", text(`A continuación: ${track.title}`, `Playing next: ${track.title}`));
   }
 
   addToQueue(track: Track): void {
@@ -812,7 +813,7 @@ export class PlayerEngine {
     if (!this.state.order.includes(index)) this.state.order.push(index);
     this.persist();
     emit("queue", this.state);
-    emit("toast", `Added to queue: ${track.title}`);
+    emit("toast", text(`Agregada a la cola: ${track.title}`, `Added to queue: ${track.title}`));
   }
 
   removeFromQueue(orderPosition: number): void {
@@ -852,7 +853,7 @@ export class PlayerEngine {
       }
       this.persist();
       emit("queue", this.state);
-      emit("toast", `Automix added ${additions.length} similar tracks`);
+      emit("toast", text(`Automix añadió ${additions.length} canciones similares`, `Automix added ${additions.length} similar tracks`));
       return true;
     } catch {
       return false;

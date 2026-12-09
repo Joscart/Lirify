@@ -198,7 +198,7 @@ El flujo `deploy.yml` se ejecuta con cambios en `main` o mediante ejecución man
 1. Obtén las URL de los servicios en el resumen de la ejecución o con `gcloud run services list`.
 2. Comprueba `/health` y `/readyz` en la API. Verifica `/stats` para revisar el catálogo y el almacén vectorial.
 3. Para verificar el panel con una identidad autorizada, ejecuta `gcloud run services proxy lirify-index --region us-central1` en el despliegue existente y abre la URL local que indique el comando.
-4. Si usas dominios propios, verifica el dominio en Google Cloud antes de habilitar el mapeo. Añade los registros que devuelve Terraform y comprueba el certificado antes de dirigir tráfico. [Procedimiento de dominios](DOMAIN_MIGRATION.md)
+4. Si usas dominios propios, verifica el dominio en Google Cloud antes de habilitar el mapeo. Añade los registros que devuelve Terraform y comprueba el certificado antes de dirigir tráfico.
 
 Para verificar gRPC en el despliegue existente, usa el destino TLS de la API:
 
